@@ -23,6 +23,8 @@ function escapeHtmlAttribute(value: string): string {
 export function guestTableNotFoundHtml(
   locale: StorefrontLocale,
   kind: "table" | "venue" = "table",
+  /** The instance's own name (siteNameOf). */
+  siteName = "Payverge",
 ): string {
   const direction = getLocaleDirection(locale);
   const copy = resolveErrorBoundaryCopyForLocale(locale);
@@ -38,7 +40,7 @@ export function guestTableNotFoundHtml(
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <meta name="robots" content="noindex, nofollow"/>
-  <title>${heading} | Payverge</title>
+  <title>${heading} | ${escapeHtmlText(siteName)}</title>
   <script>window.__PAYVERGE_BUILD__=window.__PAYVERGE_BUILD__||{surface:"guest-table-404"};</script>
   <style>
     body{font-family:system-ui,sans-serif;margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#faf9f6;color:#1c1917}

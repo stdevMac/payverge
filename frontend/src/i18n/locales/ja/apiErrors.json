@@ -6,6 +6,7 @@
   "AUTH_SESSION_UNKNOWN": "このセッションはもう有効ではありません。もう一度サインインしてください。",
   "AUTH_FORBIDDEN": "この操作へのアクセス権がありません。",
   "DEMO_MODE_FORBIDDEN": "この操作は公開デモでは無効になっています。ご利用になるにはご自身の Payverge をインストールしてください。デモは毎晩リセットされます。",
+  "DEMO_MODE_RATE_LIMITED": "公開デモでは、1人の訪問者が短時間に行える変更の回数に制限があります。1分ほど待ってから、もう一度お試しください。",
   "AUTH_NOT_ADMIN": "管理者アクセスが必要です。",
   "AUTH_INSUFFICIENT_ROLE": "あなたの役割ではこの操作は許可されていません。",
   "AUTH_INVALID_CREDENTIALS": "メールアドレスまたはパスワードが無効です。",
@@ -34,6 +35,8 @@
   "delivery_requires_zone_or_partner": "この配送モードでは、有効なゾーンまたは外部パートナーリンクを少なくとも 1 つ有効にしてください。",
   "delivery_zone_priority_invalid": "ゾーンの優先度は 1 以上である必要があります。",
   "delivery_zone_priority_duplicate": "2 つの有効なゾーンが同じ優先度を共有しています。各ゾーンに一意の優先度を設定してください。",
+  "delivery_zone_removed": "変更したゾーンは別のウィンドウで削除されました。ここでも削除するか、ページを再読み込みしてください。",
+  "partner_links_too_many": "別のウィンドウでパートナーリンクが追加されました。登録できるのは最大 5 件です。ここで 1 件削除するか、ページを再読み込みしてください。",
   "delivery_zone_estimated_time_invalid": "ゾーンの推定配達時間は 0 より大きい必要があります。",
   "delivery_hours_invalid": "配達時間は 24 時間形式の HH:MM を使用する必要があります。",
   "PAYMENT_FAILED": "支払いを完了できませんでした。もう一度お試しください。",
@@ -86,5 +89,10 @@
   "image_dimensions_too_large": "この画像はピクセル数が多すぎます。1辺{max_side}ピクセル以内、{max_megapixels}メガピクセル以内の画像を使用してください。",
   "STAFF_ROLE_EXCEEDS_ACCESS": "この役割には、あなたが持っていない権限が含まれています。オーナーに依頼してください。",
   "manager_required": "削除は店長に依頼してください",
+  "online_checkout_in_progress": "お客様がこのお会計をオンラインでお支払い中です。お支払いが終わるまで待つか、数分後にもう一度お試しください。USDCでのお支払いは最大30分かかることがあります。",
+  "delivery_moved": "この配達のお会計が同時に別のテーブルへ移されました。何も変更されていません。もう一度お試しください。",
+  "pin_not_set": "先に自分のPINを設定してください",
+  "owner_required": "この操作はオーナーのみ可能です",
+  "own_request": "オーナーまたは別の店長の承認が必要です",
   "order_bill_not_open": "この伝票はすでに支払い済みか、締められています。この注文を取り消し、新しい伝票に入力してください。"
 }

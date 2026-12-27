@@ -465,3 +465,27 @@ describe("MenuEngineeringMatrix load failures", () => {
     ).not.toBeInTheDocument();
   });
 });
+
+describe("MenuEngineeringMatrix corner labels", () => {
+  it("breaks a long label into lines that fit in half of the chart", () => {
+    const labels = makeLabels();
+    labels.quadrants.plowhorse.label = "Populares, margen fino";
+    const { container } = render(
+      <MenuEngineeringMatrix
+        report={makeReport()}
+        currency="USD"
+        period="week"
+        onPeriodChange={jest.fn()}
+        loading={false}
+        formatMoney={formatMoney}
+        labels={labels}
+      />,
+    );
+    const lines = Array.from(container.querySelectorAll("svg tspan"));
+    const plowhorse = lines.map((line) => line.textContent).slice(-3, -1);
+    expect(plowhorse).toEqual(["Populares,", "margen fino"]);
+    // The last line stays at the bottom edge; the first moves up.
+    expect(lines.map((line) => line.getAttribute("dy")).slice(-3, -1)).toEqual(["-4.5", "4.5"]);
+    for (const line of lines) expect(line.textContent!.length).toBeLessThanOrEqual(16);
+  });
+});

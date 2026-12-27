@@ -80,6 +80,9 @@ jest.mock("./_components/CartModal", () => ({
       <button type="button" onClick={() => onUpdateQuantity(0, 0)}>
         remove line
       </button>
+      <button type="button" onClick={() => onUpdateQuantity(0, 2)}>
+        two beers
+      </button>
       <button type="button" disabled={orderLoading} onClick={onSubmitOrder}>
         place order
       </button>
@@ -105,7 +108,11 @@ jest.mock("../../../../api/bills", () => ({
   guestBillRef: () => "bill-token",
   setBillFiscalCustomerByNumber: jest.fn(),
 }));
-jest.mock("../../../../api/orders", () => ({ createGuestOrder: jest.fn() }));
+jest.mock("../../../../api/orders", () => ({
+  createGuestOrder: jest.fn(),
+  getGuestOrdersByBillNumber: jest.fn().mockResolvedValue({ orders: [] }),
+  parseOrderItems: () => [],
+}));
 jest.mock("@/hooks/useGuestBillSync", () => ({ useGuestBillSync: () => ({ connected: false }) }));
 jest.mock("@/hooks/useOrderQuote", () => ({
   useOrderQuote: () => ({
@@ -123,7 +130,10 @@ import {
   getOpenBillByTableCode,
   getTableByCode,
 } from "../../../../api/bills";
-import { createGuestOrder } from "../../../../api/orders";
+import {
+  createGuestOrder,
+  getGuestOrdersByBillNumber,
+} from "../../../../api/orders";
 import GuestMenuPage from "./page";
 
 const categories = [
@@ -145,6 +155,14 @@ const business = {
 const sentKeys = () =>
   (createGuestOrder as jest.Mock).mock.calls.map(
     (call) => call[2].idempotencyKey as string,
+  );
+const sentReplaces = () =>
+  (createGuestOrder as jest.Mock).mock.calls.map(
+    (call) => call[1].replaces_request_ids as string[] | undefined,
+  );
+const toasts = () =>
+  [toast as unknown as jest.Mock, toast.error as jest.Mock].flatMap((mock) =>
+    mock.mock.calls.map(([text]) => text as unknown),
   );
 const expectCartLines = (count: number) =>
   waitFor(() =>
@@ -236,7 +254,71 @@ describe("order key when the response to an order is lost", () => {
     await addBeer();
     await placeOrder();
     expect(sentKeys()[1]).not.toBe(sentKeys()[0]);
+    // The first order may have arrived all the same.
+    expect(sentReplaces()).toEqual([undefined, [sentKeys()[0]]]);
   });
+
+  it("sends the first key along with a changed cart, also after a reload", async () => {
+    fireEvent.click(screen.getByText("two beers"));
+    await placeOrder();
+    await reload();
+    fireEvent.click(screen.getByText("add beer"));
+    await placeOrder();
+    const [first, second, third] = sentKeys();
+    expect(new Set([first, second, third]).size).toBe(3);
+    expect(sentReplaces()).toEqual([undefined, [first], [first, second]]);
+  });
+
+  it("tells the guest that the first order arrived and keeps the changed cart", async () => {
+    const order = {
+      id: 5,
+      status: "pending",
+      items: "[]",
+      updated_at: new Date().toISOString(),
+    };
+    const bill = { id: 9, public_token: "bill-token", status: "open" };
+    (getOpenBillByTableCode as jest.Mock).mockResolvedValue({ bill });
+    (getGuestOrdersByBillNumber as jest.Mock).mockResolvedValue({
+      orders: [order],
+    });
+    fireEvent.click(screen.getByText("two beers"));
+    (createGuestOrder as jest.Mock).mockRejectedValueOnce({
+      status: 409,
+      response: {
+        status: 409,
+        data: {
+          code: "previous_order_placed",
+          request_id: sentKeys()[0],
+          bill,
+          order,
+        },
+      },
+    });
+    await placeOrder();
+    expect(toasts()).toContain("menu.orderEarlierPlaced");
+    expect(await screen.findByTestId("guest-order-strip")).toBeInTheDocument();
+    await expectCartLines(1);
+
+    // They still want it: the answered key is not sent again.
+    await placeOrder();
+    expect(sentKeys()[2]).toBe(sentKeys()[1]);
+    expect(sentReplaces()[2]).toBeUndefined();
+  });
+
+  it.each(["order_replaced", "idempotency_conflict"])(
+    "takes a new key after %s",
+    async (code) => {
+      (createGuestOrder as jest.Mock).mockRejectedValueOnce({
+        status: 409,
+        response: { status: 409, data: { code } },
+      });
+      await placeOrder();
+      expect(toasts()).toContain("menu.orderEarlierPlaced");
+      await placeOrder();
+      expect(sentKeys()[2]).not.toBe(sentKeys()[1]);
+      expect(sentReplaces()[2]).toBeUndefined();
+    },
+  );
 });
 
 it.each([

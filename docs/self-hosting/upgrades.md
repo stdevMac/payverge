@@ -24,10 +24,12 @@ is `PAYVERGE_VERSION` in `.env`. The command reference is in
 
 ## Upgrading
 
+<!-- x-release-please-start-version -->
 ```sh
 cd /opt/payverge                 # the install directory
-bash install.sh --version 1.3.0
+bash install.sh --version 1.3.1
 ```
+<!-- x-release-please-end -->
 
 The installer takes a backup set with the old version, and stops with
 everything unchanged if that backup fails. It then replaces the release files
@@ -63,18 +65,19 @@ the upgrade is lost. The exact commands are in
 Running `install.sh` with an older `--version` is not a rollback, so it is
 refused before anything changes. The restore steps do not need the installer.
 Use `--allow-downgrade` only when you know that the older release can run on
-the current database.
+the current database. The installer compares the two while the app still runs:
+when a newer release has migrated the database, it refuses with this flag too
+and shows the commands of the restore. It cannot compare when PostgreSQL is
+stopped.
 
-**From the first release after 1.2.0 back to 1.2.0, no restore is needed.** That
-release does not change the database, so you can go back and keep everything
-recorded since the upgrade:
+**Between 1.2.0, 1.3.0 and 1.3.1, no restore is needed.** These releases have the
+same database, so you can go back and keep everything recorded since the upgrade:
 
 ```sh
 bash install.sh --version 1.2.0 --allow-downgrade
 ```
 
-This is true for that one step only. From any later release, or back to a
-version before 1.2.0, restore the backup.
+From 1.4.0 or later, or back to a version before 1.2.0, restore the backup.
 
 If you use AI through OpenRouter, two things differ on 1.2.0. Its backend does
 not start with a model it does not know, so first delete any
@@ -128,32 +131,76 @@ in two cases:
 Assistant conversations from before the upgrade do not say who started them, so
 only the venue's owner can open them.
 
+**Going back to 1.3.1 or older from 1.4.0 or later needs the backup too**; the
+installer of those releases refuses `--allow-downgrade`. If you set the version
+back by hand without the restore, the older backend stops at startup with
+`migration failed: no migration found for version 3`. Migration `000003` numbers the
+bills of each venue in the order they were created, and stores rates and dates
+that reports need. It changes no amount of a bill, payment or order. Three things
+look different for the past:
+
+- **Stock.** The stock an item was created with is now an "opening" movement
+  instead of a correction.
+- **Voids.** A reason that staff wrote for a void before 1.3.0 is removed from the
+  cancelled order, where the guest could read it. It stays in the bill history.
+- **Provider refunds and disputes** from before the upgrade have no stored date.
+  They stay on the day of the sale. One of those disputes that you win later adds
+  the money on the day of the win.
+
+From 1.4.0 on, staff and guests see other numbers, a print setting is new, and
+managers need a PIN:
+
+- **PINs.** Managers, and anyone else who may refund, need their own PIN for a void,
+  a refund or a cancelled order that the kitchen accepted. Set them in Team before
+  you upgrade. Without one they can choose it with a code sent by email; if the
+  server sends no email, the owner sets it.
+- **Bill numbers** count from 1 in each venue. Screens, receipts, tickets,
+  emails, exports and the text a payment provider shows use this number, also
+  for bills from before the upgrade. The search and "Issue invoice" by number
+  expect it as well. A receipt that was printed or sent earlier still carries
+  the old long number. The reports export keeps that one in "Bill Number" and
+  adds the new one in its last column, "Bill On Screen". The payment export has two
+  new last columns, "Refunded Amount" and "Timezone".
+- **Order numbers** start again at 1 in each venue with the first order after the
+  upgrade. Earlier orders keep theirs, so a low number can appear twice in the
+  history.
+- **Language of printed tickets.** Receipts and kitchen tickets that print on
+  their own followed the menu language. Existing venues keep that until someone
+  picks a language under Printers, except that a Spanish menu in Argentina now
+  prints in Argentine Spanish. New venues start with the language of the
+  dashboard in which they were created.
+
+It writes the whole table of bills once, so it takes longer than the earlier ones:
+about half a minute for 300,000 bills on a laptop. The database needs free
+disk space of about the size of that table, with its indexes, while it runs.
+
 ### If the upgrade was interrupted
 
-When the server or the database stops while `000002` runs, the backend can
-refuse to start with `database is in dirty state at migration version 2`. The
+When the server or the database stops while `000003` runs, the backend can
+refuse to start with `database is in dirty state at migration version 3`. The
 whole migration is one transaction, so it was applied completely or not at all.
 Look for one of its columns, in the install directory:
 
 ```sh
-docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT issuer_tax_id FROM fiscal_receipts LIMIT 1"'
+docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT display_number FROM bills LIMIT 1"'
 ```
 
 - No error (any number of rows): it was applied. Clear the mark:
 
   ```sh
-  docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "UPDATE schema_migrations SET dirty = false WHERE version = 2"'
+  docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "UPDATE schema_migrations SET dirty = false WHERE version = 3"'
   ```
 
-- `column "issuer_tax_id" does not exist`: nothing was applied. Go back one
+- `column "display_number" does not exist`: nothing was applied. Go back one
   version, and the backend runs it again:
 
   ```sh
-  docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "UPDATE schema_migrations SET version = 1, dirty = false WHERE version = 2"'
+  docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "UPDATE schema_migrations SET version = 2, dirty = false WHERE version = 3"'
   ```
 
 Then start the backend with `docker compose up -d`. No data is lost either way.
-For any other migration, follow the
+For version 2, look for `issuer_tax_id` in `fiscal_receipts` instead and use 2 and
+1 in place of 3 and 2. For any other migration, follow the
 [recovery runbook](../runbooks/migration-dirty-recovery.md).
 
 ## PostgreSQL 18

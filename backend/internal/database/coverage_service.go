@@ -91,6 +91,8 @@ var (
 	ErrCoverageNotFound = errors.New("coverage record not found")
 	// ErrCoverageExpired is returned when the underlying shift's ends_at is
 	// already in the past. Normal Approve/Deny must fail closed after expiry.
+	// ErrOwnRequest: nobody approves their own hours, time off or shift change.
+	ErrOwnRequest       = errors.New("somebody else approves your own request")
 	ErrCoverageExpired  = errors.New("coverage request has expired")
 	ErrShiftNotOpen     = errors.New("shift is not open")
 	ErrNotEligible      = errors.New("staff not eligible for this position")
@@ -169,8 +171,9 @@ func txStaffEligible(tx *gorm.DB, businessID, staffID, positionID uint) (bool, e
 // rides the partial unique index idx_open_claims_one_pending via ON CONFLICT DO
 // NOTHING — a concurrent duplicate inserts zero rows (RowsAffected==0) →
 // ErrAlreadyClaimed, with no window for two same-staff claims to both succeed
-// under Postgres Read Committed. Writes an audit row.
-func (d *DB) ClaimOpenShift(businessID, shiftID, staffID uint, changedBy string) (*OpenShiftClaim, error) {
+// under Postgres Read Committed. Somebody who already works then gets
+// ErrShiftOverlap unless allowOverlap. Writes an audit row.
+func (d *DB) ClaimOpenShift(businessID, shiftID, staffID uint, allowOverlap bool, changedBy string) (*OpenShiftClaim, error) {
 	var out OpenShiftClaim
 	err := d.GetGorm().Transaction(func(tx *gorm.DB) error {
 		shift, err := loadShiftForCoverage(tx, businessID, shiftID)
@@ -189,6 +192,11 @@ func (d *DB) ClaimOpenShift(businessID, shiftID, staffID uint, changedBy string)
 		}
 		if !ok {
 			return ErrNotEligible
+		}
+		if !allowOverlap {
+			if err := refuseShiftOverlapTx(tx, shift, staffID, false); err != nil {
+				return err
+			}
 		}
 		out = OpenShiftClaim{BusinessID: businessID, ShiftID: shiftID, ClaimingStaffID: staffID, Status: OpenClaimStatusPending}
 		res := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&out)
@@ -211,13 +219,19 @@ func (d *DB) ClaimOpenShift(businessID, shiftID, staffID uint, changedBy string)
 
 // RequestSwap creates a swap (kind=swap → status open, awaiting an eligible
 // coworker) or a giveup (kind=giveup → status pending_approval, straight to the
-// manager queue). The requester must currently own the (filled) shift.
+// manager queue). The requester must currently own the (filled) shift, and a
+// target must work at the same business.
 func (d *DB) RequestSwap(businessID, shiftID, staffID uint, kind, target string, targetStaffID *uint, changedBy string) (*ShiftSwapRequest, error) {
 	if kind != SwapKindSwap && kind != SwapKindGiveup {
 		return nil, ErrCoverageConflict
 	}
 	if target != SwapTargetAllInRole && target != SwapTargetSpecific {
 		target = SwapTargetAllInRole
+	}
+	if targetStaffID != nil {
+		if err := d.assertActiveStaffInBusiness(businessID, *targetStaffID); err != nil {
+			return nil, err
+		}
 	}
 	var out ShiftSwapRequest
 	err := d.GetGorm().Transaction(func(tx *gorm.DB) error {
@@ -361,8 +375,9 @@ func loadSwap(tx *gorm.DB, businessID, swapID uint) (*ShiftSwapRequest, error) {
 // AcceptSwap is an eligible coworker taking an OPEN swap. It performs the two
 // validated edges open→accepted→pending_approval in one transaction; the
 // open→accepted UPDATE carries the status precondition that makes a concurrent
-// double-accept lose (RowsAffected==0 → ErrCoverageConflict).
-func (d *DB) AcceptSwap(businessID, swapID, acceptingStaffID uint, changedBy string) (*ShiftSwapRequest, error) {
+// double-accept lose (RowsAffected==0 → ErrCoverageConflict). Somebody who
+// already works then gets ErrShiftOverlap unless allowOverlap.
+func (d *DB) AcceptSwap(businessID, swapID, acceptingStaffID uint, allowOverlap bool, changedBy string) (*ShiftSwapRequest, error) {
 	var out ShiftSwapRequest
 	err := d.GetGorm().Transaction(func(tx *gorm.DB) error {
 		swap, err := loadSwap(tx, businessID, swapID)
@@ -400,6 +415,11 @@ func (d *DB) AcceptSwap(businessID, swapID, acceptingStaffID uint, changedBy str
 		if !validSwapTransition(swap.Status, SwapStatusAccepted) {
 			return ErrCoverageConflict
 		}
+		if !allowOverlap {
+			if err := refuseShiftOverlapTx(tx, shift, acceptingStaffID, false); err != nil {
+				return err
+			}
+		}
 		// Edge 1: open → accepted, atomic precondition = still open (double-accept guard).
 		res := tx.Model(&ShiftSwapRequest{}).
 			Where("id = ? AND business_id = ? AND status = ?", swapID, businessID, SwapStatusOpen).
@@ -430,12 +450,17 @@ func (d *DB) AcceptSwap(businessID, swapID, acceptingStaffID uint, changedBy str
 // pending_approval). On approve it reassigns the shift: a swap moves it to the
 // acceptor; a giveup converts it to open. The status UPDATE precondition guards
 // concurrent double-decision; the shift UPDATE precondition guards stale ownership.
-func (d *DB) DecideSwap(businessID, swapID, deciderStaffID uint, approve bool, changedBy string) (*ShiftSwapRequest, error) {
+// A taker who already works then is ErrShiftOverlap unless allowOverlap.
+func (d *DB) DecideSwap(businessID, swapID, deciderStaffID uint, approve, allowOverlap bool, changedBy string) (*ShiftSwapRequest, error) {
 	var out ShiftSwapRequest
 	err := d.GetGorm().Transaction(func(tx *gorm.DB) error {
 		swap, err := loadSwap(tx, businessID, swapID)
 		if err != nil {
 			return err
+		}
+		if approve && deciderStaffID != 0 && (swap.RequestingStaffID == deciderStaffID ||
+			(swap.AcceptingStaffID != nil && *swap.AcceptingStaffID == deciderStaffID)) {
+			return ErrOwnRequest
 		}
 		target := SwapStatusDenied
 		if approve {
@@ -457,6 +482,11 @@ func (d *DB) DecideSwap(businessID, swapID, deciderStaffID uint, approve bool, c
 		}
 		if InstantElapsed(shift.EndsAt, time.Now().UTC()) {
 			return ErrCoverageExpired
+		}
+		if approve && swap.Kind == SwapKindSwap && swap.AcceptingStaffID != nil {
+			if err := checkTakerTx(tx, shift, *swap.AcceptingStaffID, allowOverlap); err != nil {
+				return err
+			}
 		}
 		now := time.Now().UTC()
 		res := tx.Model(&ShiftSwapRequest{}).
@@ -510,8 +540,9 @@ func applySwapApproval(tx *gorm.DB, businessID uint, swap *ShiftSwapRequest) err
 
 // DecideClaim approves/denies an open-shift claim. On approve it fills the shift
 // (precondition: still open → double-fill guard) and auto-denies sibling pending
-// claims on the same shift.
-func (d *DB) DecideClaim(businessID, claimID, deciderStaffID uint, approve bool, changedBy string) (*OpenShiftClaim, error) {
+// claims on the same shift. A claimant who already works then is ErrShiftOverlap
+// unless allowOverlap.
+func (d *DB) DecideClaim(businessID, claimID, deciderStaffID uint, approve, allowOverlap bool, changedBy string) (*OpenShiftClaim, error) {
 	var out OpenShiftClaim
 	var autoDenied []uint
 	err := d.GetGorm().Transaction(func(tx *gorm.DB) error {
@@ -521,6 +552,9 @@ func (d *DB) DecideClaim(businessID, claimID, deciderStaffID uint, approve bool,
 				return ErrCoverageNotFound
 			}
 			return err
+		}
+		if approve && deciderStaffID != 0 && claim.ClaimingStaffID == deciderStaffID {
+			return ErrOwnRequest
 		}
 		target := OpenClaimStatusDenied
 		if approve {
@@ -535,6 +569,11 @@ func (d *DB) DecideClaim(businessID, claimID, deciderStaffID uint, approve bool,
 		}
 		if InstantElapsed(shift.EndsAt, time.Now().UTC()) {
 			return ErrCoverageExpired
+		}
+		if approve {
+			if err := checkTakerTx(tx, shift, claim.ClaimingStaffID, allowOverlap); err != nil {
+				return err
+			}
 		}
 		now := time.Now().UTC()
 		res := tx.Model(&OpenShiftClaim{}).
@@ -589,6 +628,8 @@ type OpenShiftItem struct {
 	StartsAt     time.Time `json:"starts_at"`
 	EndsAt       time.Time `json:"ends_at"`
 	BreakMinutes int       `json:"break_minutes"`
+	// DoubleBooks: the caller already works then.
+	DoubleBooks bool `gorm:"-" json:"double_books"`
 }
 
 type SwapInboxItem struct {
@@ -598,6 +639,8 @@ type SwapInboxItem struct {
 	PositionID        uint      `json:"position_id"`
 	StartsAt          time.Time `json:"starts_at"`
 	EndsAt            time.Time `json:"ends_at"`
+	// DoubleBooks: the caller already works then.
+	DoubleBooks bool `gorm:"-" json:"double_books"`
 }
 
 type PendingApprovalItem struct {
@@ -611,6 +654,8 @@ type PendingApprovalItem struct {
 	ClaimingStaffID   *uint     `json:"claiming_staff_id"`
 	StartsAt          time.Time `json:"starts_at"`
 	EndsAt            time.Time `json:"ends_at"`
+	// DoubleBooks: whoever would take the shift already works then.
+	DoubleBooks bool `gorm:"-" json:"double_books"`
 }
 
 type OpenCoverageResult struct {
@@ -651,8 +696,18 @@ func (d *DB) ListOpenCoverage(businessID, staffID uint, isApprover bool) (*OpenC
 		return nil, err
 	}
 
+	offers := make([]coverageOffer, 0, len(out.OpenShifts)+len(out.SwapInbox))
+	for i := range out.OpenShifts {
+		item := &out.OpenShifts[i]
+		offers = append(offers, coverageOffer{item.ShiftID, staffID, item.StartsAt, item.EndsAt, false, &item.DoubleBooks})
+	}
+	for i := range out.SwapInbox {
+		item := &out.SwapInbox[i]
+		offers = append(offers, coverageOffer{item.ShiftID, staffID, item.StartsAt, item.EndsAt, false, &item.DoubleBooks})
+	}
+
 	if !isApprover {
-		return out, nil
+		return out, markDoubleBookings(g, businessID, offers)
 	}
 	if err := g.Table("shift_swap_requests AS sw").
 		Select("sw.id, sw.shift_id, s.position_id, sw.kind, sw.status, sw.requesting_staff_id, sw.accepting_staff_id, s.starts_at, s.ends_at").
@@ -668,7 +723,19 @@ func (d *DB) ListOpenCoverage(businessID, staffID uint, isApprover bool) (*OpenC
 		Order("c.created_at ASC").Limit(coverageListMax).Scan(&out.PendingApprovals.Claims).Error; err != nil {
 		return nil, err
 	}
-	return out, nil
+	for _, items := range [][]PendingApprovalItem{out.PendingApprovals.Swaps, out.PendingApprovals.Claims} {
+		for i := range items {
+			item := &items[i]
+			taker := item.AcceptingStaffID
+			if taker == nil {
+				taker = item.ClaimingStaffID
+			}
+			if taker != nil && item.EndsAt.After(now) {
+				offers = append(offers, coverageOffer{item.ShiftID, *taker, item.StartsAt, item.EndsAt, true, &item.DoubleBooks})
+			}
+		}
+	}
+	return out, markDoubleBookings(g, businessID, offers)
 }
 
 type MyCoverageResult struct {

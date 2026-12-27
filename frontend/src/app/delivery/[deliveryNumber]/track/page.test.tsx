@@ -283,7 +283,7 @@ describe("unknown delivery", () => {
     render(<DeliveryTrackingPage />);
     const banner = await screen.findByTestId("error-message");
     expect(screen.queryByText("deliveryTracking.checkingStatus")).toBeNull();
-    expect(banner.querySelector("a")).toHaveAttribute("href", "/");
+    expect(banner.querySelector("a")).toHaveAttribute("href", "/?lang=en");
     expect(screen.queryByText("Payverge Delivery")).toBeNull();
   });
 });

@@ -575,14 +575,14 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
                         </div>
                       )}
                       {itemImages.length > 1 && (
-                        <div className="absolute bottom-2 right-2 bg-black/60 backdrop-blur-sm text-white text-xs px-1.5 py-0.5 rounded-full">
+                        <div className="absolute bottom-2 end-2 bg-black/60 backdrop-blur-sm text-white text-xs px-1.5 py-0.5 rounded-full">
                           {getItemImages(item).length}
                         </div>
                       )}
                     </div>
-                    <div className="flex-1">
+                    <div className="min-w-0 flex-1">
                       <div className="flex justify-between items-start mb-4">
-                        <div className="flex-1">
+                        <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-2 sm:gap-3 mb-2">
                             {/* PG-13 #1: named open control (title button) — parity with mobile /b open affordance */}
                             <h3 className="min-w-0 text-lg sm:text-xl font-semibold text-ink-900 tracking-wide">
@@ -594,7 +594,8 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
                                 // zero layout displacement. Applied to all four view
                                 // modes here plus the mobile card, because the
                                 // surrounding card is an inert <div> in every one.
-                                className="block max-w-full truncate text-left py-1 -my-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand rounded-sm"
+                                dir="auto"
+                                className="block max-w-full break-words text-start rtl:[text-align:right] py-1 -my-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand rounded-sm"
                                 onClick={() => handleItemClick(item as DisplayMenuItem)}
                               >
                                 {item.name}
@@ -636,7 +637,7 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
                                       ) : (
                                         <AlertCircle className="w-3 h-3 text-rose-700" aria-hidden="true" />
                                       )}
-                                      <span className="text-[10px] font-medium text-rose-700 leading-none">{label}</span>
+                                      <span className="whitespace-nowrap text-[10px] font-medium text-rose-700 leading-none">{label}</span>
                                     </div>
                                   );
                                 })}
@@ -811,13 +812,14 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
                     )}
                     <div className="flex-1 min-w-0">
                       <div className="flex items-start justify-between">
-                        <div className="flex-1">
+                        <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-2">
                             <h3 className="min-w-0 flex-1">
                               <button
                                 type="button"
                                 aria-label={t("accessibility.openItem", { name: item.name })}
-                                className="block max-w-full truncate text-left font-light text-ink-900 tracking-wide py-1 -my-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                                dir="auto"
+                                className="block max-w-full truncate text-start font-light text-ink-900 tracking-wide py-1 -my-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                                 onClick={(event) => {
                                   event.stopPropagation();
                                   handleItemClick(item);
@@ -861,7 +863,7 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
                                       ) : (
                                         <AlertCircle className="w-2.5 h-2.5 text-rose-700" aria-hidden="true" />
                                       )}
-                                      <span className="text-[10px] font-medium text-rose-700 leading-none">{label}</span>
+                                      <span className="whitespace-nowrap text-[10px] font-medium text-rose-700 leading-none">{label}</span>
                                     </div>
                                   );
                                 })}
@@ -909,7 +911,7 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
                             )}
                           </div>
                         </div>
-                        <div className="text-right ml-4">
+                        <div className="text-end ms-4">
                           <div className="whitespace-nowrap text-lg font-semibold text-ink-900">
                             <CurrencyPrice
                               amount={item.price}
@@ -1026,7 +1028,8 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
                       <button
                         type="button"
                         aria-label={t("accessibility.openItem", { name: item.name })}
-                        className="block text-left text-sm font-light text-ink-900 line-clamp-2 tracking-wide py-1 -my-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                        dir="auto"
+                        className="block text-start rtl:[text-align:right] text-sm font-light text-ink-900 line-clamp-2 tracking-wide py-1 -my-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                         onClick={(event) => {
                           event.stopPropagation();
                           handleItemClick(item);
@@ -1073,13 +1076,13 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
                               ) : (
                                 <AlertCircle className="w-2.5 h-2.5 text-rose-700" aria-hidden="true" />
                               )}
-                              <span className="text-[10px] font-medium text-rose-700 leading-none">{label}</span>
+                              <span className="whitespace-nowrap text-[10px] font-medium text-rose-700 leading-none">{label}</span>
                             </div>
                           );
                         })}
                         {item.allergens.length > 3 && (
                           <div className="flex items-center bg-rose-50 px-1.5 py-0.5 rounded border border-rose-200/70">
-                            <span className="text-[10px] font-medium text-rose-700 leading-none">
+                            <span className="whitespace-nowrap text-[10px] font-medium text-rose-700 leading-none">
                               {t("menu.moreAllergens", { count: item.allergens.length - 3 })}
                             </span>
                           </div>
@@ -1188,15 +1191,16 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
                   </div>
                 )}
               </div>
-              <div className="flex-1 flex flex-col justify-between">
+              <div className="min-w-0 flex-1 flex flex-col justify-between">
                 <div>
-                  <div className="flex justify-between items-start gap-2">
-                    <div>
+                  <div className="flex flex-wrap justify-between items-start gap-x-2">
+                    <div className="min-w-0">
                       <h3>
                         <button
                           type="button"
                           aria-label={t("accessibility.openItem", { name: item.name })}
-                          className="block text-left font-medium text-ink-900 line-clamp-2 py-1 -my-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                          dir="auto"
+                          className="block text-start rtl:[text-align:right] font-medium text-ink-900 line-clamp-2 py-1 -my-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                           onClick={(event) => {
                             event.stopPropagation();
                             handleItemClick(item);
@@ -1243,7 +1247,7 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
                   )}
                 </div>
 
-                <div className="flex items-center justify-between mt-3">
+                <div className="flex flex-wrap items-center justify-between gap-y-2 mt-3">
                   <div className="flex gap-1">
                     {item.dietary_tags?.slice(0, 2).map((tagId, idx) => {
                       const tag = DIETARY_TAGS.find(t => t.id === tagId);
@@ -1258,7 +1262,7 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
                   {isOrderingEnabled && (
                     <Button
                       size="sm"
-                      className="bg-brand text-white hover:bg-brand-dark min-w-0 h-8 px-3"
+                      className="ms-auto bg-brand text-white hover:bg-brand-dark min-w-0 h-8 px-3"
                       startContent={<Plus className="w-3 h-3" />}
                       aria-label={formatControlName(t("menu.add"), item.name)}
                       onPress={() => {
@@ -1454,7 +1458,7 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
                                     isOrderingEnabled ? isSelected : undefined
                                   }
                                   disabled={!isOrderingEnabled}
-                                  className={`p-4 rounded-xl border-2 transition-all duration-200 w-full text-left ${isOrderingEnabled
+                                  className={`p-4 rounded-xl border-2 transition-all duration-200 w-full text-start ${isOrderingEnabled
                                     ? `cursor-pointer ${isSelected ? "border-ink-900 bg-warm-50" : "border-warm-200 hover:border-warm-300"}`
                                     : "border-warm-200 bg-warm-50"
                                     }`}
@@ -1483,17 +1487,19 @@ export const GuestMenuViews: React.FC<GuestMenuViewsProps> = ({
                                                 : "text-emerald-700"
                                                 }`}
                                             >
-                                              {option.price_change > 0
-                                                ? "+"
-                                                : ""}
-                                              <CurrencyPrice
-                                                amount={option.price_change}
-                                                fromCurrency={defaultCurrency}
-                                                displayCurrency={
-                                                  displayCurrency
-                                                }
-                                                locale={moneyLocale}
-                                              />
+                                              <bdi dir="ltr">
+                                                {option.price_change > 0
+                                                  ? "+"
+                                                  : ""}
+                                                <CurrencyPrice
+                                                  amount={option.price_change}
+                                                  fromCurrency={defaultCurrency}
+                                                  displayCurrency={
+                                                    displayCurrency
+                                                  }
+                                                  locale={moneyLocale}
+                                                />
+                                              </bdi>
                                             </span>
                                           )}
                                       </div>

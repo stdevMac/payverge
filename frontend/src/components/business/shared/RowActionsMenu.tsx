@@ -11,6 +11,7 @@ import React, {
 import { createPortal } from "react-dom";
 import { Button } from "@nextui-org/react";
 import { MoreVertical } from "lucide-react";
+import { menuTop, WINDOW_MARGIN_PX } from "@/lib/menuPosition";
 
 type RowActionTone = "default" | "danger";
 
@@ -97,10 +98,10 @@ export default function RowActionsMenu({
     } else if (placement === "bottom") {
       left = rect.left + rect.width / 2 - MENU_WIDTH_PX / 2;
     }
-    const maxLeft = window.innerWidth - MENU_WIDTH_PX - 8;
+    const maxLeft = window.innerWidth - MENU_WIDTH_PX - WINDOW_MARGIN_PX;
     setCoords({
-      top: rect.bottom + 4,
-      left: Math.min(Math.max(8, left), Math.max(8, maxLeft)),
+      top: menuTop(rect, menuRef.current?.offsetHeight ?? 0),
+      left: Math.max(WINDOW_MARGIN_PX, Math.min(left, maxLeft)),
     });
   }, [placement]);
 
@@ -154,7 +155,7 @@ export default function RowActionsMenu({
             aria-label={ariaLabel}
             data-testid="row-actions-menu"
             style={{ top: coords.top, left: coords.left, minWidth: MENU_WIDTH_PX }}
-            className="fixed z-[100] rounded-xl border border-warm-200 bg-white py-1 shadow-lg shadow-warm-900/10"
+            className="fixed z-[100] max-h-[calc(100dvh-1rem)] overflow-y-auto rounded-xl border border-warm-200 bg-white py-1 shadow-lg shadow-warm-900/10"
           >
             {items.map((item) => (
               <button

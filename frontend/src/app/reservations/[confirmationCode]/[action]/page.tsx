@@ -11,11 +11,14 @@ import {
   type Reservation,
   type ReservationActionResponse,
 } from "@/api/reservations";
+import { useInstance } from "@/hooks/useInstance";
+import { siteNameOf } from "@/lib/instance/instanceInfo";
 import { getRouteParam } from "@/utils/nextRouteParams";
 import {
   GuestTranslationContext,
   GuestTranslationProvider,
 } from "@/i18n/GuestTranslationProvider";
+import { guestVenuePath } from "@/lib/guestVenuePath";
 import { resolveReservationInitialLanguage } from "@/lib/reservationLocale";
 import { guestReservationDetailsPath } from "@/lib/guestReservationPaths";
 import {
@@ -45,10 +48,6 @@ function formatReservationTime(
   return formatBusinessDateTime(value, locale, timeZone ?? null, DATE_LONG);
 }
 
-function getBusinessHref(customUrl?: string) {
-  return customUrl ? `/b/${customUrl}` : "/";
-}
-
 function ReservationActionView() {
   const params = useParams();
   const router = useRouter();
@@ -59,6 +58,7 @@ function ReservationActionView() {
   const t = (key: string, fallback: string) =>
     translation ? translation.t(key) === key ? fallback : translation.t(key) : fallback;
   const locale = translation?.currentLanguage ?? "en";
+  const siteName = siteNameOf(useInstance().instance);
 
   const [viewState, setViewState] = useState<ViewState>("awaiting_confirmation");
   const [reservation, setReservation] = useState<
@@ -224,7 +224,10 @@ function ReservationActionView() {
             <div className="space-y-3 text-center">
               <p className="text-xs uppercase tracking-[0.3em] text-brand">
                 {businessName ||
-                  t("reservationConfirmation.brandHeading", "Payverge Reservations")}
+                  t("reservationConfirmation.brandHeading", "Payverge Reservations").replace(
+                    "Payverge",
+                    () => siteName,
+                  )}
               </p>
               <h1 className="font-title text-3xl text-stone-900">{title}</h1>
               <p className="text-sm text-stone-600">{message}</p>
@@ -312,7 +315,7 @@ function ReservationActionView() {
                       {t("reservationConfirmation.viewReservationCta", "View Reservation")}
                     </Button>
                   ) : null}
-                  <Button as={Link} href={getBusinessHref(businessCustomUrl)} variant="bordered">
+                  <Button as={Link} href={guestVenuePath(businessCustomUrl, locale)} variant="bordered">
                     {businessCustomUrl
                       ? t("reservationConfirmation.backToRestaurantCta", "Back to Restaurant")
                       : t("reservationConfirmation.returnHomeCta", "Return Home")}

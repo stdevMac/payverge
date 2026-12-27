@@ -63,16 +63,6 @@ function commitSocial(
   onSocialChange(platform, result.ok ? result.handle : raw);
 }
 
-function socialError(
-  platform: SocialPlatform,
-  raw: string | undefined,
-): string | undefined {
-  const value = (raw || "").trim();
-  if (!value) return undefined;
-  const result = normalize(platform, value);
-  return result.ok ? undefined : result.error;
-}
-
 export default function ContactEditor({
   phone,
   website,
@@ -85,6 +75,15 @@ export default function ContactEditor({
   t,
 }: ContactEditorProps) {
   const { locale } = useSimpleLocale();
+  const socialError = (platform: SocialPlatform): string | undefined => {
+    const result = normalize(platform, socialMedia[platform] || "");
+    if (result.ok) return undefined;
+    const network = t(`businessPage.${result.belongsTo ?? platform}`);
+    return t(`businessPage.socialErrors.${result.error}`).replaceAll(
+      "{network}",
+      network,
+    );
+  };
   const savedCountry = (address.country || "").trim();
   const countryKey = savedCountry
     ? (countryCodeFor(savedCountry) ?? savedCountry)
@@ -233,8 +232,8 @@ export default function ContactEditor({
             placeholder={(t("businessPage.instagramPlaceholder") || "").replace(/^@/, "")}
             value={displayHandle("instagram", socialMedia.instagram)}
             onValueChange={(v) => commitSocial("instagram", v, onSocialChange)}
-            isInvalid={Boolean(socialError("instagram", socialMedia.instagram))}
-            errorMessage={socialError("instagram", socialMedia.instagram)}
+            isInvalid={Boolean(socialError("instagram"))}
+            errorMessage={socialError("instagram")}
             size="lg"
             variant="bordered"
             startContent={<span className="text-sm text-ink-500">@</span>}
@@ -245,8 +244,8 @@ export default function ContactEditor({
             placeholder={t("businessPage.facebookPlaceholder")}
             value={displayHandle("facebook", socialMedia.facebook)}
             onValueChange={(v) => commitSocial("facebook", v, onSocialChange)}
-            isInvalid={Boolean(socialError("facebook", socialMedia.facebook))}
-            errorMessage={socialError("facebook", socialMedia.facebook)}
+            isInvalid={Boolean(socialError("facebook"))}
+            errorMessage={socialError("facebook")}
             size="lg"
             variant="bordered"
             startContent={handlePrefix(displayHandle("facebook", socialMedia.facebook), "facebook.com/")}
@@ -257,8 +256,8 @@ export default function ContactEditor({
             placeholder={(t("businessPage.twitterPlaceholder") || "").replace(/^@/, "")}
             value={displayHandle("twitter", socialMedia.twitter)}
             onValueChange={(v) => commitSocial("twitter", v, onSocialChange)}
-            isInvalid={Boolean(socialError("twitter", socialMedia.twitter))}
-            errorMessage={socialError("twitter", socialMedia.twitter)}
+            isInvalid={Boolean(socialError("twitter"))}
+            errorMessage={socialError("twitter")}
             size="lg"
             variant="bordered"
             startContent={<span className="text-sm text-ink-500">@</span>}
@@ -269,8 +268,8 @@ export default function ContactEditor({
             placeholder={t("businessPage.linkedinPlaceholder")}
             value={displayHandle("linkedin", socialMedia.linkedin)}
             onValueChange={(v) => commitSocial("linkedin", v, onSocialChange)}
-            isInvalid={Boolean(socialError("linkedin", socialMedia.linkedin))}
-            errorMessage={socialError("linkedin", socialMedia.linkedin)}
+            isInvalid={Boolean(socialError("linkedin"))}
+            errorMessage={socialError("linkedin")}
             size="lg"
             variant="bordered"
             startContent={handlePrefix(displayHandle("linkedin", socialMedia.linkedin), "linkedin.com/company/")}
@@ -281,8 +280,8 @@ export default function ContactEditor({
             placeholder={t("businessPage.youtubePlaceholder")}
             value={displayHandle("youtube", socialMedia.youtube)}
             onValueChange={(v) => commitSocial("youtube", v, onSocialChange)}
-            isInvalid={Boolean(socialError("youtube", socialMedia.youtube))}
-            errorMessage={socialError("youtube", socialMedia.youtube)}
+            isInvalid={Boolean(socialError("youtube"))}
+            errorMessage={socialError("youtube")}
             size="lg"
             variant="bordered"
             startContent={handlePrefix(displayHandle("youtube", socialMedia.youtube), "youtube.com/@")}
@@ -293,8 +292,8 @@ export default function ContactEditor({
             placeholder={t("businessPage.tiktokPlaceholder")}
             value={displayHandle("tiktok", socialMedia.tiktok)}
             onValueChange={(v) => commitSocial("tiktok", v, onSocialChange)}
-            isInvalid={Boolean(socialError("tiktok", socialMedia.tiktok))}
-            errorMessage={socialError("tiktok", socialMedia.tiktok)}
+            isInvalid={Boolean(socialError("tiktok"))}
+            errorMessage={socialError("tiktok")}
             size="lg"
             variant="bordered"
             startContent={<span className="text-sm text-ink-500">tiktok.com/@</span>}

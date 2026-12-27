@@ -16,6 +16,7 @@ import (
 	"gorm.io/gorm/clause"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
+	"github.com/stdevmac/payverge/backend/internal/demomode"
 	"github.com/stdevmac/payverge/backend/internal/services"
 )
 
@@ -205,7 +206,7 @@ func (s *Service) ensureBusiness(ctx context.Context, tx *gorm.DB, adminUserID u
 			CornerRadius:      "medium",
 			ShadowIntensity:   "subtle",
 			BackgroundPattern: "none",
-			HeroLayout:        "immersive",
+			HeroLayout:        "centered",
 			SectionDensity:    "comfortable",
 		},
 		AiSettings: database.BusinessAiSettings{
@@ -1288,6 +1289,8 @@ func (s *Service) ensurePendingAlternativePaymentBill(ctx context.Context, tx *g
 			BusinessID:       businessID,
 			TableID:          tableID,
 			BillNumber:       billNumber,
+			TaxRate:          new(float64),
+			ServiceFeeRate:   &p.ServiceFeeRate,
 			Notes:            "Cuenta parcial — tarjeta pendiente de confirmación",
 			Items:            string(raw),
 			Subtotal:         total.SubtotalCents,
@@ -1300,6 +1303,9 @@ func (s *Service) ensurePendingAlternativePaymentBill(ctx context.Context, tx *g
 			CreatedByStaffID: &staffID,
 			CreatedAt:        createdAt,
 			UpdatedAt:        createdAt,
+		}
+		if err := database.AssignBillDisplayNumberTx(tx.WithContext(ctx), &bill); err != nil {
+			return err
 		}
 		if err := tx.WithContext(ctx).Create(&bill).Error; err != nil {
 			return err
@@ -1554,7 +1560,7 @@ func (s *Service) canonicalizeDemoZones(ctx context.Context, tx *gorm.DB, busine
 
 func (s *Service) ensureDelivery(ctx context.Context, tx *gorm.DB, businessID uint, staff []database.Staff) error {
 	// ARS cents: envío AR$2.900, envío gratis desde AR$40.000, pedido mínimo AR$15.000.
-	settings := database.DeliverySettings{BusinessID: businessID, DeliveryEnabled: true, InHouseDeliveryEnabled: true, ThirdPartyEnabled: true, UberEatsEnabled: true, PaymentMode: string(database.DeliveryPaymentOnline), FlatDeliveryFee: 290000, FreeDeliveryMinimum: 4000000, MinimumOrderAmount: 1500000, DeliveryRadius: 4.5, EstimatedPrepTime: 24, MaxConcurrentDeliveries: 6, DeliveryHoursSameAsBusiness: true, DeliveryInstructions: "", DeliveryZones: database.JSONRawMessage(`[]`), ExternalPartnerLinks: database.JSONRawMessage(`[{"name":"PedidosYa","url":"https://www.pedidosya.com.ar","provider_key":"pedidosya"},{"name":"Rappi","url":"https://www.rappi.com.ar","provider_key":"rappi"}]`), AutoAssignDrivers: true}
+	settings := database.DeliverySettings{BusinessID: businessID, DeliveryEnabled: true, InHouseDeliveryEnabled: true, ThirdPartyEnabled: true, UberEatsEnabled: true, PaymentMode: string(database.DeliveryPaymentOnline), FlatDeliveryFee: 290000, FreeDeliveryMinimum: 4000000, MinimumOrderAmount: 1500000, DeliveryRadius: 4.5, EstimatedPrepTime: 24, MaxConcurrentDeliveries: 6, DeliveryHoursSameAsBusiness: true, DeliveryInstructions: "", DeliveryZones: database.JSONRawMessage(`[]`), ExternalPartnerLinks: database.JSONRawMessage(`[{"name":"PedidosYa","url":"https://www.pedidosya.com.ar/restaurantes","provider_key":"pedidosya"},{"name":"Rappi","url":"https://www.rappi.com.ar/restaurantes","provider_key":"rappi"}]`), AutoAssignDrivers: true}
 	if err := tx.WithContext(ctx).Where("business_id = ?", businessID).Attrs(settings).FirstOrCreate(&settings).Error; err != nil {
 		return err
 	}
@@ -1782,7 +1788,7 @@ func (s *Service) purgeStaleDeliveryPayFixtures(ctx context.Context, tx *gorm.DB
 	return tx.WithContext(ctx).Where("id IN ?", billIDs).Delete(&database.Bill{}).Error
 }
 
-func (s *Service) loadOrMintUnpaidDeliveryPayBill(ctx context.Context, tx *gorm.DB, businessID uint, billNumber string, staffID uint, total totals, itemsJSON string, createdAt, now time.Time) (database.Bill, error) {
+func (s *Service) loadOrMintUnpaidDeliveryPayBill(ctx context.Context, tx *gorm.DB, businessID uint, billNumber string, staffID uint, serviceFeeRate float64, total totals, itemsJSON string, createdAt, now time.Time) (database.Bill, error) {
 	// #855: retire dead/superseded predecessors BEFORE looking for a fixture
 	// to reuse. This frees the canonical bill number again, so the hourly
 	// re-arm recycles one identity instead of stacking a new unpaid ARS
@@ -1838,6 +1844,8 @@ func (s *Service) loadOrMintUnpaidDeliveryPayBill(ctx context.Context, tx *gorm.
 		fresh := database.Bill{
 			BusinessID:       businessID,
 			BillNumber:       candidate,
+			TaxRate:          new(float64),
+			ServiceFeeRate:   &serviceFeeRate,
 			Notes:            deliveryPayFixtureNote,
 			Items:            itemsJSON,
 			Subtotal:         total.SubtotalCents,
@@ -1850,6 +1858,9 @@ func (s *Service) loadOrMintUnpaidDeliveryPayBill(ctx context.Context, tx *gorm.
 			CreatedByStaffID: &staffID,
 			CreatedAt:        createdAt,
 			UpdatedAt:        now,
+		}
+		if err := database.AssignBillDisplayNumberTx(tx.WithContext(ctx), &fresh); err != nil {
+			return database.Bill{}, err
 		}
 		if createErr := tx.WithContext(ctx).Create(&fresh).Error; createErr != nil {
 			// Concurrent ensure (startup goroutine vs hourly cron) can both
@@ -1892,7 +1903,7 @@ func (s *Service) ensureAwaitingPaymentDelivery(ctx context.Context, tx *gorm.DB
 		return err
 	}
 	billNumber := demoBillNumber(businessID, "delivery-pay")
-	bill, err := s.loadOrMintUnpaidDeliveryPayBill(ctx, tx, businessID, billNumber, staffID, total, string(rawLines), createdAt, now)
+	bill, err := s.loadOrMintUnpaidDeliveryPayBill(ctx, tx, businessID, billNumber, staffID, p.ServiceFeeRate, total, string(rawLines), createdAt, now)
 	if err != nil {
 		return err
 	}
@@ -1923,19 +1934,17 @@ func (s *Service) ensureAwaitingPaymentDelivery(ctx context.Context, tx *gorm.DB
 		return err
 	}
 	var order database.Order
-	orderNumber := fmt.Sprintf("ORD-%s", bill.BillNumber)
-	err = tx.WithContext(ctx).Where("business_id = ? AND order_number = ?", businessID, orderNumber).First(&order).Error
+	// One guest-checkout identity per successor bill. A per-business
+	// constant collided with orders_guest_request_identity_uq the first
+	// time #772 minted a successor for a consumed fixture, and that 23505
+	// aborted the entire hourly append transaction — so no new bills and
+	// no caja reconcile landed for days (#796).
+	requestID := fmt.Sprintf("demo-delivery-pay-%d-%d", businessID, bill.ID)
+	err = tx.WithContext(ctx).Where("business_id = ? AND created_by = 'guest' AND client_request_id = ?", businessID, requestID).First(&order).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		// One guest-checkout identity per successor bill. A per-business
-		// constant collided with orders_guest_request_identity_uq the first
-		// time #772 minted a successor for a consumed fixture, and that 23505
-		// aborted the entire hourly append transaction — so no new bills and
-		// no caja reconcile landed for days (#796).
-		requestID := fmt.Sprintf("demo-delivery-pay-%d-%d", businessID, bill.ID)
 		order = database.Order{
 			BillID:          bill.ID,
 			BusinessID:      businessID,
-			OrderNumber:     orderNumber,
 			Status:          database.OrderStatusPending,
 			CreatedBy:       "guest",
 			ClientRequestID: &requestID,
@@ -1943,6 +1952,9 @@ func (s *Service) ensureAwaitingPaymentDelivery(ctx context.Context, tx *gorm.DB
 			Items:           string(rawOrder),
 			CreatedAt:       createdAt,
 			UpdatedAt:       createdAt,
+		}
+		if err := database.AssignOrderNumberTx(tx.WithContext(ctx), &order); err != nil {
+			return err
 		}
 		if err := tx.WithContext(ctx).Create(&order).Error; err != nil {
 			return err
@@ -2204,7 +2216,11 @@ func (s *Service) ensureFiscalPrinterAIAndAlerts(ctx context.Context, tx *gorm.D
 	var dirBiz database.Business
 	_ = tx.WithContext(ctx).Select("id", "default_language", "source_language").First(&dirBiz, businessID).Error
 	var dirOwner database.User
-	_ = tx.WithContext(ctx).Select("id", "language_selected").First(&dirOwner, adminUserID).Error
+	_ = tx.WithContext(ctx).Select("id", "email", "language_selected").First(&dirOwner, adminUserID).Error
+	if dirOwner.LanguageSelected == "" && strings.EqualFold(dirOwner.Email, demomode.ShowroomOwnerEmail) {
+		// The shared showroom account has no language of its own; its card is in English.
+		dirOwner.LanguageSelected = "en"
+	}
 	dirCopy := directorDemoSeed(demoOperatorLocale(dirOwner.LanguageSelected, &dirBiz))
 	// #820 self-heal: a reseed after the operator/guest language diverged must
 	// convert a previously seeded wrong-language card IN PLACE — never leave a

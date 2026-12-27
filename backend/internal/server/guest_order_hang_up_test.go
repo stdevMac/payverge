@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -51,9 +52,10 @@ func TestCreateGuestOrderReachesStaffWhenThePhoneHangsUpDuringCommit(t *testing.
 type guestOrderHangUp struct {
 	business *database.Business
 	send     func(context.Context) *httptest.ResponseRecorder
+	sendAs   func(ctx context.Context, requestID string) *httptest.ResponseRecorder
 }
 
-func setupGuestOrderHangUp(t *testing.T) guestOrderHangUp {
+func setupGuestOrderHangUp(t testing.TB) guestOrderHangUp {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	setupPublicGuestTableHandlerTestDB(t)
@@ -71,18 +73,19 @@ func setupGuestOrderHangUp(t *testing.T) guestOrderHangUp {
 	}).Error)
 	table := createGuestPublicTable(t, business.ID, "HANGUP1")
 
-	send := func(ctx context.Context) *httptest.ResponseRecorder {
+	sendAs := func(ctx context.Context, requestID string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
 		c, _ := gin.CreateTestContext(w)
 		c.Params = gin.Params{{Key: "code", Value: table.TableCode}}
 		c.Request = httptest.NewRequest(http.MethodPost, "/guest/table/"+table.TableCode+"/order",
 			strings.NewReader(`{"items":[{"menu_item_id":"item1","menu_item_name":"Coffee","quantity":1,"price":3.5}]}`)).WithContext(ctx)
 		c.Request.Header.Set("Content-Type", "application/json")
-		c.Request.Header.Set("X-Request-Id", "hang-up-1")
+		c.Request.Header.Set("X-Request-Id", requestID)
 		CreateGuestOrder(c)
 		return w
 	}
-	return guestOrderHangUp{business: business, send: send}
+	send := func(ctx context.Context) *httptest.ResponseRecorder { return sendAs(ctx, "hang-up-1") }
+	return guestOrderHangUp{business: business, send: send, sendAs: sendAs}
 }
 
 // A phone that is gone before anything is stored leaves nothing behind.
@@ -120,6 +123,7 @@ func TestCreateGuestOrderReplayAnnouncesOnlyAnOrderStaffNeverHeardOf(t *testing.
 		return n
 	}
 	forget := func() {
+		require.NoError(t, db.Model(&database.Order{}).Where("id = ?", stored.ID).UpdateColumn("announced_at", nil).Error)
 		require.NoError(t, db.Where("1 = 1").Delete(&database.OperationalAlertEvent{}).Error)
 		require.NoError(t, db.Where("1 = 1").Delete(&database.OperationalAlert{}).Error)
 	}
@@ -136,12 +140,81 @@ func TestCreateGuestOrderReplayAnnouncesOnlyAnOrderStaffNeverHeardOf(t *testing.
 	require.Zero(t, replay(), "staff closed the alert")
 
 	forget()
-	age(time.Second, database.OrderStatusPending)
-	require.Zero(t, replay(), "the first request may still be announcing it")
 	age(time.Minute, database.OrderStatusApproved)
 	require.Zero(t, replay(), "staff accepted it already")
 
-	age(time.Minute, database.OrderStatusPending)
-	require.Equal(t, 2, replay(), "the order and its alert")
+	age(time.Second, database.OrderStatusPending)
+	require.Equal(t, 2, replay(), "the order and its alert, also when the phone tries again at once")
 	require.Zero(t, replay(), "only once")
+
+	// The server stopped after it claimed the announcement and before the alert.
+	forget()
+	claimed := func(ago time.Duration) {
+		require.NoError(t, db.Model(&database.Order{}).Where("id = ?", stored.ID).
+			UpdateColumn("announced_at", time.Now().Add(-ago)).Error)
+	}
+	claimed(time.Second)
+	require.Zero(t, replay(), "the request that claimed it can still be at work")
+	claimed(time.Minute)
+	require.Equal(t, 2, replay(), "nobody was told, so this try tells them")
+	claimed(time.Minute)
+	require.Zero(t, replay(), "staff have the alert")
+}
+
+// The time limit, or a lost connection, can end the wait for COMMIT although the
+// database kept the order. The guest and the staff hear of it as of any other.
+func TestCreateGuestOrderFindsAnOrderWhoseCommitAnswerWasLost(t *testing.T) {
+	order := setupGuestOrderHangUp(t)
+	db, business := database.GetDB(), order.business
+	stream, _, cancel := events.GetHub().SubscribeWithReplayTopic(business.ID, 0, "order.created")
+	defer cancel()
+
+	restore := testdb.LoseCommitAnswer(t, db, 1, context.DeadlineExceeded)
+	w := order.send(context.Background())
+	restore()
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	require.Contains(t, w.Body.String(), `"replay":false`)
+	require.Len(t, stream, 1)
+
+	require.Equal(t, http.StatusOK, order.send(context.Background()).Code)
+	require.Len(t, stream, 1, "told once")
+}
+
+// When the database does not even answer whether the order is there, the guest
+// is not told that it was refused, and the next try reaches the staff.
+func TestCreateGuestOrderSaysWhenTheOutcomeIsUnknown(t *testing.T) {
+	order := setupGuestOrderHangUp(t)
+	db, business := database.GetDB(), order.business
+	stream, _, cancel := events.GetHub().SubscribeWithReplayTopic(business.ID, 0, "order.created")
+	defer cancel()
+
+	restore := testdb.LoseCommitAnswer(t, db, 2, context.DeadlineExceeded)
+	w := order.send(context.Background())
+	restore()
+	require.Equal(t, http.StatusServiceUnavailable, w.Code, w.Body.String())
+	require.Contains(t, w.Body.String(), `"code":"order_unconfirmed"`)
+	require.Empty(t, stream)
+
+	require.Equal(t, http.StatusOK, order.send(context.Background()).Code)
+	require.Len(t, stream, 1, "the next try tells the staff at once")
+}
+
+// BenchmarkCreateGuestOrderSQLite is the whole request, with its announcement.
+func BenchmarkCreateGuestOrderSQLite(b *testing.B) {
+	order := setupGuestOrderHangUp(b)
+	memory, err := database.GetDB().DB()
+	require.NoError(b, err)
+	b.Cleanup(func() { _ = memory.Close() }) // each run starts with an empty database
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := range b.N {
+		if w := order.sendAs(context.Background(), fmt.Sprintf("bench-%d", i)); w.Code != http.StatusCreated {
+			b.Fatal(w.Code, w.Body.String())
+		}
+		b.StopTimer()
+		if err := database.GetDB().Model(&database.Bill{}).Where("status = ?", "open").Update("status", "closed").Error; err != nil {
+			b.Fatal(err)
+		}
+		b.StartTimer()
+	}
 }

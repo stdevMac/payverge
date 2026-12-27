@@ -32,6 +32,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 
 import AddPrinterWizard from "./AddPrinterWizard";
 import EditPrinterModal from "./EditPrinterModal";
+import PrintLanguageSetting from "./PrintLanguageSetting";
 import RecentPrintJobs from "./RecentPrintJobs";
 import { useIframePrint } from "./useIframePrint";
 import { useBrowserPrintStation } from "./useBrowserPrintStation";
@@ -464,6 +465,14 @@ export default function PrintersSettings({
               </div>
             ))}
           </div>
+          {resolvedId !== null && (
+            <PrintLanguageSetting
+              businessId={resolvedId}
+              canWrite={canWrite}
+              t={t}
+              onError={(e) => setActionError(describeActionError(e))}
+            />
+          )}
           {resolvedId !== null && (
             <RecentPrintJobs
               businessId={resolvedId}

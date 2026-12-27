@@ -18,7 +18,7 @@ func setupPluginHandlersPrintTestDB(t *testing.T) (*gorm.DB, *database.Business,
 	sqlDB.SetMaxOpenConns(1)
 	require.NoError(t, db.AutoMigrate(
 		&database.Business{}, &database.Table{}, &database.Bill{},
-		&database.Printer{}, &database.PrintJob{}, &database.Payment{},
+		&database.Printer{}, &database.PrintJob{}, &database.Payment{}, &database.AlternativePayment{},
 		&database.OperationalAlert{}, &database.OperationalAlertEvent{},
 		&database.BusinessFiscalSettings{}, &database.FiscalReceipt{}, &database.FiscalJob{},
 	))

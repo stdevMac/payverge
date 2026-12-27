@@ -121,6 +121,9 @@ type UpdateReservationSettingsInput struct {
 	SendReminderEmail     *bool            `json:"send_reminder_email"`
 	ReminderHoursBefore   *int             `json:"reminder_hours_before"`
 	ExternalPartnerLinks  *json.RawMessage `json:"external_partner_links"`
+	// ExternalPartnerLinksBase is the list this change started from. With it
+	// the links are merged, see MergeExternalPartnerLinks.
+	ExternalPartnerLinksBase *json.RawMessage `json:"external_partner_links_base"`
 }
 
 type ReservationAvailabilitySlotDTO struct {
@@ -307,6 +310,15 @@ func (s *ReservationService) GetPublicSettingsForBusiness(business *database.Bus
 
 func (s *ReservationService) UpdateSettings(businessID uint, input UpdateReservationSettingsInput) (*ReservationSettingsDTO, error) {
 	settings, err := database.ChangeReservationSettings(businessID, func(settings *database.ReservationSettings) error {
+		if input.ExternalPartnerLinks != nil && input.ExternalPartnerLinksBase != nil {
+			merged, err := MergeExternalPartnerLinks(*input.ExternalPartnerLinksBase, json.RawMessage(settings.ExternalPartnerLinks), *input.ExternalPartnerLinks)
+			if errors.Is(err, ErrTooManyPartnerLinks) {
+				return err
+			} else if err != nil {
+				return &ReservationSettingsValidationError{msg: err.Error()}
+			}
+			input.ExternalPartnerLinks = &merged
+		}
 		input.applyTo(settings)
 		if err := s.validateReservationSettings(settings); err != nil {
 			return &ReservationSettingsValidationError{msg: err.Error()}
@@ -1010,7 +1022,7 @@ func (s *ReservationService) UpdateReservation(businessID, reservationID uint, i
 			}
 		}
 		if reservation.TableID == nil && len(candidateTables) == 0 && !ctx.settings.AllowWaitlist {
-			return nil, nil, fmt.Errorf("no tables are available for the requested time")
+			return nil, nil, s.noTableError(ctx, reservation, "no tables are available for the requested time")
 		}
 		if reservation.TableID == nil && len(candidateTables) == 0 && ctx.settings.AllowWaitlist &&
 			!reservationStatusIsFinished(prior.Status) {
@@ -1138,7 +1150,10 @@ func (s *ReservationService) TransitionReservation(businessID, reservationID uin
 	return s.transitionReservation(ctx, reservation, normalized, input, actor)
 }
 
-func (s *ReservationService) GetPublicReservationDetailsByCode(confirmationCode string) (*PublicReservationDetailsDTO, error) {
+// GetPublicReservationDetailsByCode is what the guest sees behind the link of
+// the booking. pageLanguage is the language of that page, which can differ from
+// the one the booking was made in; empty or unknown means the booking's.
+func (s *ReservationService) GetPublicReservationDetailsByCode(confirmationCode, pageLanguage string) (*PublicReservationDetailsDTO, error) {
 	reservation, err := database.GetReservationByConfirmationCode(confirmationCode)
 	if err != nil {
 		return nil, err
@@ -1149,7 +1164,7 @@ func (s *ReservationService) GetPublicReservationDetailsByCode(confirmationCode 
 		return nil, err
 	}
 
-	return s.buildPublicReservationDetails(ctx, reservation), nil
+	return s.buildPublicReservationDetails(ctx, reservation, pageLanguage), nil
 }
 
 func (s *ReservationService) CancelReservationByCode(confirmationCode, actor string) (*database.TableReservation, bool, error) {
@@ -1196,7 +1211,11 @@ func (s *ReservationService) CancelReservationByCode(confirmationCode, actor str
 	return updatedReservation, true, nil
 }
 
-func (s *ReservationService) buildPublicReservationDetails(ctx *reservationAvailabilityContext, reservation *database.TableReservation) *PublicReservationDetailsDTO {
+func (s *ReservationService) buildPublicReservationDetails(ctx *reservationAvailabilityContext, reservation *database.TableReservation, pageLanguage string) *PublicReservationDetailsDTO {
+	addressLanguage := matchGuestLocale(pageLanguage)
+	if addressLanguage == "" {
+		addressLanguage = ResolveReservationEmailLanguage(reservation, ctx.business)
+	}
 	canCancel := ctx.settings.AllowCancellation
 	canCancelReason := ""
 
@@ -1252,7 +1271,7 @@ func (s *ReservationService) buildPublicReservationDetails(ctx *reservationAvail
 		Reservation:               record,
 		BusinessName:              ctx.business.Name,
 		BusinessPhone:             ctx.business.Phone,
-		BusinessAddress:           FormatBusinessAddress(ctx.business),
+		BusinessAddress:           FormatBusinessAddress(ctx.business, addressLanguage),
 		BusinessCustomURL:         ctx.business.CustomURL,
 		BusinessTimezone:          ctx.business.Timezone,
 		CanCancel:                 canCancel,
@@ -1326,7 +1345,7 @@ func (s *ReservationService) transitionReservation(ctx *reservationAvailabilityC
 			}
 			picked := firstTableFittingParty(candidateTables, reservation.PartySize)
 			if picked == nil {
-				return nil, fmt.Errorf("no available table for this reservation")
+				return nil, s.noTableError(ctx, reservation, "no available table for this reservation")
 			}
 			reservation.TableID = &picked.ID
 		}
@@ -1344,12 +1363,12 @@ func (s *ReservationService) transitionReservation(ctx *reservationAvailabilityC
 			if ctx.settings.AutoAssignTables {
 				picked := firstTableFittingParty(candidateTables, reservation.PartySize)
 				if picked == nil {
-					return nil, fmt.Errorf("no available table for this reservation")
+					return nil, s.noTableError(ctx, reservation, "no available table for this reservation")
 				}
 				reservation.TableID = &picked.ID
 				reservation.AssignedAt = &now
 			} else if len(candidateTables) == 0 {
-				return nil, fmt.Errorf("no available table for this reservation")
+				return nil, s.noTableError(ctx, reservation, "no available table for this reservation")
 			}
 		} else if reservation.AssignedAt == nil {
 			reservation.AssignedAt = &now
@@ -1371,7 +1390,7 @@ func (s *ReservationService) transitionReservation(ctx *reservationAvailabilityC
 			}
 			picked := firstTableFittingParty(candidateTables, reservation.PartySize)
 			if picked == nil {
-				return nil, fmt.Errorf("no available table for this reservation")
+				return nil, s.noTableError(ctx, reservation, "no available table for this reservation")
 			}
 			reservation.TableID = &picked.ID
 			reservation.AssignedAt = &now
@@ -1418,7 +1437,7 @@ func (s *ReservationService) transitionReservation(ctx *reservationAvailabilityC
 				return nil, err
 			}
 			if len(candidateTables) == 0 {
-				return nil, fmt.Errorf("no available table to promote waitlist reservation")
+				return nil, s.noTableError(ctx, reservation, "no available table to promote waitlist reservation")
 			}
 			if reservation.TableID == nil {
 				reservation.TableID = &candidateTables[0].ID
@@ -1859,6 +1878,20 @@ func (s *ReservationService) validateReservationCapacity(ctx *reservationAvailab
 	return capacity.availableTables, nil
 }
 
+// noTableError says why no table was found for a booking: message, unless the
+// covers limit is what stands in the way. Then tables may well be free, and
+// looking for one does not help.
+func (s *ReservationService) noTableError(ctx *reservationAvailabilityContext, reservation *database.TableReservation, message string) error {
+	capacity, err := s.evaluateSlotCapacity(ctx, reservation.ReservationTime, reservation.Duration, reservation.PartySize, reservation.ID)
+	if err != nil {
+		return err
+	}
+	if capacity.reasonCode == "covers_limit" {
+		message = humanizeReservationReason(capacity.reasonCode)
+	}
+	return errors.New(message)
+}
+
 // validateHeldSlotPartySize checks a new party size for a booking that keeps
 // its table and time: party limits, the table's seats and the covers limit. It
 // leaves out the buffered overlap check, which only applies to new claims.
@@ -1932,6 +1965,14 @@ func (s *ReservationService) validateReservationWindow(ctx *reservationAvailabil
 	if !previousClosed && s.reservationFitsAnyPeriod(ctx, previous, reservationTime, duration) {
 		return nil
 	}
+	// Neither window is long enough alone. One may run straight into the next.
+	next, _, err := s.getOperatingPeriods(ctx, reservationTime.AddDate(0, 0, 1))
+	if err != nil {
+		return err
+	}
+	if s.reservationFitsAnyPeriod(ctx, joinOperatingPeriods(slices.Concat(previous, periods, next)), reservationTime, duration) {
+		return nil
+	}
 	if isClosed || len(periods) == 0 {
 		return fmt.Errorf("business is closed for the selected date")
 	}
@@ -1966,6 +2007,11 @@ func (s *ReservationService) buildAvailabilitySlots(ctx *reservationAvailability
 	if isClosed || len(periods) == 0 {
 		return []ReservationAvailabilitySlotDTO{}, nil
 	}
+	next, _, err := s.getOperatingPeriods(ctx, date.AddDate(0, 0, 1))
+	if err != nil {
+		return nil, err
+	}
+	joined := joinOperatingPeriods(slices.Concat(periods, next))
 	interval := max(ctx.settings.SlotIntervalMinutes, 5)
 	now := s.currentTimeUTC().In(ctx.location)
 	minAdvance := now.Add(time.Duration(ctx.settings.MinAdvanceMinutes) * time.Minute)
@@ -2016,7 +2062,7 @@ func (s *ReservationService) buildAvailabilitySlots(ctx *reservationAvailability
 				})
 				continue
 			}
-			if !reservationFitsOperatingWindow(slot, ctx.settings.DefaultDuration, ctx.settings.ServiceBufferMinutes, period.serviceEnd) {
+			if !s.reservationFitsAnyPeriod(ctx, joined, slot, ctx.settings.DefaultDuration) {
 				slots = append(slots, ReservationAvailabilitySlotDTO{
 					Time:            slot.UTC().Format(time.RFC3339),
 					AvailableTables: 0,
@@ -2420,6 +2466,26 @@ type operatingPeriod struct {
 	serviceEnd time.Time // kitchen close when set; otherwise door close
 }
 
+// joinOperatingPeriods lets service run on into a window that opens when another
+// closes, or before: a venue open 24 hours does not stop at midnight. Service
+// that ends before the door closes, because the kitchen does, ends there.
+func joinOperatingPeriods(periods []operatingPeriod) []operatingPeriod {
+	joined := slices.Clone(periods)
+	slices.SortStableFunc(joined, func(a, b operatingPeriod) int { return a.start.Compare(b.start) })
+	for i := len(joined) - 1; i >= 0; i-- {
+		if joined[i].serviceEnd.Before(joined[i].end) {
+			continue
+		}
+		end := joined[i].end
+		for _, later := range joined[i+1:] {
+			if !later.start.After(end) && later.serviceEnd.After(joined[i].serviceEnd) {
+				joined[i].serviceEnd = later.serviceEnd
+			}
+		}
+	}
+	return joined
+}
+
 // getOperatingPeriods returns each open service window for the calendar day.
 // Split lunch/dinner periods stay separate so the afternoon gap is not sold.
 // Holiday exceptions override the weekly grid for that date.
@@ -2511,8 +2577,12 @@ func buildOperatingPeriod(dayStart time.Time, openClock, closeClock string, kitc
 	if err != nil {
 		return operatingPeriod{}, err
 	}
+	// The next day by the calendar: a day with a clock change has 23 or 25 hours.
+	nextDay := dayStart.AddDate(0, 0, 1)
 	if !closeTime.After(openTime) {
-		closeTime = closeTime.Add(24 * time.Hour)
+		if closeTime, err = parseClockTime(nextDay, closeClock, loc); err != nil {
+			return operatingPeriod{}, err
+		}
 	}
 	serviceEnd := closeTime
 	if kitchenClose != nil && strings.TrimSpace(*kitchenClose) != "" {
@@ -2521,7 +2591,9 @@ func buildOperatingPeriod(dayStart time.Time, openClock, closeClock string, kitc
 			return operatingPeriod{}, err
 		}
 		if !kitchenEnd.After(openTime) {
-			kitchenEnd = kitchenEnd.Add(24 * time.Hour)
+			if kitchenEnd, err = parseClockTime(nextDay, strings.TrimSpace(*kitchenClose), loc); err != nil {
+				return operatingPeriod{}, err
+			}
 		}
 		// Kitchen close may be earlier than door close; never later than door.
 		if kitchenEnd.Before(closeTime) {
@@ -2555,6 +2627,7 @@ func (s *ReservationService) ensureBillForReservation(reservation *database.Tabl
 		SettlementAddr: business.SettlementAddr,
 		TippingAddr:    business.TippingAddr,
 	}
+	bill.KeepRates(business)
 	// Same leftover-service door as SeatWalkIn. Refuse + CreateBill share one
 	// transaction so a host cannot sit a new party on T5 while 1123 is in the pass.
 	return database.GetDB().Transaction(func(tx *gorm.DB) error {

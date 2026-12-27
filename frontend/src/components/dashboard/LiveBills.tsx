@@ -22,6 +22,7 @@ import { localizedErrorMessage } from "@/utils/localizedError";
 import { guestTableName } from "@/lib/tableLabel";
 import { btnGhostIcon } from "@/components/ui/buttonStyles";
 import { billingCurrency } from "@/utils/billingCurrency";
+import { operatorBillDisplayNumber } from "@/lib/operatorBillNumber";
 
 // Task 8: every live bill — including delivery/counter without a table_code —
 // drills into BillDetailsModal so void/refund are reachable.
@@ -66,7 +67,7 @@ export function liveBillTableLabel(
   if (bill.table_name) return bill.table_name;
   return bill.counter_id
     ? guestTableName(tString("counter"), bill.counter_name ?? "")
-    : tString("delivery");
+    : bill.counter_name || tString("delivery");
 }
 
 export default function LiveBills({
@@ -293,11 +294,15 @@ export default function LiveBills({
     return `${diffDays}${tString("timeElapsed.daysAgo")}`;
   };
 
+  // A bill without dishes has a total of 0 and nobody paid it.
+  const isCovered = (bill: LiveBill) =>
+    bill.total_amount > 0 && bill.paid_amount >= bill.total_amount;
+
   const getStatusColor = (bill: LiveBill) => {
     const status = bill.status?.toLowerCase();
     if (status === "paid") return "success";
     if (status === "partial") return "warning";
-    if (bill.paid_amount >= bill.total_amount) return "success";
+    if (isCovered(bill)) return "success";
     if (bill.paid_amount > 0) return "warning";
     return "default";
   };
@@ -306,7 +311,7 @@ export default function LiveBills({
     const status = bill.status?.toLowerCase();
     if (status === "paid") return tString("status.paid");
     if (status === "partial") return tString("status.partial");
-    if (bill.paid_amount >= bill.total_amount) return tString("status.paid");
+    if (isCovered(bill)) return tString("status.paid");
     if (bill.paid_amount > 0) return tString("status.partial");
     return tString("status.unpaid");
   };
@@ -419,6 +424,7 @@ export default function LiveBills({
                     <h3 className="font-semibold text-lg text-ink-900">
                       <OperatorBillNumber
                         id={bill.id}
+                        display_number={bill.display_number}
                         bill_number={bill.bill_number}
                         copyLabel={tString("copyBillNumber")}
                         copiedLabel={tString("copiedBillNumber")}
@@ -528,7 +534,7 @@ export default function LiveBills({
                       type="button"
                       onClick={() => void openBillDetails(bill.id)}
                       disabled={detailsLoadingId === bill.id}
-                      aria-label={`${tString("view")} #${bill.id}`}
+                      aria-label={`${tString("view")} #${operatorBillDisplayNumber(bill)}`}
                       className="flex-1 inline-flex items-center justify-center gap-2 px-3 py-2 text-sm font-medium text-ink-600 bg-warm-50 border border-warm-200 rounded-lg hover:bg-warm-100 disabled:opacity-60"
                     >
                       <Eye className="w-4 h-4" />

@@ -277,7 +277,7 @@ export function SimpleLanguageSelector({
                     <span className="inline-flex h-9 min-w-[2.5rem] items-center justify-center rounded-lg border border-warm-200 bg-warm-50 px-2 font-mono text-xs font-semibold uppercase tracking-wider text-ink-700">
                       {lang.language_code}
                     </span>
-                    <div className="text-left">
+                    <div className="text-start">
                       <p className="text-sm font-semibold text-ink-900">
                         {getLanguageDisplayName(lang.language_code)}
                       </p>

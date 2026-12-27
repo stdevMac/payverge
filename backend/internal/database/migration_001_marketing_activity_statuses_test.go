@@ -72,9 +72,10 @@ func TestMigration001_MarketingActivityStatuses(t *testing.T) {
 		require.Equal(t, freshSHA, sha, "an upgraded database must match a fresh one")
 	}
 
-	// A 1.0.3 database with data. It rejects the review statuses.
-	downToBaseline()
+	// A 1.0.3 database with data. It rejects the review statuses. The venue is
+	// created first: the current model has columns that schema lacks.
 	business := seedGenesisBusiness(t, pg.DB, "mig001")
+	downToBaseline()
 	require.NoError(t, recordActivity(pg.DB, business, "posted", "posted"))
 	require.NoError(t, recordActivity(pg.DB, business, "dismissed", "dismissed"))
 	require.ErrorContains(t, recordActivity(pg.DB, business, "ready", "ready"), "marketing_activities_status_check")

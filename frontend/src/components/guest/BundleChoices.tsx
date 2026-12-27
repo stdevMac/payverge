@@ -143,7 +143,10 @@ export function BundleChoiceFields({
                       </span>
                     )}
                     {(option.price_change ?? 0) !== 0 && (
-                      <bdi className="whitespace-nowrap text-sm text-ink-700">
+                      <bdi
+                        dir="ltr"
+                        className="whitespace-nowrap text-sm text-ink-700"
+                      >
                         {option.price_change > 0 ? "+" : ""}
                         {formatPrice(option.price_change)}
                       </bdi>

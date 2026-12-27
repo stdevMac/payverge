@@ -4,7 +4,14 @@
  * offered Cancel on approved/ready. KDS stays action-minimal by design.
  */
 import React from "react";
-import { act, render, screen, fireEvent, waitFor } from "@testing-library/react";
+import {
+  act,
+  render,
+  screen,
+  fireEvent,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 jest.mock("@/i18n/SimpleTranslationProvider", () => ({
@@ -64,8 +71,9 @@ jest.mock("@/contexts/StaffPermissionsContext", () => ({
   useStaffPermissionsContext: () => mockStaffContext,
 }));
 
+import { ManagerPinProvider } from "@/components/business/managerPin";
 import Kitchen from "@/components/business/Kitchen";
-import type { Order } from "@/api/orders";
+import { cancelOrder, type Order } from "@/api/orders";
 
 const inKitchenOrder: Order = {
   id: 3,
@@ -95,15 +103,17 @@ const renderInKitchen = async () => {
   });
   render(
     <QueryClientProvider client={client}>
-      <Kitchen
-        businessId={1}
-        globalOrders={{ 10: [inKitchenOrder] }}
-        globalOrdersLoaded
-        kitchenEnabled
-        kitchenStatusLoading={false}
-        onKitchenStatusChange={jest.fn()}
-        onOrderStatusChange={jest.fn()}
-      />
+      <ManagerPinProvider>
+        <Kitchen
+          businessId={1}
+          globalOrders={{ 10: [inKitchenOrder] }}
+          globalOrdersLoaded
+          kitchenEnabled
+          kitchenStatusLoading={false}
+          onKitchenStatusChange={jest.fn()}
+          onOrderStatusChange={jest.fn()}
+        />
+      </ManagerPinProvider>
     </QueryClientProvider>,
   );
 
@@ -159,4 +169,35 @@ it("offers Cancel on an in_kitchen order in list view", async () => {
   });
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(screen.getByText("#K-3")).toBeInTheDocument();
+});
+
+it("asks a manager for the PIN and cancels with it", async () => {
+  (cancelOrder as jest.Mock)
+    .mockRejectedValueOnce(
+      Object.assign(new Error("403"), {
+        response: { status: 403, data: { code: "pin_required" } },
+      }),
+    )
+    .mockResolvedValue({});
+  await renderInKitchen();
+  fireEvent.click(cancelButton()!);
+  const dialog = await screen.findByRole("dialog");
+  fireEvent.click(
+    within(dialog).getByRole("button", { name: /cancelReasons.soldOut/ }),
+  );
+  fireEvent.click(
+    within(dialog).getByRole("button", { name: /cancelConfirm/ }),
+  );
+  await screen.findByText("managerPin.title");
+  for (const key of ["4", "8", "2", "9", "Enter"]) {
+    fireEvent.keyDown(window, { key });
+  }
+  await waitFor(() =>
+    expect(cancelOrder).toHaveBeenLastCalledWith(
+      1,
+      3,
+      expect.any(String),
+      "4829",
+    ),
+  );
 });

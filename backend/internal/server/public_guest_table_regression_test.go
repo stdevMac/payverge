@@ -21,7 +21,7 @@ import (
 	"gorm.io/gorm/logger"
 )
 
-func setupPublicGuestTableHandlerTestDB(t *testing.T) {
+func setupPublicGuestTableHandlerTestDB(t testing.TB) {
 	t.Helper()
 
 	gormDB := setupStaffHandlerTestDB(t)
@@ -39,7 +39,7 @@ func setupPublicGuestTableHandlerTestDB(t *testing.T) {
 	createSQLitePublicGuestBillItemsTable(t)
 }
 
-func setupPublicGuestTableHandlerTestDBWithLogger(t *testing.T, gormLogger logger.Interface) {
+func setupPublicGuestTableHandlerTestDBWithLogger(t testing.TB, gormLogger logger.Interface) {
 	t.Helper()
 
 	dsn := fmt.Sprintf("file:%s?mode=memory&cache=shared", t.Name())
@@ -52,6 +52,7 @@ func setupPublicGuestTableHandlerTestDBWithLogger(t *testing.T, gormLogger logge
 
 	database.SetTestDB(gormDB)
 	require.NoError(t, gormDB.AutoMigrate(
+		&database.MenuImportReceipt{}, // the idempotency_keys table
 		&database.Business{},
 		&database.Table{},
 		&database.Bill{},
@@ -86,6 +87,7 @@ CREATE TABLE IF NOT EXISTS bill_items (
 	bundle_id integer,
 	parent_bundle_id integer,
 	source_offer_id integer,
+	discount_terms text,
 	order_id INTEGER,
 	subtotal real NOT NULL,
 	created_at datetime

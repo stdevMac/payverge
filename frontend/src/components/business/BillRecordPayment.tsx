@@ -115,6 +115,7 @@ const isConflict = (error: unknown): boolean =>
 
 export interface BillRecordPaymentProps {
   billId: number;
+  /** The number staff see on the bill. */
   billNumber: string;
   /** Table, counter or delivery name, shown in the payment form. */
   locationLabel?: string;
@@ -247,6 +248,8 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
   const [settledChange, setSettledChange] = useState(0);
   const [settledTip, setSettledTip] = useState(0);
   // The guest's cash request that waits for a drawer to be opened.
+  // The request that guests' held shares leave no room for.
+  const [heldForPendingId, setHeldForPendingId] = useState<string | null>(null);
   const [drawerForPendingId, setDrawerForPendingId] = useState<string | null>(
     null,
   );
@@ -578,6 +581,8 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
       return;
     }
 
+    // Never the bill's number: this is stored as the name of the person who paid.
+    const participantName = note.trim() || share?.name;
     setSubmitting(true);
     setSubmittedDue(due);
     let refused = false;
@@ -588,7 +593,7 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
         selectedMethod,
         undefined,
         {
-          participantName: note.trim() || share?.name || billNumber,
+          ...(participantName ? { participantName } : {}),
           ...(share ? { splitShareId: share.id } : {}),
           tipAmount: normalizedTip ? asMoneyString(normalizedTip) : undefined,
           ...(releaseHeldShares ? { releaseHeldShares: true } : {}),
@@ -665,6 +670,7 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
     pendingId: string,
     pendingAmount: string,
     afterOpeningDrawer = false,
+    releaseHeldShares = false,
   ) => {
     const pending = pendingPayments.find((p) => p.id === pendingId);
     if (pending && alternativePaymentRequestIsExpired(pending)) {
@@ -672,6 +678,7 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
       return;
     }
     setConfirmingId(pendingId);
+    setHeldForPendingId(null);
     try {
       const dollars = formatUSDCAmount(pendingAmount);
       const response = await markPayment(
@@ -679,6 +686,7 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
         asMoneyString(dollars),
         pending?.paymentMethod ?? PaymentMethod.CASH,
         pendingId,
+        releaseHeldShares ? { releaseHeldShares: true } : undefined,
       );
 
       if (response.success) {
@@ -694,13 +702,17 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
         await lookupCashSession(); // for the suggested amount
         setDrawerForPendingId(pendingId);
         setDrawerAsked((asked) => asked + 1);
+      } else if (getApiErrorCode(response.error) === "split_share_conflict") {
+        setHeldForPendingId(pendingId);
       } else {
         toast.error(
-          translatedErrorOr(
-            response.error,
-            locale,
-            tString("recordPayment.errors.failed"),
-          ),
+          getApiErrorCode(response.error) === "online_checkout_in_progress"
+            ? tString("recordPayment.heldShares.payingOnline")
+            : translatedErrorOr(
+                response.error,
+                locale,
+                tString("recordPayment.errors.failed"),
+              ),
         );
       }
     } catch {
@@ -925,6 +937,26 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
                     {tString("recordPayment.pending.awaitingStaff")}
                   </Chip>
                 )}
+                {heldForPendingId === pending.id ? (
+                  <div role="alert" className="w-full text-sm text-amber-900">
+                    <p>{tString("recordPayment.heldShares.held")}</p>
+                    <Button
+                      radius="full"
+                      variant="bordered"
+                      className={`mt-2 h-auto min-h-11 whitespace-normal py-2 ${btnSecondaryNextUI}`}
+                      onPress={() =>
+                        void handleConfirmPending(
+                          pending.id,
+                          pending.amount,
+                          false,
+                          true,
+                        )
+                      }
+                    >
+                      {tString("recordPayment.heldShares.release")}
+                    </Button>
+                  </div>
+                ) : null}
                 {drawerForPendingId === pending.id && businessId != null ? (
                   <div className="w-full">
                     <OpenCashDrawer
@@ -1021,10 +1053,7 @@ export const BillRecordPayment: React.FC<BillRecordPaymentProps> = ({
               className="text-sm font-normal text-ink-600"
               data-testid="record-payment-bill"
             >
-              {`${tString("billNumber")} #${operatorBillDisplayNumber({
-                id: billId,
-                bill_number: billNumber,
-              })}`}
+              {`${tString("billNumber")} #${billNumber}`}
               {locationLabel ? ` · ${locationLabel}` : ""}
             </span>
           </ModalHeader>

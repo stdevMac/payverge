@@ -178,8 +178,6 @@ export default function StaffInviteModal({
               label={tString("modals.invite.role")}
               placeholder={tString("modals.invite.rolePlaceholder")}
               selectedKeys={[inviteForm.role]}
-              // Picking the chosen role again would clear it.
-              disallowEmptySelection
               onSelectionChange={(keys) => {
                 const role = Array.from(keys)[0] as Staff["role"] | undefined;
                 if (!role) return;

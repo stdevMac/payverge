@@ -1,6 +1,13 @@
 /** @jest-environment jsdom */
 import React from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { ManagerPinProvider } from "../../managerPin";
 import DispatchConsole from "../DispatchConsole";
 import * as deliveryApiModule from "@/api/delivery";
 import type { DeliveryOrder } from "@/api/delivery";
@@ -205,7 +212,7 @@ function show(extra: Partial<DeliveryOrder> = {}) {
         has_more: false,
       }) as never,
   );
-  render(<DispatchConsole businessId={1} />);
+  render(<DispatchConsole businessId={1} />, { wrapper: ManagerPinProvider });
 }
 
 beforeEach(() => {
@@ -290,6 +297,31 @@ describe("cancelling a delivery", () => {
     );
   });
 
+  it("shows that the food arrived in the meantime instead of a general error", async () => {
+    api.cancelDeliveryOrder.mockRejectedValue({
+      response: { status: 409, data: { code: "delivery_closed", error: "x" } },
+    });
+    show();
+    await press("actions.cancel");
+    await screen.findByText(T + "cancel.title");
+    fireEvent.change(
+      within(screen.getByTestId("modal")).getByRole("textbox"),
+      { target: { value: "guest called" } },
+    );
+    const loads = api.getBusinessDeliveries.mock.calls.length;
+    await press("cancel.confirm");
+    const { __toastFns } = jest.requireMock("@/contexts/ToastContext");
+    await waitFor(() =>
+      expect(__toastFns.showError).toHaveBeenCalledWith(
+        T + "toasts.alreadyClosed",
+      ),
+    );
+    await waitFor(() =>
+      expect(screen.queryByText(T + "cancel.title")).toBeNull(),
+    );
+    expect(api.getBusinessDeliveries.mock.calls.length).toBeGreaterThan(loads);
+  });
+
   it("keeps an own claim when the window is left", async () => {
     show({ claimed_by_role: "owner", claimed_at: new Date().toISOString() });
     await press("actions.cancel");
@@ -342,6 +374,31 @@ describe("cancelling a delivery", () => {
 });
 
 describe("marking a delivery as failed", () => {
+  it("asks a manager for the PIN and goes on with it", async () => {
+    api.updateDeliveryOrderStatus.mockRejectedValueOnce(
+      Object.assign(new Error("403"), {
+        response: { status: 403, data: { code: "pin_required" } },
+      }),
+    );
+    mockStaff = { id: 5, role: "manager" };
+    show({ status: "in_transit", driver_id: 8 });
+    fireEvent.click(await screen.findByTestId("dispatch-fail-btn"));
+    await screen.findByText(T + "fail.title");
+    fireEvent.click(screen.getByTestId("modal").querySelectorAll("button")[1]);
+    await screen.findByText("managerPin.title");
+    for (const key of ["4", "8", "2", "9", "Enter"]) {
+      fireEvent.keyDown(window, { key });
+    }
+    await waitFor(() =>
+      expect(api.updateDeliveryOrderStatus).toHaveBeenLastCalledWith(
+        1,
+        11,
+        "failed",
+        "4829",
+      ),
+    );
+  });
+
   it("is offered once the food left, and asks first", async () => {
     show({ status: "in_transit", driver_id: 8 });
     fireEvent.click(await screen.findByTestId("dispatch-fail-btn"));
@@ -354,6 +411,7 @@ describe("marking a delivery as failed", () => {
         1,
         11,
         "failed",
+        undefined,
       ),
     );
   });

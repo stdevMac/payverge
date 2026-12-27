@@ -146,7 +146,7 @@ func signTestQuoteIssuedAt(t testing.TB, secret string, billID uint, localCents,
 // settlement contract (address, Base mainnet, USDC, method) and iat.
 func signTestQuoteForMethod(t testing.TB, secret string, billID uint, method string, localCents, usdMicrounits int64, iat time.Time) string {
 	t.Helper()
-	quote := persistTestCryptoQuote(t, billID, method, usdMicrounits, iat)
+	quote := persistTestCryptoQuote(t, billID, method, localCents, usdMicrounits, iat)
 	var bill database.Bill
 	require.NoError(t, database.GetDB().Select("id", "business_id", "settlement_addr").Where("id = ?", billID).Take(&bill).Error)
 	return signCryptoQuote(cryptoQuoteClaims{

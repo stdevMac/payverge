@@ -15,6 +15,7 @@ import {
   useSimpleLocale,
 } from "@/i18n/SimpleTranslationProvider";
 import { businessDateKey, formatBusinessTime } from "@/utils/businessTime";
+import { isPinEntryCancelled, useWithManagerPin } from "../managerPin";
 import OrderDetailDrawer from "./dispatch/OrderDetailDrawer";
 import {
   DISPATCH_TERMINAL_STATUSES,
@@ -44,6 +45,7 @@ const HISTORY_STATUSES: Array<DeliveryStatus | "all"> = [
 export default function DeliveryHistory({ businessId }: DeliveryHistoryProps) {
   const { showError, showSuccess } = useToast();
   const { locale } = useSimpleLocale();
+  const { withManagerPin } = useWithManagerPin();
   const tString = useCallback(
     (key: string, vars?: Record<string, string>): string => {
       const result = getTranslation(`deliverySettings.${key}`, locale);
@@ -311,15 +313,19 @@ export default function DeliveryHistory({ businessId }: DeliveryHistoryProps) {
         }}
         onCancel={async (order) => {
           try {
-            await deliveryApi.cancelDeliveryOrder(
-              businessId,
-              order.id,
-              "Cancelled from history",
+            await withManagerPin((pin) =>
+              deliveryApi.cancelDeliveryOrder(
+                businessId,
+                order.id,
+                "Cancelled from history",
+                pin,
+              ),
             );
             showSuccess(tString("dispatch.toasts.cancelled"));
             setDetailId(null);
             void load();
-          } catch {
+          } catch (err) {
+            if (isPinEntryCancelled(err)) return;
             showError(tString("dispatch.toasts.cancelError"));
           }
         }}

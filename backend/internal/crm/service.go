@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"strconv"
 	"strings"
 	"time"
 
@@ -273,8 +274,11 @@ func applyBusinessCustomerFilters(query *gorm.DB, businessID uint, search, tier 
 			Where(
 				"LOWER(customers.name) LIKE LOWER(?) ESCAPE '\\' "+
 					"OR LOWER(customers.email) LIKE LOWER(?) ESCAPE '\\' "+
-					"OR LOWER(customers.phone) LIKE LOWER(?) ESCAPE '\\'",
-				pattern, pattern, pattern,
+					"OR LOWER(customer_businesses.contact_phone) LIKE LOWER(?) ESCAPE '\\' "+
+					// A search must not confirm a number the venue cannot see.
+					"OR (LOWER(customers.phone) LIKE LOWER(?) ESCAPE '\\' AND EXISTS (SELECT 1 FROM customer_preferences "+
+					"WHERE customer_preferences.customer_id = customers.id AND customer_preferences.share_data_with_businesses))",
+				pattern, pattern, pattern, pattern,
 			)
 	}
 
@@ -571,9 +575,9 @@ func (s *Service) UpdateCustomerBusinessAllergies(customerBusinessID uint, aller
 // the caller must already have verified business ownership.
 //
 // audit names the staff member who made the change; the entry is written with the
-// balance in one transaction. It is nil for an owner: rbac_audit_logs.staff_id is
-// a NOT NULL reference to staff, so there is no row to record an owner against.
-func (s *Service) AdjustCustomerBusinessLoyaltyPoints(customerBusinessID uint, points int, reason string, audit *database.RBACAuditLog) error {
+// balance in one transaction. An owner has no staff ID and rbac_audit_logs needs
+// one, so theirs goes to comp_void_audit, like the voids and refunds of an owner.
+func (s *Service) AdjustCustomerBusinessLoyaltyPoints(customerBusinessID uint, points int, reason string, audit database.RBACAuditLog) error {
 	if points < 0 {
 		return errors.New("loyalty points cannot be negative")
 	}
@@ -589,16 +593,24 @@ func (s *Service) AdjustCustomerBusinessLoyaltyPoints(customerBusinessID uint, p
 			Update("loyalty_points", points).Error; err != nil {
 			return err
 		}
-		if audit == nil {
-			return nil
-		}
 		audit.BusinessID = row.BusinessID
 		audit.Action = database.RBACActionLoyaltyPointsAdjusted
 		audit.Reason = fmt.Sprintf("customer %d: %d -> %d points (%+d)", customerBusinessID, row.LoyaltyPoints, points, points-row.LoyaltyPoints)
 		if reason = strings.TrimSpace(reason); reason != "" {
 			audit.Reason += ": " + reason
 		}
-		return tx.Create(audit).Error
+		if audit.StaffID == 0 {
+			return tx.Create(&database.CompVoidAudit{
+				BusinessID: row.BusinessID,
+				TargetType: "loyalty_points",
+				TargetID:   strconv.FormatUint(uint64(customerBusinessID), 10),
+				Action:     "adjust",
+				Reason:     audit.Reason,
+				IPAddress:  audit.IPAddress,
+				UserAgent:  audit.UserAgent,
+			}).Error
+		}
+		return tx.Create(&audit).Error
 	})
 }
 
@@ -752,7 +764,7 @@ func (s *Service) GetCustomerStats(customerBusinessID uint) (map[string]interfac
 
 	s.db.Model(&database.CustomerVisit{}).
 		Where("customer_business_id = ?", customerBusinessID).
-		Select("COUNT(*) as total_visits, AVG(amount_spent) as avg_spending, MAX(visit_date) as last_visit_date").
+		Select("COUNT(*) as total_visits, AVG(amount_spent - reversed_amount_cents / 100.0) as avg_spending, MAX(visit_date) as last_visit_date").
 		Scan(&visitStats)
 
 	stats := map[string]interface{}{
@@ -877,6 +889,7 @@ func (s *Service) DeleteCustomerAccount(customerID uint) error {
 			"dietary_preferences": "",
 			"favorite_items":      "",
 			"tags":                "",
+			"contact_phone":       nil,
 		}).Error; err != nil {
 			return err
 		}
@@ -914,6 +927,7 @@ type CustomerExportRow struct {
 	Email              string
 	Name               string
 	Phone              string
+	ContactPhone       string
 	ShareData          *bool
 	LoyaltyPoints      int
 	LoyaltyTier        string
@@ -932,6 +946,7 @@ const customerExportPageSize = 500
 
 const customerExportSelect = "customer_businesses.id AS customer_business_id, " +
 	"customers.email, customers.name, customers.phone, " +
+	"COALESCE(customer_businesses.contact_phone, '') AS contact_phone, " +
 	"customer_preferences.share_data_with_businesses AS share_data, " +
 	"customer_businesses.loyalty_points, customer_businesses.loyalty_tier, " +
 	"customer_businesses.total_spent, customer_businesses.visit_count, " +
@@ -943,8 +958,8 @@ const customerExportSelect = "customer_businesses.id AS customer_business_id, " 
 	"customer_businesses.notes, customer_businesses.tags"
 
 // ExportBusinessCustomers streams active customers for a business in keyset
-// pages of customerExportPageSize. Phone is cleared unless the customer has
-// opted in to sharing, matching sanitizeCustomerForOperator.
+// pages of customerExportPageSize. Phone is the number the venue entered, or the
+// guest's own when they opted in to sharing, matching sanitizeCustomerForOperator.
 func (s *Service) ExportBusinessCustomers(businessID uint, emit func(CustomerExportRow) error) error {
 	var lastID uint
 	for {
@@ -964,6 +979,10 @@ func (s *Service) ExportBusinessCustomers(businessID uint, emit func(CustomerExp
 			row := page[i]
 			if row.ShareData == nil || !*row.ShareData {
 				row.Phone = ""
+			}
+			// The number the venue entered comes first.
+			if row.ContactPhone != "" {
+				row.Phone = row.ContactPhone
 			}
 			if err := emit(row); err != nil {
 				return err

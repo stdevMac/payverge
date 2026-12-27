@@ -8,7 +8,8 @@ import (
 )
 
 // OrderTicketChange describes a committed change the kitchen must hear about:
-// an order was cancelled, or a voided bill line was taken off its ticket.
+// an order was cancelled, or a voided bill line, or some units of one, were
+// taken off its ticket.
 type OrderTicketChange struct {
 	BusinessID uint
 	OrderID    uint
@@ -17,7 +18,11 @@ type OrderTicketChange struct {
 	BillEventID uint
 	// OrderCancelled is true when nothing is left to prepare.
 	OrderCancelled bool
-	Actor          string
+	// OrderWaiting is true when only the quantity of an order that still waits
+	// for approval changed. The kitchen has nothing to correct, so no ticket is
+	// announced for it.
+	OrderWaiting bool
+	Actor        string
 }
 
 // orderTicketChangePublisher lets the print queue react to order changes. The

@@ -23,7 +23,8 @@ const (
 //
 // When a CallBudget is installed, the call is wrapped as:
 //
-//	reserve conservative max → provider call → finalize actual | release on error
+//	reserve conservative max → provider call → finalize actual | release a refusal
+//	                                         | charge the hold when unanswered
 //
 // so spend caps hold across replicas. Budget decisions never use DailyCostRollup.
 func (p *Provider) Generate(ctx context.Context, req llm.GenerateRequest) (*llm.Response, error) {
@@ -70,7 +71,12 @@ func (p *Provider) Generate(ctx context.Context, req llm.GenerateRequest) (*llm.
 		accountingCtx, cancelAccounting := budgetAccountingContext(ctx)
 		defer cancelAccounting()
 		if err != nil {
-			if relErr := p.budget.ReleaseRequest(accountingCtx, reservationID); relErr != nil {
+			settle := p.budget.ReleaseRequest
+			var unanswered unansweredError
+			if errors.As(err, &unanswered) {
+				settle = p.budget.ChargeUnanswered
+			}
+			if relErr := settle(accountingCtx, reservationID); relErr != nil {
 				slog.Warn("llm_budget_release_failed",
 					"reservation_id", reservationID,
 					"error", relErr.Error(),
@@ -117,14 +123,23 @@ func budgetAccountingContext(requestCtx context.Context) (context.Context, conte
 	return context.WithTimeout(context.WithoutCancel(requestCtx), budgetAccountingTimeout)
 }
 
-// generateWithRetry runs doGenerate with the full-jitter retry loop.
+// generateWithRetry runs doGenerate with the full-jitter retry loop. Its error
+// is an unansweredError if any attempt was: a refused retry does not undo what
+// the provider may bill for the first one.
 func (p *Provider) generateWithRetry(ctx context.Context, req llm.GenerateRequest) (*llm.Response, error) {
 	var resp *llm.Response
 	var err error
+	unanswered := false
 	for attempt := 0; ; attempt++ {
 		resp, err = p.doGenerate(ctx, req)
 		if err == nil {
 			return resp, nil
+		}
+		var marked unansweredError
+		if errors.As(err, &marked) {
+			unanswered = true
+		} else if unanswered {
+			err = unansweredError{err}
 		}
 		if p.compat && outputLimitTooHigh(err) && req.MaxTokens/2 >= minCompatOutputTokens {
 			// Refused before any work was done: ask for less, at no retry cost.

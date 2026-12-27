@@ -568,28 +568,33 @@ func (h *AnalyticsHandler) GetLiveBills(c *gin.Context) {
 		}
 	}
 
-	var counterIDs []uint
+	var counterIDs, reopened []uint
 	for _, bill := range bills {
+		if database.ReopenedWithoutPlace(bill.TableID, bill.CounterID, bill.SettledAt, nil) {
+			reopened = append(reopened, bill.ID)
+		}
 		if bill.TableID == 0 && bill.CounterID != nil {
 			counterIDs = append(counterIDs, *bill.CounterID)
 		}
 	}
 	counterNames := database.CounterNames(database.GetDB(), counterIDs)
+	formerPlaces := database.FormerPlaces(database.GetDB(), reopened)
 
 	var liveBills []gin.H
 	for _, bill := range bills {
 		table := tableByID[bill.TableID]
-		counterName := ""
+		counterName := formerPlaces[bill.ID]
 		if bill.TableID == 0 && bill.CounterID != nil {
 			counterName = counterNames[*bill.CounterID]
 		}
 
-		// Calculate remaining amount
-		remainingAmount := bill.TotalAmount - bill.PaidAmount
+		// Nothing is due on a bill that holds more than its total.
+		remainingAmount := max(bill.TotalAmount-bill.PaidAmount, 0)
 
 		liveBill := gin.H{
-			"id":          bill.ID,
-			"bill_number": bill.BillNumber,
+			"id":             bill.ID,
+			"bill_number":    bill.BillNumber,
+			"display_number": bill.DisplayNumber,
 			// table_id = 0 is the "no table" sentinel; counter_id lets the
 			// dashboard tell counter bills from delivery bills when labeling.
 			"table_id":         bill.TableID,
@@ -781,14 +786,21 @@ func (h *AnalyticsHandler) dashboardSummaryForBusiness(c *gin.Context, business 
 		kitchenTickets = 0
 	}
 
+	closedBills, err := h.analytics.ClosedBillCount(business.ID, todayStart, todayStart.AddDate(0, 0, 1))
+	if err != nil {
+		return nil, http.StatusInternalServerError, "Failed to get today's closed bills"
+	}
+
 	todayBlock := gin.H{
 		"revenue":           collectedRevenue,
 		"collected_revenue": collectedRevenue,
 		"floor_remaining":   floorRemaining,
 		"tips":              todaySales.TotalTips,
 		"transactions":      todaySales.TransactionCount,
-		"bills":             todaySales.BillCount,
-		"order_count":       kitchenTickets,
+		// Bills that took money today, part-paid ones included.
+		"bills":        todaySales.BillCount,
+		"closed_bills": closedBills,
+		"order_count":  kitchenTickets,
 	}
 
 	// If the caller is a staff member, append their personal today stats.
@@ -949,8 +961,8 @@ func (h *AnalyticsHandler) buildTodayByStaff(business *database.Business, staffI
 			FROM (
 				SELECT
 					payments.bill_id AS bill_id,
-					COALESCE(payments.amount, 0) AS amount_cents,
-					COALESCE(payments.tip_amount, 0) AS tip_cents
+					`+database.PaymentSoldAmountSQL+` AS amount_cents,
+					`+database.PaymentSoldTipSQL+` AS tip_cents
 				FROM payments
 				JOIN bills ON payments.bill_id = bills.id
 				WHERE bills.business_id = ?
@@ -958,7 +970,7 @@ func (h *AnalyticsHandler) buildTodayByStaff(business *database.Business, staffI
 					AND bills.closed_at >= ? AND bills.closed_at < ?
 					AND (
 						(payments.status IN ? AND payments.confirmed_at IS NOT NULL AND payments.confirmed_at >= ? AND payments.confirmed_at < ?)
-						OR (payments.status = ? AND payments.confirmed_at IS NULL AND payments.updated_at >= ? AND payments.updated_at < ?)
+						OR (payments.status IN ? AND payments.confirmed_at IS NULL AND payments.updated_at >= ? AND payments.updated_at < ?)
 						OR (payments.status IN ? AND payments.confirmed_at IS NULL AND payments.created_at >= ? AND payments.created_at < ?)
 					)
 				UNION ALL
@@ -976,6 +988,17 @@ func (h *AnalyticsHandler) buildTodayByStaff(business *database.Business, staffI
 						(payments.reversed_at IS NOT NULL AND payments.reversed_at >= ? AND payments.reversed_at < ?)
 						OR (payments.reversed_at IS NULL AND payments.updated_at >= ? AND payments.updated_at < ?)
 					)
+				UNION ALL
+				SELECT
+					payment_adjustments.bill_id AS bill_id,
+					payment_adjustments.amount_cents AS amount_cents,
+					payment_adjustments.tip_cents AS tip_cents
+				FROM payment_adjustments
+				JOIN bills ON payment_adjustments.bill_id = bills.id
+				WHERE bills.business_id = ?
+					AND bills.closed_by_staff_id = ?
+					AND bills.closed_at >= ? AND bills.closed_at < ?
+					AND payment_adjustments.occurred_at >= ? AND payment_adjustments.occurred_at < ?
 				UNION ALL
 				SELECT
 					alternative_payments.bill_id AS bill_id,
@@ -1038,9 +1061,10 @@ func (h *AnalyticsHandler) buildTodayByStaff(business *database.Business, staffI
 	`,
 		business.ID, staffID, startOfDay, endOfDay,
 		database.RecognizedPaymentStatuses, startOfDay, endOfDay,
-		database.PaymentStatusConfirmed, startOfDay, endOfDay,
+		database.UnreversedPaymentStatuses, startOfDay, endOfDay,
 		database.ReversedOrRefundedPaymentStatuses, startOfDay, endOfDay,
 		business.ID, staffID, startOfDay, endOfDay, database.ReversedOrRefundedPaymentStatuses, startOfDay, endOfDay, startOfDay, endOfDay,
+		business.ID, staffID, startOfDay, endOfDay, startOfDay, endOfDay,
 		business.ID, staffID, startOfDay, endOfDay, database.RecognizedAltPaymentStatuses, billManagedAlternativePaymentMethods, startOfDay, endOfDay, startOfDay, endOfDay,
 		business.ID, staffID, startOfDay, endOfDay, database.AltPaymentStatusRefunded, billManagedAlternativePaymentMethods, startOfDay, endOfDay,
 		business.ID, staffID, startOfDay, endOfDay, 0, database.BillStatusPaid, 0, database.RecognizedPaymentStatuses, database.RecognizedAltPaymentStatuses, billManagedAlternativePaymentMethods,

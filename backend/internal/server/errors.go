@@ -76,15 +76,31 @@ const (
 	ErrCodeDeliveryZoneNameRequired         = "delivery_zone_name_required"
 	ErrCodeDeliveryRequiresZoneOrPartner    = "delivery_requires_zone_or_partner"
 	ErrCodeDeliveryZonePriorityInvalid      = "delivery_zone_priority_invalid"
+	ErrCodePartnerLinksTooMany              = "partner_links_too_many"
+	ErrCodeDeliveryZoneRemoved              = "delivery_zone_removed"
 	ErrCodeDeliveryZonePriorityDuplicate    = "delivery_zone_priority_duplicate"
 	ErrCodeDeliveryZoneEstimatedTimeInvalid = "delivery_zone_estimated_time_invalid"
 	ErrCodeDeliveryHoursInvalid             = "delivery_hours_invalid"
 	ErrCodeDeliveryTipNegative              = "delivery_tip_negative"
+	// ErrCodeDeliveryClosed: the delivery was delivered, cancelled or failed in
+	// the meantime. The dispatch screen reloads on it (deliverySettings.json).
+	ErrCodeDeliveryClosed = "delivery_closed"
+	// ErrCodeDeliveryMoved: tables were merged while the delivery was being
+	// called off, and trying again helps (apiErrors.json).
+	ErrCodeDeliveryMoved = "delivery_moved"
 
 	// Operator bill-lifecycle code. Localized operator-tier under
 	// messages/*/billManager.json (voidRefund.errors.kitchenTicketsLive),
 	// not in the guest apiErrors.json tree — voiding is manager-PIN only.
 	ErrCodeBillVoidKitchenTicketsLive = "bill_void_kitchen_tickets_live"
+	// The same for voidRefund.errors.paymentInProgress.
+	ErrCodeBillVoidPaymentInProgress = "bill_void_payment_in_progress"
+	// The same for voidRefund.errors.deliveryOut.
+	ErrCodeBillVoidDeliveryOut = "bill_void_delivery_out"
+	// ErrCodeOnlineCheckoutInProgress: a payment that a guest is making online
+	// needs the money of this payment or change (apiErrors.json, and
+	// recordPayment.heldShares in billManager.json).
+	ErrCodeOnlineCheckoutInProgress = "online_checkout_in_progress"
 
 	// Operator refund codes, localized next to it (voidRefund.errors.*): another
 	// refund of the payment is still running, or the provider could not say
@@ -215,6 +231,17 @@ func RespondWithErrorParams(c *gin.Context, status int, code string, message str
 	c.JSON(status, ErrorResponse{Error: message, Code: code, Params: params})
 }
 
+// RespondOnlinePaymentInProgress answers something that has to wait for the
+// online payment of a guest. params says when that is a USDC payment, which can
+// take half an hour; a card checkout is over after minutes.
+func RespondOnlinePaymentInProgress(c *gin.Context, err error, message string) {
+	var params map[string]interface{}
+	if errors.Is(err, database.ErrUSDCPaymentInProgress) {
+		params = map[string]interface{}{"payment": "usdc"}
+	}
+	RespondWithErrorParams(c, http.StatusConflict, ErrCodeOnlineCheckoutInProgress, message, params)
+}
+
 // RespondWithOrderabilityConflict preserves the stable operator inventory code
 // while returning the per-item decisions needed by clients to refresh stale
 // carts and explain which physical item (including a bundle child) is blocked.
@@ -239,6 +266,9 @@ func RespondWithFieldError(c *gin.Context, status int, field string, message str
 	})
 }
 
+// DeliveryMovedMessage goes with ErrCodeDeliveryMoved.
+const DeliveryMovedMessage = "The bill of this delivery was moved to another table at the same moment. Nothing was changed, so try again"
+
 // MapDeliveryActionError maps a delivery accept/reject service error to a safe
 // (status, code, client-message) triple. User-meaningful sentinels surface a
 // helpful message; everything else (raw DB/gorm errors) collapses to a single
@@ -254,10 +284,17 @@ func MapDeliveryActionError(err error) (int, string, string) {
 		return http.StatusForbidden, ErrCodeManagerRequired, managerRequiredMessage
 	case errors.Is(err, services.ErrDeliveryOrderNotFound):
 		return http.StatusNotFound, ErrCodeNotFound, "Delivery order not found"
+	case errors.Is(err, services.ErrDeliveryMoved):
+		return http.StatusConflict, ErrCodeDeliveryMoved, DeliveryMovedMessage
 	case errors.Is(err, services.ErrDeliveryInvalidState):
 		return http.StatusBadRequest, ErrCodeInvalidInput, "Delivery is not in a state that allows this action"
 	case errors.Is(err, services.ErrDeliveryStatusTerminal):
 		return http.StatusConflict, ErrCodeConflict, "Delivery is already in a final state and cannot be cancelled"
+	case errors.Is(err, database.ErrBillNotOpenForOrder):
+		return http.StatusConflict, ErrCodeOrderBillNotOpen, "The bill is already paid or closed. Cancel this order and enter it on a new bill."
+	case errors.Is(err, database.ErrInvalidStatusTransition):
+		// Somebody else moved or cancelled the order at the same moment.
+		return http.StatusConflict, ErrCodeConflict, "The order was changed or cancelled in the meantime. Refresh and try again"
 	default:
 		return http.StatusInternalServerError, ErrCodeInternal, "Could not process the delivery action"
 	}

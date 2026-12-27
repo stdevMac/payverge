@@ -61,6 +61,51 @@ describe("moneyHistoryCopy", () => {
     ).toBe("The table was cleared in Live View.");
   });
 
+  it("says how many loyalty points moved", () => {
+    expect(
+      copy({ event_type: "loyalty.points_returned", details: { points: 200 } }),
+    ).toEqual({
+      title: "Loyalty points returned",
+      body: "Full refund: 200 points went back to the guest.",
+    });
+    expect(
+      copy({ event_type: "loyalty.points_retaken", details: { points: 50 } })
+        .body,
+    ).toContain("50 points");
+  });
+
+  it("says where a bill opened again was before", () => {
+    expect(
+      copy({
+        event_type: "bill.reopened",
+        details: { former_place: "Patio 1" },
+      }),
+    ).toEqual({
+      title: "Bill opened again",
+      body: "A payment was removed. The bill was at Patio 1, which already has a new bill.",
+    });
+    expect(copy({ event_type: "bill.reopened" }).body).not.toContain("{place}");
+  });
+
+  it("says that staff paused USDC on a bill", () => {
+    const { title, body } = copy({
+      event_type: "bill.crypto_paused",
+      details: { minutes: 45 },
+    });
+    expect(title).toBe("USDC paused");
+    expect(body).toContain("for 45 minutes");
+  });
+
+  it("says who cannot pay in USDC after staff recorded a payment", () => {
+    const paused = (extra: Record<string, unknown>) =>
+      copy({
+        event_type: "bill.crypto_paused",
+        details: { minutes: 45, cause: "staff_payment", ...extra },
+      }).body;
+    expect(paused({ split_share_ids: [3] })).toContain("That guest cannot");
+    expect(paused({})).toContain("on this bill for 45 minutes");
+  });
+
   it("never shows a raw event code", () => {
     expect(copy({ event_type: "bill.abandoned", reason: "system" }).title).toBe(
       "Bill closed unpaid",

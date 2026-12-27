@@ -539,7 +539,7 @@ test.describe.serial("C10 cross-stack user contracts", () => {
       `/business/${businessId}/bills/${operatorBill.billId}/alternative-payments`,
     );
     await page.getByRole("button", { name: /Add Payment/i }).click();
-    await page.getByLabel("Amount (USD)").fill("25.01");
+    await page.getByTestId("alt-payment-amount").fill("25.01");
     let operatorPosts = 0;
     page.on("request", (request) => {
       if (

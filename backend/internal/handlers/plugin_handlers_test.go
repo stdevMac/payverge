@@ -1793,8 +1793,9 @@ func TestUpdateBusinessPluginConfig_PreservesMaskedSecretOnSave(t *testing.T) {
 	handler := NewPluginHandlers(nil, nil)
 	router := gin.New()
 	router.Use(func(c *gin.Context) {
-		c.Set("token_type", "staff")
-		c.Set("staff_role", string(database.StaffRoleManager))
+		c.Set("token_type", "web3") // only the owner may save payment settings
+		c.Set("address", "0xOwner")
+		c.Set("business_owner_address", "0xOwner")
 		c.Next()
 	})
 	router.PUT("/inside/businesses/:id/plugins/:plugin_id/config", server.RoleBasedAccessMiddleware(string(server.PermPluginsConfig)), handler.UpdateBusinessPluginConfig)

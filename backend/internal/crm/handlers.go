@@ -639,7 +639,8 @@ func businessFromRouteID(c *gin.Context) (*database.Business, bool) {
 type AddCustomerRequest struct {
 	Email string `json:"email" binding:"required,email"`
 	Name  string `json:"name" binding:"required"`
-	Phone string `json:"phone"`
+	// Phone is the venue's own number for the guest (contact_phone).
+	Phone string `json:"phone" binding:"max=50"`
 }
 
 func isSQLiteLockError(err error) bool {
@@ -669,6 +670,7 @@ func (h *Handler) AddCustomer(c *gin.Context) {
 	}
 	req.Email = normalizeCustomerEmail(req.Email)
 	req.Name = strings.TrimSpace(req.Name)
+	req.Phone = strings.TrimSpace(req.Phone)
 
 	var customer database.Customer
 	var connection *database.CustomerBusiness
@@ -695,7 +697,6 @@ func (h *Handler) AddCustomer(c *gin.Context) {
 				newCustomer := database.Customer{
 					Email:    req.Email,
 					Name:     req.Name,
-					Phone:    req.Phone,
 					IsActive: true,
 				}
 				if createErr := tx.Create(&newCustomer).Error; createErr != nil {
@@ -731,7 +732,11 @@ func (h *Handler) AddCustomer(c *gin.Context) {
 				return fmt.Errorf("failed to connect customer to business: %w", connErr)
 			}
 			connection = conn
-			return nil
+			if req.Phone == "" {
+				return nil
+			}
+			conn.ContactPhone = &req.Phone
+			return setContactPhone(tx, conn.ID, req.Phone)
 		})
 		if err == nil {
 			break
@@ -744,6 +749,7 @@ func (h *Handler) AddCustomer(c *gin.Context) {
 	}
 
 	connection.ApplyGuestOptOut(customer.Preferences)
+	showContactPhone(connection)
 
 	// Consent chokepoint: the response embeds only a minimal customer view.
 	// When the guest has not opted in to cross-business sharing, the operator
@@ -1023,18 +1029,13 @@ func (h *Handler) AdjustCustomerLoyaltyPoints(c *gin.Context) {
 		return
 	}
 
-	var audit *database.RBACAuditLog
+	audit := database.RBACAuditLog{IPAddress: c.ClientIP(), UserAgent: c.GetHeader("User-Agent")}
 	if staffID := server.ExtractStaffIDFromContext(c); staffID != nil {
 		changedBy := strings.TrimSpace(c.GetString("staff_email"))
 		if changedBy == "" {
 			changedBy = fmt.Sprintf("staff:%d", *staffID)
 		}
-		audit = &database.RBACAuditLog{
-			StaffID:   *staffID,
-			ChangedBy: changedBy,
-			IPAddress: c.ClientIP(),
-			UserAgent: c.GetHeader("User-Agent"),
-		}
+		audit.StaffID, audit.ChangedBy = *staffID, changedBy
 	}
 	if err := h.service.AdjustCustomerBusinessLoyaltyPoints(uint(customerBusinessID), req.LoyaltyPoints, req.Reason, audit); err != nil {
 		server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Could not adjust loyalty points")
@@ -1042,10 +1043,9 @@ func (h *Handler) AdjustCustomerLoyaltyPoints(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{
-		"message":        "Loyalty points updated",
-		"loyalty_points": req.LoyaltyPoints,
-		// False for an owner, whose adjustment has no audit row to carry it.
-		"reason_recorded": audit != nil,
+		"message":         "Loyalty points updated",
+		"loyalty_points":  req.LoyaltyPoints,
+		"reason_recorded": true,
 	})
 }
 

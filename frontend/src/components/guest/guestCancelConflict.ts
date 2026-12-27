@@ -7,7 +7,8 @@ import {
 export type GuestCancelConflictKey =
   | "orders.alreadyAccepted"
   | "orders.alreadyCancelled"
-  | "orders.cancelFailed";
+  | "orders.cancelFailed"
+  | "payment.errors.usdcPaymentInProgress";
 
 /** Map a guest-cancel API failure to a guest catalog key (#528). */
 export function guestCancelConflictKey(
@@ -25,6 +26,10 @@ export function guestCancelConflictKey(
     normalizedMessage.includes("accepted by the kitchen")
   ) {
     return "orders.alreadyAccepted";
+  }
+  // Someone at the table is paying in USDC for what this order costs.
+  if (normalizedCode === "online_checkout_in_progress") {
+    return "payment.errors.usdcPaymentInProgress";
   }
   return "orders.alreadyCancelled";
 }

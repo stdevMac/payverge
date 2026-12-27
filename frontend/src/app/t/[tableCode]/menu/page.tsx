@@ -99,6 +99,7 @@ import {
 } from "../../../../api/business";
 import {
   createGuestOrder,
+  type GuestCheckoutResult,
   type Orderability,
   type OrderDraft,
 } from "../../../../api/orders";
@@ -157,6 +158,7 @@ import {
   useGuestOrderStatus,
   voidedBillReason,
 } from "@/components/guest/useGuestOrderStatus";
+import { getApiErrorData } from "@/utils/apiError";
 import { useRateLimitRetry } from "@/hooks/useRateLimitRetry";
 import {
   guestOrderErrorInfo,
@@ -170,9 +172,11 @@ import {
   cartItemContainsBlockedMenuItem,
 } from "./_orderSubmission";
 import {
+  abandonOrderSubmission,
   clearOrderSubmission,
-  readOrderSubmission,
-  storeOrderSubmission,
+  forgetOrderKeys,
+  nextOrderSubmission,
+  type OrderSubmission,
 } from "./_orderSubmissionKey";
 import {
   allergenOfFilter,
@@ -606,9 +610,7 @@ function GuestMenuPageContent() {
   // the cart signature (see buildCartSignature) and survives the
   // create-bill → add-items path switch; it is cleared on confirmed success
   // (inside submitCartAsOrder) and when the guest empties the cart.
-  const orderSubmissionRef = useRef<{ signature: string; key: string } | null>(
-    null,
-  );
+  const orderSubmissionRef = useRef<OrderSubmission | null>(null);
 
   // The key belongs to the cart it was sent with. Once the guest empties that
   // cart, by whatever control, the same dishes added again are a new order: with
@@ -627,8 +629,11 @@ function GuestMenuPageContent() {
     }
     if (filledCartTableRef.current !== tableCode) return;
     filledCartTableRef.current = "";
-    orderSubmissionRef.current = null;
-    clearOrderSubmission(tableCode);
+    orderSubmissionRef.current = abandonOrderSubmission(
+      tableCode,
+      orderSubmissionRef.current,
+      CART_EXPIRY_MS,
+    );
   }, [cart, cartRestoreReadyTable, tableCode]);
 
   // Filter and search states
@@ -675,6 +680,17 @@ function GuestMenuPageContent() {
   // would need AbortSignal wired through the API layer.
   const loadGenerationRef = useRef(0);
   const loadTableDataRef = useRef<() => void>(() => {});
+  // Reads of the bill can overtake each other: an answer is shown only when no
+  // later question was answered before it.
+  const billReadsRef = useRef({ asked: 0, answered: 0 });
+  const askForBill = useCallback(() => {
+    const read = ++billReadsRef.current.asked;
+    return () => {
+      if (read < billReadsRef.current.answered) return false;
+      billReadsRef.current.answered = read;
+      return true;
+    };
+  }, []);
   // Language the dishes in tableData came in.
   const tableLanguageRef = useRef("");
   // Language last asked for, whichever read asked: the same one is not read
@@ -719,6 +735,7 @@ function GuestMenuPageContent() {
         setTableLoadError(null);
       }
       try {
+        const isLatestBill = askForBill();
         // Table/menu is essential. Bill and business must not hold the
         // "Loading menu…" gate if they hang or 404 (#420).
         const loaded = await loadGuestMenuDependencies({
@@ -778,6 +795,13 @@ function GuestMenuPageContent() {
               tableResponse.status === "rejected" ? tableResponse.reason : null,
             );
             setLoading(false);
+          } else {
+            // The dishes on screen may be old ones, kept while the server was
+            // busy. Another failure must not leave them there for good.
+            noteLoadFailure(
+              tableResponse.status === "rejected" ? tableResponse.reason : null,
+              { keepRetrying: tableOutcome.error !== "not_found" },
+            );
           }
         }
 
@@ -808,6 +832,7 @@ function GuestMenuPageContent() {
         }
 
         if (billResponse.status === "fulfilled") {
+          if (!isLatestBill()) return;
           // No-active-bill now resolves to { bill: null } (H3) — coerce to a
           // falsy currentBill so downstream `!!currentBill` checks stay honest.
           setCurrentBill(billResponse.value.bill ? billResponse.value : null);
@@ -834,6 +859,7 @@ function GuestMenuPageContent() {
       tableCode,
       setBusinessId,
       currentLanguage,
+      askForBill,
       noteLoadFailure,
       noteLoadSuccess,
     ],
@@ -1858,8 +1884,11 @@ function GuestMenuPageContent() {
     setPriceChanges({});
     // The attempt belongs to this cart: the same dishes ordered again later are
     // a new order, not a retry.
-    orderSubmissionRef.current = null;
-    clearOrderSubmission(tableCode);
+    orderSubmissionRef.current = abandonOrderSubmission(
+      tableCode,
+      orderSubmissionRef.current,
+      CART_EXPIRY_MS,
+    );
     safeLocalStorage.removeItem(CART_STORAGE_KEY);
   }, [CART_STORAGE_KEY, tableCode]);
 
@@ -2129,37 +2158,32 @@ function GuestMenuPageContent() {
     return cart.reduce((total, item) => total + item.quantity, 0);
   }, [cart]);
 
-  const createGuestOrderIdempotencyKey = useCallback(
-    (
-      signature: string,
-      ref: React.MutableRefObject<{ signature: string; key: string } | null>,
-    ) => {
-      if (ref.current?.signature === signature && ref.current.key) {
-        return ref.current.key;
-      }
-
-      // After a reload the ref is empty but the restored cart may still belong
-      // to an order whose response was lost: reuse its key.
-      const submission = readOrderSubmission(
+  /** The server knows an earlier order of this phone. Nothing new was placed. */
+  const showEarlierOrder = useCallback(
+    (error: unknown, code: string | undefined) => {
+      const placed = (getApiErrorData(error) ?? {}) as Partial<
+        GuestCheckoutResult & { request_id: string }
+      >;
+      const submission = orderSubmissionRef.current;
+      orderSubmissionRef.current = forgetOrderKeys(
         tableCode,
-        signature,
-        CART_EXPIRY_MS,
-      ) ?? { signature, key: randomUUID() };
-      storeOrderSubmission(tableCode, submission);
-      ref.current = submission;
-      return submission.key;
+        submission,
+        code === "previous_order_placed"
+          ? placed.request_id
+            ? [placed.request_id]
+            : (submission?.earlier ?? [])
+          : // This key itself was answered.
+            [submission?.key ?? ""],
+      );
+      // The guest looks at the order that arrived before anything else is sent.
+      setShowCart(false);
+      if (placed.bill && placed.order) {
+        setCurrentBill({ bill: placed.bill, items: [] });
+        showSentOrder(placed.bill.public_token ?? "", placed.order);
+      }
+      toast(t("menu.orderEarlierPlaced"), { duration: 12000 });
     },
-    [tableCode],
-  );
-
-  const clearGuestOrderIdempotencyKey = useCallback(
-    (
-      ref: React.MutableRefObject<{ signature: string; key: string } | null>,
-    ) => {
-      ref.current = null;
-      clearOrderSubmission(tableCode);
-    },
-    [tableCode],
+    [showSentOrder, t, tableCode],
   );
 
   // G-1/G-9: map backend error codes to truthful, translated messages.
@@ -2174,12 +2198,14 @@ function GuestMenuPageContent() {
       },
     ) => {
       const errorInfo = guestOrderErrorInfo(error);
-      if (errorInfo.code === "idempotency_conflict") {
-        // This key is permanently bound to another table on the server. Retire
-        // it locally so a guest retry mints a fresh identity instead of looping
-        // on the same safe 409 forever.
-        clearGuestOrderIdempotencyKey(orderSubmissionRef);
-        toast.error(t("menu.orderErrorGeneric"));
+      if (
+        errorInfo.code === "previous_order_placed" ||
+        // A later order, sent from another tab, took the place of this one.
+        errorInfo.code === "order_replaced" ||
+        // This order was placed, and staff moved its bill to another table.
+        errorInfo.code === "idempotency_conflict"
+      ) {
+        showEarlierOrder(error, errorInfo.code);
         return;
       }
       const presentation = presentGuestOrderError(errorInfo, context);
@@ -2275,12 +2301,12 @@ function GuestMenuPageContent() {
     [
       cart,
       cartLineName,
-      clearGuestOrderIdempotencyKey,
       insufficientStockMessage,
       isBlockedCartItem,
       menuItemLookup,
       orderErrorOptionRequiredMessage,
       refreshQuote,
+      showEarlierOrder,
       t,
     ],
   );
@@ -2294,10 +2320,14 @@ function GuestMenuPageContent() {
         (lowerName) => menuItemLookup.byName.get(lowerName)?.id,
       );
       const signature = buildCartSignature(tableCode, items);
-      const idempotencyKey = createGuestOrderIdempotencyKey(
+      const submission = nextOrderSubmission(
+        tableCode,
         signature,
-        orderSubmissionRef,
+        orderSubmissionRef.current,
+        CART_EXPIRY_MS,
+        randomUUID,
       );
+      orderSubmissionRef.current = submission;
 
       const checkout = await createGuestOrder(
         tableCode,
@@ -2307,13 +2337,19 @@ function GuestMenuPageContent() {
           promo_code: appliedPromo?.code || undefined,
           // The total on the button: a dearer order is refused, not billed unseen.
           expected_total: serverQuote?.total,
+          // Earlier orders of this phone without an answer. When one of them
+          // did arrive, the server says so and places nothing.
+          ...(submission.earlier.length > 0
+            ? { replaces_request_ids: submission.earlier }
+            : {}),
         },
-        { idempotencyKey },
+        { idempotencyKey: submission.key },
       );
 
       // Confirmed success — clear cart BEFORE updating bill chrome so diners
       // never see dual totals (floating cart + BILL badge) (#76).
-      clearGuestOrderIdempotencyKey(orderSubmissionRef);
+      orderSubmissionRef.current = null;
+      clearOrderSubmission(tableCode);
       clearCart();
       setAppliedPromo(null);
       setShowCart(false);
@@ -2334,8 +2370,6 @@ function GuestMenuPageContent() {
       appliedPromo,
       serverQuote,
       clearCart,
-      createGuestOrderIdempotencyKey,
-      clearGuestOrderIdempotencyKey,
       showSentOrder,
     ],
   );
@@ -2453,15 +2487,19 @@ function GuestMenuPageContent() {
     queueMicrotask(() => {
       billReadQueuedRef.current = false;
       const generation = loadGenerationRef.current;
+      const isLatestBill = askForBill();
       void getOpenBillByTableCode(tableCode, { disableCache: true })
         .then((latest) => {
-          if (latest?.bill && loadGenerationRef.current === generation) {
+          if (loadGenerationRef.current !== generation || !isLatestBill()) {
+            return;
+          }
+          if (latest?.bill) {
             setCurrentBill(latest);
           }
         })
         .catch(() => undefined);
     });
-  }, [tableCode]);
+  }, [askForBill, tableCode]);
 
   // Read when the bill's end is known, which takes a request.
   const cartRef = useRef(cart);
@@ -2727,7 +2765,8 @@ function GuestMenuPageContent() {
                 orientation. Visual styling preserved. */}
             <h1
               data-testid="guest-menu-business-title"
-              className={`line-clamp-2 font-title text-ink-950 ${guestMenuChromeTitleClass(chromeCompact)}`}
+              dir="auto"
+              className={`line-clamp-2 font-title text-ink-950 rtl:[text-align:right] ${guestMenuChromeTitleClass(chromeCompact)}`}
             >
               {business.name}
             </h1>
@@ -2937,7 +2976,10 @@ function GuestMenuPageContent() {
                           />
                         )}
                         <div className="min-w-0 flex-1">
-                          <p className="truncate text-sm font-semibold text-ink-900">
+                          <p
+                            dir="auto"
+                            className="truncate text-sm font-semibold text-ink-900"
+                          >
                             {offer.name}
                           </p>
                           {offer.description && (
@@ -2951,8 +2993,8 @@ function GuestMenuPageContent() {
                             not a bare number — previously read like
                             "-1.50" which is ambiguous next to "-15%". */}
                           {offer.discount_type === "percentage"
-                            ? `-${offer.discount_value}%`
-                            : `-${fmtCurrency(offer.discount_value)}`}
+                            ? isolateBidi(`-${offer.discount_value}%`)
+                            : isolateBidi(`-${fmtCurrency(offer.discount_value)}`)}
                         </span>
                       </li>
                     ))}
@@ -3018,7 +3060,10 @@ function GuestMenuPageContent() {
                               />
                             )}
                             <div className="min-w-0 flex-1">
-                              <p className="truncate text-sm font-semibold text-ink-900">
+                              <p
+                                dir="auto"
+                                className="truncate text-sm font-semibold text-ink-900"
+                              >
                                 {bundle.name}
                               </p>
                               {bundle.description ? (
@@ -3026,7 +3071,10 @@ function GuestMenuPageContent() {
                                   {bundle.description}
                                 </p>
                               ) : (
-                                <p className="line-clamp-2 text-xs text-ink-500">
+                                <p
+                                  dir="auto"
+                                  className="line-clamp-2 text-xs text-ink-500"
+                                >
                                   {refs
                                     .map((ref) => {
                                       const itemName =

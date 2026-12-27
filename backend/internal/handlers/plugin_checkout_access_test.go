@@ -180,7 +180,7 @@ func TestCreatePluginPayment_UsesLeanBillAndBusinessLoads(t *testing.T) {
 	NewPluginHandlers(nil, nil).CreatePluginPayment(c)
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 
-	assert.Equal(t, 1, recorder.selectCount("bills"), "lean checkout should use one bill join")
+	assert.Equal(t, 2, recorder.selectCount("bills"), "lean checkout should use one bill join, and one locked read for the room on the bill")
 	assert.Equal(t, 1, recorder.selectCount("tables"), "lean checkout should use one table_code lookup")
 	assert.Equal(t, 1, recorder.selectCount("businesses"))
 	assert.Zero(t, recorder.selectCount("payments"), "guest checkout must not preload payments")

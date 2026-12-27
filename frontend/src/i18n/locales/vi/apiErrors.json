@@ -6,6 +6,7 @@
   "AUTH_SESSION_UNKNOWN": "Phiên này không còn hoạt động. Vui lòng đăng nhập lại.",
   "AUTH_FORBIDDEN": "Bạn không có quyền thực hiện thao tác này.",
   "DEMO_MODE_FORBIDDEN": "Thao tác này bị tắt trong bản demo công khai. Hãy cài đặt Payverge của riêng bạn để sử dụng; bản demo được đặt lại mỗi đêm.",
+  "DEMO_MODE_RATE_LIMITED": "Bản demo công khai giới hạn tốc độ thay đổi của mỗi khách truy cập. Hãy đợi một phút rồi thử lại.",
   "AUTH_NOT_ADMIN": "Cần quyền quản trị viên.",
   "AUTH_INSUFFICIENT_ROLE": "Vai trò của bạn không cho phép thao tác này.",
   "AUTH_INVALID_CREDENTIALS": "Email hoặc mật khẩu không hợp lệ.",
@@ -34,6 +35,8 @@
   "delivery_requires_zone_or_partner": "Bật ít nhất một vùng đang hoạt động hoặc liên kết đối tác bên ngoài cho chế độ thực hiện này.",
   "delivery_zone_priority_invalid": "Độ ưu tiên vùng phải từ 1 trở lên.",
   "delivery_zone_priority_duplicate": "Hai vùng đang hoạt động dùng chung độ ưu tiên. Gán mỗi vùng một độ ưu tiên riêng.",
+  "delivery_zone_removed": "Một vùng bạn đã sửa đã bị xóa ở cửa sổ khác. Hãy xóa cả ở đây hoặc tải lại trang.",
+  "partner_links_too_many": "Một liên kết đối tác đã được thêm ở cửa sổ khác, và chỉ có tối đa 5. Hãy xóa một liên kết ở đây hoặc tải lại trang.",
   "delivery_zone_estimated_time_invalid": "Thời gian giao hàng ước tính của vùng phải lớn hơn không.",
   "delivery_hours_invalid": "Giờ giao hàng phải dùng định dạng 24 giờ HH:MM.",
   "PAYMENT_FAILED": "Không thể hoàn tất thanh toán. Vui lòng thử lại.",
@@ -86,5 +89,10 @@
   "image_dimensions_too_large": "Hình ảnh này có quá nhiều điểm ảnh. Hãy dùng ảnh tối đa {max_side} điểm ảnh mỗi cạnh và {max_megapixels} megapixel.",
   "STAFF_ROLE_EXCEEDS_ACCESS": "Vai trò này có những quyền mà bạn không có. Hãy nhờ chủ quán thực hiện.",
   "manager_required": "Hãy nhờ quản lý bỏ mục này",
+  "online_checkout_in_progress": "Một khách đang thanh toán hóa đơn này trực tuyến. Hãy chờ khoản thanh toán đó hoặc thử lại sau vài phút. Thanh toán bằng USDC có thể mất đến nửa giờ.",
+  "delivery_moved": "Hóa đơn của đơn giao hàng này vừa được chuyển sang bàn khác cùng lúc đó. Không có gì thay đổi. Hãy thử lại.",
+  "pin_not_set": "Hãy đặt mã PIN của bạn trước",
+  "owner_required": "Chỉ chủ quán mới làm được việc này",
+  "own_request": "Chủ quán hoặc một quản lý khác phải duyệt việc này",
   "order_bill_not_open": "Hóa đơn đã được thanh toán hoặc đã đóng. Hãy hủy đơn này và nhập vào hóa đơn mới."
 }

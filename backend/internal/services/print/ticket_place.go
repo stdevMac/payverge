@@ -92,11 +92,12 @@ func (p ticketPlace) deliveryInfo() *formatters.DeliveryInfo {
 	}
 }
 
-// deliveryAddressLine is the address on one line, with the apartment, which the
-// formatted address often leaves out.
+// deliveryAddressLine is the address on one line. The formatted address only
+// stands in for one without its parts: it can end in a country code, and it keeps
+// the old apartment when staff correct that.
 func deliveryAddressLine(a database.DeliveryAddress) string {
 	parts := []string{a.Street, a.Apartment, strings.TrimSpace(a.PostalCode + " " + a.City), a.State}
-	if formatted := strings.TrimSpace(a.FormattedAddress); formatted != "" {
+	if formatted := strings.TrimSpace(a.FormattedAddress); strings.TrimSpace(a.Street) == "" && formatted != "" {
 		parts = []string{formatted}
 		if !strings.Contains(formatted, strings.TrimSpace(a.Apartment)) {
 			parts = append(parts, a.Apartment)

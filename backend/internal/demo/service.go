@@ -24,7 +24,7 @@ const (
 	// DefaultSeedVersion is stamped on every seeded demo business. Bump it
 	// whenever the generated data changes: a mismatch forces existing demo
 	// businesses to wipe and reseed onto the new data.
-	DefaultSeedVersion = "admin-demo-v11"
+	DefaultSeedVersion = "admin-demo-v12"
 	defaultTimezone    = "America/Argentina/Buenos_Aires"
 	defaultBaseline    = 30
 	defaultEmailDomain = "payverge.local"
@@ -470,7 +470,7 @@ func (s *Service) RemoveForAdmin(ctx context.Context, adminUserID uint) error {
 // OwnedBusinesses lists the restaurants RemoveForAdmin would delete, for one
 // account or, with 0, for every account.
 func (s *Service) OwnedBusinesses(ctx context.Context, adminUserID uint) ([]database.Business, error) {
-	q := s.db.WithContext(ctx).Select("id", "name", "custom_url", "demo_owner_user_id").
+	q := s.db.WithContext(ctx).Select("id", "business_id", "name", "custom_url", "demo_owner_user_id").
 		Where("is_demo = ? AND demo_owner_user_id IS NOT NULL", true)
 	if adminUserID != 0 {
 		q = q.Where("demo_owner_user_id = ?", adminUserID)

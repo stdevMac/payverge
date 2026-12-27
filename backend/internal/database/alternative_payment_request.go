@@ -64,9 +64,9 @@ func expirePendingAlternativePaymentRequestsTx(tx *gorm.DB, billID uint, now tim
 
 // expireShareCounterRequestsTx ends the requests to pay a share at the counter
 // once the share is paid: confirming one could only fail. Without a shareID it
-// ends those of every share of the bill. An online checkout is left alone,
+// ends those of every share of the bill but keep. An online checkout is left alone,
 // because the provider may still take the money.
-func expireShareCounterRequestsTx(tx *gorm.DB, billID, shareID uint, now time.Time) error {
+func expireShareCounterRequestsTx(tx *gorm.DB, billID, shareID uint, now time.Time, keep ...uint) error {
 	if tx.Name() != "postgres" && !tx.Migrator().HasTable(&AlternativePayment{}) {
 		return nil
 	}
@@ -76,6 +76,9 @@ func expireShareCounterRequestsTx(tx *gorm.DB, billID, shareID uint, now time.Ti
 		requests = requests.Where("participant_addr = ?", BillSplitAlternativePaymentParticipantAddr(shareID))
 	} else {
 		requests = requests.Where("participant_addr LIKE ?", billSplitAlternativePaymentParticipantAddrPrefix+"%")
+		for _, id := range keep {
+			requests = requests.Where("participant_addr <> ?", BillSplitAlternativePaymentParticipantAddr(id))
+		}
 	}
 	if err := requests.Updates(map[string]any{"status": AltPaymentStatusExpired, "updated_at": now}).Error; err != nil {
 		return fmt.Errorf("failed to expire payment requests of split shares: %w", err)
@@ -133,26 +136,11 @@ func releaseBillReservationsTx(tx *gorm.DB, billID uint, now time.Time) error {
 		return fmt.Errorf("failed to expire pending alternative payments: %w", err)
 	}
 	if tx.Name() == "postgres" || tx.Migrator().HasTable(&BillSplitShare{}) {
-		if _, err := releaseActiveBillSplitSharesTx(tx, now, billID); err != nil {
+		if err := releaseActiveBillSplitSharesTx(tx, now, billID); err != nil {
 			return fmt.Errorf("failed to release bill split holds: %w", err)
 		}
 	}
 	return nil
-}
-
-// CryptoQuoteExceedsRemaining is the quote-issuance check for #529.
-// excludeHeldCents is the caller's already-held split share, which
-// CreatePendingRequest does not reserve a second time. payer is the caller's
-// guest session fingerprint, whose own open provider checkouts do not count.
-func CryptoQuoteExceedsRemaining(bill Bill, amountCents, excludeHeldCents int64, payer *string, now time.Time) (bool, error) {
-	if excludeHeldCents < 0 {
-		excludeHeldCents = 0
-	}
-	available, err := payableRemainingAfterReservations(bill, excludeHeldCents, payer, now)
-	if err != nil {
-		return false, err
-	}
-	return amountCents > available, nil
 }
 
 func openBillRemainingCents(bill Bill) int64 {
@@ -161,51 +149,6 @@ func openBillRemainingCents(bill Bill) int64 {
 		return 0
 	}
 	return remaining
-}
-
-func payableRemainingAfterReservations(bill Bill, excludeHeldCents int64, payer *string, now time.Time) (int64, error) {
-	remaining := openBillRemainingCents(bill)
-	if bill.ID == 0 {
-		return remaining + excludeHeldCents, nil
-	}
-	db := GetDB()
-	if db == nil {
-		return 0, errors.New("database is unavailable")
-	}
-	if now.IsZero() {
-		now = time.Now().UTC()
-	} else {
-		now = now.UTC()
-	}
-	if db.Dialector.Name() != "postgres" && !db.Migrator().HasTable(&AlternativePayment{}) {
-		return remaining + excludeHeldCents, nil
-	}
-	pending, held, err := billReservationCentsTx(db, bill.ID, payer, now)
-	if err != nil {
-		return 0, err
-	}
-	return remaining - pending - held + excludeHeldCents, nil
-}
-
-func billReservationCentsTx(tx *gorm.DB, billID uint, payer *string, now time.Time) (pending, held int64, err error) {
-	if tx == nil {
-		return 0, 0, errors.New("database is unavailable")
-	}
-	if tx.Name() != "postgres" && !tx.Migrator().HasTable(&AlternativePayment{}) {
-		return 0, 0, nil
-	}
-	pending, err = activeOrdinaryPendingAlternativePaymentCentsTx(tx, billID, payer, now)
-	if err != nil {
-		return 0, 0, err
-	}
-	if tx.Name() != "postgres" && !tx.Migrator().HasTable(&BillSplitShare{}) {
-		return pending, 0, nil
-	}
-	held, err = activeHeldSplitCentsTx(tx, billID, now)
-	if err != nil {
-		return 0, 0, err
-	}
-	return pending, held, nil
 }
 
 // FullBalancePaymentInProgressTx reports whether guests are paying everything
@@ -288,31 +231,6 @@ func activeOrdinaryPendingAlternativePaymentCentsTx(tx *gorm.DB, billID uint, pa
 	return pending, err
 }
 
-// refusedPendingRequestReasonTx says why payment does not fit next to the
-// pending payments of a bill, given what is open besides held split shares.
-func refusedPendingRequestReasonTx(tx *gorm.DB, payment *AlternativePayment, open, pending int64, now time.Time) error {
-	if pending == 0 {
-		return ErrPaymentExceedsRemaining
-	}
-	query, args := pendingPaymentCentsSQL(payment.BillID, payment.PayerGuestSession, AlternativePaymentRequestMaxAge, now)
-	var atCounter int64
-	if err := tx.Raw(query+` AND payment_method IN ?`, append(args, billManagedAlternativePaymentMethods)...).
-		Scan(&atCounter).Error; err != nil {
-		return err
-	}
-	free := open - atCounter // once the online checkouts are over
-	switch {
-	case atCounter > 0 && free <= 0:
-		// Staff already have requests for the whole open balance: this is a
-		// repeat "pay at the counter", not a stale amount.
-		return ErrPaymentRequestAlreadyPending
-	case pending > atCounter && free > 0 && (open <= pending || payment.Amount <= free):
-		return ErrOnlineCheckoutInProgress
-	default:
-		return ErrPaymentExceedsRemaining
-	}
-}
-
 // CreatePendingRequest serializes guest payment-request reservations on the
 // bill row. An exact idempotent retry returns the original durable row; a key
 // reused for a different canonical payload conflicts.
@@ -369,14 +287,8 @@ func (s *AlternativePaymentService) CreatePendingRequest(payment *AlternativePay
 			return err
 		}
 
-		remaining := openBillRemainingCents(bill)
-		if remaining <= 0 {
+		if openBillRemainingCents(bill) == 0 {
 			return ErrPaymentExceedsRemaining
-		}
-
-		ordinaryPending, heldSplit, err := billReservationCentsTx(tx, payment.BillID, payment.PayerGuestSession, now)
-		if err != nil {
-			return err
 		}
 
 		if shareID, isSplit := splitShareIDFromAlternativePayment(*payment); isSplit {
@@ -401,8 +313,8 @@ func (s *AlternativePaymentService) CreatePendingRequest(payment *AlternativePay
 			}
 			// The share already reserves its amount; the request references that
 			// reservation and must not reserve it a second time.
-			if ordinaryPending+heldSplit > remaining {
-				return ErrPaymentExceedsRemaining
+			if err := refuseGuestPaymentTx(tx, &bill, payment.Amount, reservationsBeside{payer: payment.PayerGuestSession, shareID: share.ID}, now); err != nil {
+				return err
 			}
 			if splitHoldTTL <= 0 {
 				splitHoldTTL = defaultBillSplitHoldTTL
@@ -435,8 +347,8 @@ func (s *AlternativePaymentService) CreatePendingRequest(payment *AlternativePay
 					return nil
 				}
 			}
-		} else if payment.Amount > remaining-ordinaryPending-heldSplit {
-			return refusedPendingRequestReasonTx(tx, payment, remaining-heldSplit, ordinaryPending, now)
+		} else if err := refuseGuestPaymentTx(tx, &bill, payment.Amount, reservationsBeside{payer: payment.PayerGuestSession}, now); err != nil {
+			return err
 		} else if err := requireChargeableAmountsTx(tx, &bill, payment.Amount, payment.TipAmountCents); err != nil {
 			return err
 		}
@@ -501,6 +413,9 @@ func resolvePendingAlternativePayment(billID, requestID uint, resolvedBy, reason
 	var payment AlternativePayment
 	var terminalErr error
 	err := db.Transaction(func(tx *gorm.DB) error {
+		if err := lockBillRowTx(tx, billID); err != nil {
+			return err
+		}
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&payment, requestID).Error; err != nil {
 			return fmt.Errorf("failed to get alternative payment request: %w", err)
 		}

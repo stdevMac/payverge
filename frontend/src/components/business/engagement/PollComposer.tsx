@@ -160,6 +160,8 @@ export default function PollComposer({ businessId }: { businessId: string }) {
         <Input
           type="datetime-local"
           label={t("closesAt")}
+          // Keeps the label off the "dd/mm/yyyy" that the browser prints.
+          placeholder=" "
           value={closesAt}
           onValueChange={setClosesAt}
         />
@@ -170,6 +172,7 @@ export default function PollComposer({ businessId }: { businessId: string }) {
           onChange={setAudience}
           departments={departments}
           t={ta}
+          className="!mt-8"
         />
 
         <div className="flex items-center justify-between gap-3 rounded-2xl border border-warm-200 bg-warm-50/60 p-3">
@@ -218,8 +221,8 @@ export default function PollComposer({ businessId }: { businessId: string }) {
               key={poll.id}
               className="rounded-2xl border border-warm-200 bg-white p-3 shadow-sm shadow-warm-900/5"
             >
-              <div className="flex items-start justify-between gap-3">
-                <span className="min-w-0 text-sm font-semibold text-ink-900">
+              <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+                <span className="min-w-[min(100%,12rem)] flex-1 text-sm font-semibold text-ink-900">
                   {poll.question}
                 </span>
                 <div className="flex shrink-0 items-center gap-2">

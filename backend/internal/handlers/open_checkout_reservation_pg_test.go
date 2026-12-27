@@ -352,6 +352,7 @@ func TestOpenCheckoutReservesOnlyBrieflyAndNeverAgainstItsOwnGuest(t *testing.T)
 				requireRefused(t, refused)
 				if name == "counter" {
 					requireCode(t, refused, "online_checkout_in_progress")
+					require.NotContains(t, refused.Body.String(), "usdc", "a card checkout is over sooner")
 					require.Zero(t, v.cashRequests(t, bill), "nobody was told, so nothing may say so")
 				}
 				requireAccepted(t, start("ana", bill))

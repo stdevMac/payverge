@@ -264,7 +264,7 @@ export default function BusinessAboutTab({
                         "{index}",
                         String(index + 1),
                       )}
-                      className="block w-full text-left"
+                      className="block w-full text-start"
                     >
                       <div className="aspect-[4/3]">
                         <NextUIImage
@@ -290,7 +290,7 @@ export default function BusinessAboutTab({
                     {/* Plan 1.6: visible caption bar (was alt-text only).
                         pointer-events-none keeps clicks on the open button. */}
                     {Boolean(img.caption?.trim()) && (
-                      <figcaption className="pointer-events-none absolute inset-x-0 bottom-0 bg-white/90 px-3 py-1.5 text-xs text-ink-800 backdrop-blur-sm line-clamp-2">
+                      <figcaption dir="auto" className="pointer-events-none absolute inset-x-0 bottom-0 bg-white/90 px-3 py-1.5 text-xs text-ink-800 backdrop-blur-sm line-clamp-2">
                         {img.caption}
                       </figcaption>
                     )}
@@ -313,7 +313,7 @@ export default function BusinessAboutTab({
                         aria-label={t(
                           "businessPage.gallery.viewImage",
                         ).replace("{index}", String(index + 1))}
-                        className="block h-full w-full text-left"
+                        className="block h-full w-full text-start"
                       >
                         <NextUIImage
                           src={img.image_url}
@@ -335,7 +335,7 @@ export default function BusinessAboutTab({
                         />
                       </button>
                       {Boolean(img.caption?.trim()) && (
-                        <figcaption className="pointer-events-none absolute inset-x-0 bottom-0 bg-white/90 px-3 py-1.5 text-xs text-ink-800 backdrop-blur-sm line-clamp-2">
+                        <figcaption dir="auto" className="pointer-events-none absolute inset-x-0 bottom-0 bg-white/90 px-3 py-1.5 text-xs text-ink-800 backdrop-blur-sm line-clamp-2">
                           {img.caption}
                         </figcaption>
                       )}

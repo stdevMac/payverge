@@ -163,7 +163,13 @@ jest.mock("@/api/reservations", () => ({
     assignTable: (...args: unknown[]) => mockAssign(...args),
     claimReservation: jest.fn(() => Promise.resolve({})),
     releaseReservation: jest.fn(() => Promise.resolve({})),
-    getTableOptions: jest.fn(() => Promise.resolve({ tables: [] })),
+    getTableOptions: jest.fn(() =>
+      Promise.resolve({
+        tables: [
+          { id: 5, name: "Table 5", capacity: 4, reservation_available: true, recommended: true },
+        ],
+      }),
+    ),
     getStats: jest.fn(() =>
       Promise.resolve({
         total: 0,
@@ -204,8 +210,15 @@ jest.mock("@/api/business", () => ({
   getBusinessOperatingExceptions: jest.fn(() => Promise.resolve(mockSpecialDates)),
 }));
 
+let mockLive: {
+  onEvent: (event: { type: string; data: Record<string, unknown> }) => void;
+  onReconnect: () => void;
+};
 jest.mock("@/hooks/useSSEEvents", () => ({
-  useSSEEvents: () => ({ retriesExhausted: false, reconnect: jest.fn() }),
+  useSSEEvents: (options: typeof mockLive) => {
+    mockLive = options;
+    return { retriesExhausted: false, reconnect: jest.fn() };
+  },
 }));
 
 jest.mock("@/providers/HybridAuthProvider", () => ({
@@ -415,6 +428,78 @@ describe("ReservationManager staff flow", () => {
     );
   });
 
+  describe("with a booking open", () => {
+    const tomorrow = new Date(Date.now() + 24 * 60 * 60_000).toISOString();
+    const open = async () => {
+      mockRows = [row({ reservation_time: tomorrow })];
+      render(<ReservationManager businessId={48} />);
+      await screen.findByTestId("reservation-actions-7");
+      await userEvent
+        .setup()
+        .click(screen.getAllByRole("button", { name: /^View Ana/ })[0]);
+      const drawer = await screen.findByRole("dialog");
+      expect(drawer.querySelector('[data-status-kind="reservation"]')).toHaveTextContent(
+        /confirmed/i,
+      );
+      return drawer;
+    };
+
+    it("shows that the guest cancelled, or somebody else changed it", async () => {
+      const drawer = await open();
+      mockRows = [row({ reservation_time: tomorrow, status: "cancelled" })];
+      act(() =>
+        mockLive.onEvent({
+          type: "reservation.updated",
+          data: { id: 7, status: "cancelled" },
+        }),
+      );
+      await waitFor(
+        () =>
+          expect(drawer.querySelector('[data-status-kind="reservation"]')).toHaveTextContent(
+            /cancelled/i,
+          ),
+        { timeout: 4000 },
+      );
+    });
+
+    it("catches up after the connection was lost", async () => {
+      const drawer = await open();
+      mockRows = [row({ reservation_time: tomorrow, status: "seated" })];
+      act(() => mockLive.onReconnect());
+      await waitFor(() =>
+        expect(drawer.querySelector('[data-status-kind="reservation"]')).toHaveTextContent(
+          /seated/i,
+        ),
+      );
+    });
+
+    it("leaves the open booking alone when another one changes", async () => {
+      await open();
+      const loads = (reservationAPI.getReservation as jest.Mock).mock.calls
+        .length;
+      const lists = (reservationAPI.getStats as jest.Mock).mock.calls.length;
+      act(() => mockLive.onReconnect());
+      await waitFor(() =>
+        expect(
+          (reservationAPI.getReservation as jest.Mock).mock.calls.length,
+        ).toBe(loads + 1),
+      );
+      act(() =>
+        mockLive.onEvent({ type: "reservation.updated", data: { id: 8 } }),
+      );
+      await waitFor(
+        () =>
+          expect(
+            (reservationAPI.getStats as jest.Mock).mock.calls.length,
+          ).toBeGreaterThan(lists + 1),
+        { timeout: 4000 },
+      );
+      expect(
+        (reservationAPI.getReservation as jest.Mock).mock.calls.length,
+      ).toBe(loads + 1);
+    });
+  });
+
   it("reloads the open booking when it left the waitlist elsewhere", async () => {
     mockRows = [row({ status: "waitlist" })];
     mockPromote.mockRejectedValueOnce({
@@ -491,5 +576,40 @@ describe("ReservationManager staff flow", () => {
     expect(
       within(drawer).queryByRole("button", { name: /^Cancel booking/ }),
     ).not.toBeInTheDocument();
+  });
+
+  it("offers an open booking only tables that are free, and names who made it", async () => {
+    mockRows = [
+      row({
+        status: "waitlist",
+        source: "staff:12",
+        reservation_time: new Date(Date.now() + 60 * 60_000).toISOString(),
+        status_history: [
+          { id: 1, status: "waitlist", changed_by: "owner:0x8f3a", created_at: new Date().toISOString() },
+        ],
+      }),
+    ];
+    const option = { capacity: 4, reservation_available: true, requires_occupancy_override: false };
+    (reservationAPI.getTableOptions as jest.Mock).mockResolvedValueOnce({
+      tables: [
+        { ...option, id: 5, name: "Table 5", recommended: false },
+        { ...option, id: 6, name: "Table 6", recommended: true },
+      ],
+    });
+    const user = userEvent.setup();
+    render(<ReservationManager businessId={48} />);
+    await user.click((await screen.findAllByRole("button", { name: /^View Ana/ }))[0]);
+    const drawer = await screen.findByRole("dialog");
+    expect(
+      await within(drawer).findByRole("button", { name: "Table 6 (4)" }),
+    ).toBeInTheDocument();
+    expect(
+      within(drawer).queryByRole("button", { name: "Table 5 (4)" }),
+    ).not.toBeInTheDocument();
+    expect(reservationAPI.getTableOptions).toHaveBeenCalledWith(
+      48,
+      expect.objectContaining({ partySize: 2, duration: 90, excludeReservationId: 7 }),
+    );
+    expect(within(drawer).queryByText(/staff:12|0x8f3a/)).not.toBeInTheDocument();
   });
 });

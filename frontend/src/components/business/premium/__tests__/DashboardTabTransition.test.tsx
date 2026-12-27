@@ -45,6 +45,15 @@ describe("DashboardTabTransition", () => {
     expect(screen.queryByText("Overview content")).toBeNull();
   });
 
+  it("is as high as its content when it flows below a header", () => {
+    const { container } = render(
+      <DashboardTabTransition tabKey="bills" flow>
+        <div>Bills content</div>
+      </DashboardTabTransition>,
+    );
+    expect(container.firstChild).not.toHaveClass("h-full");
+  });
+
   it("forwards remaining pane height so Tablero can fill an overflow-hidden shell", () => {
     const { container } = render(
       <DashboardTabTransition tabKey="reservations">

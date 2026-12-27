@@ -10,6 +10,7 @@ import { ArrowLeft, Menu, ScrollText } from "lucide-react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import PersistentGuestNav from "../../../../components/navigation/PersistentGuestNav";
+import { operatorBillDisplayNumber } from "@/lib/operatorBillNumber";
 
 // Lazy load heavy components
 const GuestBill = dynamic(
@@ -756,7 +757,13 @@ function GuestBillPageContent() {
               return;
             }
             console.error("Failed to release unpaid split share:", error);
-            toast.error(translate("bill.splitReleaseFailed"));
+            toast.error(
+              translate(
+                code === "online_checkout_in_progress"
+                  ? "bill.splitReleasePaymentOnItsWay"
+                  : "bill.splitReleaseFailed",
+              ),
+            );
           })
           .then(() => reloadTableData());
       };
@@ -1126,7 +1133,7 @@ function GuestBillPageContent() {
                   {t("bill.orderSummary")}
                 </p>
                 <p className="font-mono text-xs tabular-nums text-ink-500">
-                  #{paidBill.bill.bill_number}
+                  #{operatorBillDisplayNumber(paidBill.bill)}
                 </p>
               </div>
               <div className="text-end">
@@ -1195,12 +1202,14 @@ function GuestBillPageContent() {
               {paidBill.bill.tax_amount > 0 && (
                 <div className="flex justify-between">
                   <dt className="text-ink-600">
-                    {t("bill.tax", {
-                      rate: formatGuestRate(
-                        enhancedBusiness.tax_rate,
-                        moneyLocale,
-                      ),
-                    })}
+                    {paidBill.bill.tax_rate
+                      ? t("bill.tax", {
+                          rate: formatGuestRate(
+                            paidBill.bill.tax_rate,
+                            moneyLocale,
+                          ),
+                        })
+                      : t("receipt.tax")}
                   </dt>
                   <dd className="font-mono tabular-nums text-ink-900">
                     <CurrencyPrice
@@ -1215,12 +1224,14 @@ function GuestBillPageContent() {
               {paidBill.bill.service_fee_amount > 0 && (
                 <div className="flex justify-between">
                   <dt className="text-ink-600">
-                    {t("bill.serviceFee", {
-                      rate: formatGuestRate(
-                        enhancedBusiness.service_fee_rate,
-                        moneyLocale,
-                      ),
-                    })}
+                    {paidBill.bill.service_fee_rate
+                      ? t("bill.serviceFee", {
+                          rate: formatGuestRate(
+                            paidBill.bill.service_fee_rate,
+                            moneyLocale,
+                          ),
+                        })
+                      : t("receipt.serviceFee")}
                   </dt>
                   <dd className="font-mono tabular-nums text-ink-900">
                     <CurrencyPrice
@@ -1240,13 +1251,15 @@ function GuestBillPageContent() {
                 <div className="flex justify-between">
                   <dt className="text-emerald-700">{t("bill.loyaltyDiscount")}</dt>
                   <dd className="font-mono tabular-nums text-emerald-700">
-                    {"-"}
-                    <CurrencyPrice
-                      amount={paidBill.bill.loyalty_discount ?? 0}
-                      fromCurrency={businessCurrencies.default_currency}
-                      displayCurrency={businessCurrencies.display_currency}
-                      locale={moneyLocale}
-                    />
+                    <bdi dir="ltr">
+                      {"-"}
+                      <CurrencyPrice
+                        amount={paidBill.bill.loyalty_discount ?? 0}
+                        fromCurrency={businessCurrencies.default_currency}
+                        displayCurrency={businessCurrencies.display_currency}
+                        locale={moneyLocale}
+                      />
+                    </bdi>
                   </dd>
                 </div>
               )}
@@ -1280,13 +1293,15 @@ function GuestBillPageContent() {
                 <div className="flex flex-wrap items-center justify-between gap-x-3">
                   <dt className="text-ink-600">{t("bill.billStatus.refunded")}</dt>
                   <dd className="ms-auto font-mono tabular-nums text-ink-900">
-                    {"-"}
-                    <CurrencyPrice
-                      amount={paidBill.bill.refunded_amount ?? 0}
-                      fromCurrency={businessCurrencies.default_currency}
-                      displayCurrency={businessCurrencies.display_currency}
-                      locale={moneyLocale}
-                    />
+                    <bdi dir="ltr">
+                      {"-"}
+                      <CurrencyPrice
+                        amount={paidBill.bill.refunded_amount ?? 0}
+                        fromCurrency={businessCurrencies.default_currency}
+                        displayCurrency={businessCurrencies.display_currency}
+                        locale={moneyLocale}
+                      />
+                    </bdi>
                   </dd>
                 </div>
               )}
@@ -1325,8 +1340,6 @@ function GuestBillPageContent() {
                   logo: enhancedBusiness.logo,
                   address: enhancedBusiness.address,
                   phone: enhancedBusiness.phone,
-                  tax_rate: enhancedBusiness.tax_rate,
-                  service_fee_rate: enhancedBusiness.service_fee_rate,
                   timezone: enhancedBusiness.timezone,
                   google_reviews_enabled:
                     enhancedBusiness.google_reviews_enabled,
@@ -1335,11 +1348,13 @@ function GuestBillPageContent() {
                   trustpilot_review_url: enhancedBusiness.trustpilot_review_url,
                 },
                 bill: {
-                  bill_number: paidBill.bill.bill_number,
+                  bill_number: operatorBillDisplayNumber(paidBill.bill),
                   created_at: paidBill.bill.created_at,
                   subtotal: paidBill.bill.subtotal,
                   tax_amount: paidBill.bill.tax_amount,
                   service_fee_amount: paidBill.bill.service_fee_amount,
+                  tax_rate: paidBill.bill.tax_rate,
+                  service_fee_rate: paidBill.bill.service_fee_rate,
                   // Baked into total_amount by the backend; surfaced as a line
                   // so the printed receipt's items reconcile with the total.
                   loyalty_discount: paidBill.bill.loyalty_discount,
@@ -1374,7 +1389,7 @@ function GuestBillPageContent() {
                 return token ? { billToken: token } : undefined;
               })()}
               onDownloadReceipt={(pdfBlob) =>
-                saveBlob(pdfBlob, `receipt-${paidBill.bill.bill_number}.pdf`)
+                saveBlob(pdfBlob, `receipt-${operatorBillDisplayNumber(paidBill.bill)}.pdf`)
               }
               currency={businessCurrencies.default_currency}
             />
@@ -1390,7 +1405,7 @@ function GuestBillPageContent() {
                 {enhancedBusiness.google_reviews_enabled &&
                   enhancedBusiness.google_review_link && (
                     <button
-                      className="flex w-full items-center justify-between px-5 py-4 text-left transition-colors hover:bg-warm-50/60"
+                      className="flex w-full items-center justify-between px-5 py-4 text-start transition-colors hover:bg-warm-50/60"
                       onClick={() =>
                         window.open(
                           enhancedBusiness.google_review_link,
@@ -1423,7 +1438,7 @@ function GuestBillPageContent() {
                 {enhancedBusiness.trustpilot_enabled &&
                   enhancedBusiness.trustpilot_review_url && (
                     <button
-                      className="flex w-full items-center justify-between px-5 py-4 text-left transition-colors hover:bg-warm-50/60"
+                      className="flex w-full items-center justify-between px-5 py-4 text-start transition-colors hover:bg-warm-50/60"
                       onClick={() =>
                         window.open(
                           enhancedBusiness.trustpilot_review_url,
@@ -1539,7 +1554,10 @@ function GuestBillPageContent() {
               <p className="text-label uppercase text-ink-500">
                 {t("navigation.bill")}
               </p>
-              <p className="truncate font-title text-heading-sm sm:text-heading-md text-ink-950">
+              <p
+                dir="auto"
+                className="truncate font-title text-heading-sm sm:text-heading-md text-ink-950"
+              >
                 {enhancedBusiness.name}
               </p>
             </div>
@@ -1661,7 +1679,10 @@ function GuestBillPageContent() {
                 so at 390px `heading-md` (20px) ellipsized the venue's own name —
                 the restaurant's brand, on the screen a paying guest looks at.
                 `heading-sm` (17px) fits; the larger size returns from sm: up. */}
-            <p className="truncate font-title text-heading-sm sm:text-heading-md text-ink-950">
+            <p
+              dir="auto"
+              className="truncate font-title text-heading-sm sm:text-heading-md text-ink-950"
+            >
               {enhancedBusiness.name}
             </p>
           </div>
@@ -1736,7 +1757,7 @@ function GuestBillPageContent() {
           <CallWaiterButton tableCode={tableCode} hideBillRequest={isPayable} />
         </div>
         <p className="mt-5 break-all text-center font-mono text-xs text-ink-500">
-          {t("bill.billNumber", { number: currentBill.bill.bill_number })}
+          {t("bill.billNumber", { number: operatorBillDisplayNumber(currentBill.bill) })}
         </p>
       </div>
 

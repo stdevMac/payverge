@@ -3,9 +3,35 @@ import {
   BUSINESS_TYPE_OPTIONS,
   getDefaultsForCountry,
   defaultRegisterCountryForLocale,
+  menuLanguageForCountry,
   unsupportedLocalCurrency,
 } from "./geoDefaults";
+import { guestLocales } from "@/i18n/localeRegistry";
 import { ISO_3166_ALPHA2_CODES } from "./isoCountries";
+
+describe("menuLanguageForCountry", () => {
+  it.each([
+    ["BR", "en", "pt"],
+    ["br", "es", "pt"],
+    ["AR", "es", "es-AR"],
+    ["MX", "es-AR", "es"],
+    ["US", "es-AR", "es"],
+    ["CA", "en", "en"],
+    ["CH", "en", "en"],
+    ["CH", "es", "de"],
+    ["BE", "en", "nl"],
+    ["FI", "es", "es"],
+    ["", "es-AR", "es-AR"],
+  ])("%s with a dashboard in %s starts in %s", (country, locale, language) => {
+    expect(menuLanguageForCountry(country, locale)).toBe(language);
+  });
+
+  it("only gives languages guests can pick", () => {
+    for (const { code } of COUNTRY_OPTIONS) {
+      expect(guestLocales).toContain(menuLanguageForCountry(code, "en"));
+    }
+  });
+});
 
 describe("getDefaultsForCountry", () => {
   it("derives Argentina", () => {

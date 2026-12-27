@@ -118,7 +118,11 @@ func (s *Service) processIssueJob(ctx context.Context, job database.FiscalJob, j
 	if adopted := s.adoptExistingInvoice(ctx, job); adopted != nil {
 		return adopted, nil
 	}
-	if outcome := attemptUnderOtherIssuer(job, issuerOf(jobCtx.Settings)); outcome != nil {
+	issuer := issuerOf(jobCtx.Settings)
+	if outcome := attemptUnderOtherIssuer(job, issuer); outcome != nil {
+		return outcome, nil
+	}
+	if outcome := s.claimJobEnvironment(ctx, job, issuer.Environment); outcome != nil {
 		return outcome, nil
 	}
 
@@ -253,8 +257,18 @@ func (s *Service) adoptExistingInvoice(ctx context.Context, job database.FiscalJ
 	if job.ReissueOfReceiptID != nil {
 		replaced = *job.ReissueOfReceiptID
 	}
+	invoices := s.db.WithContext(ctx).Model(&database.FiscalReceipt{})
+	if !isTestVoucher(job.Environment) {
+		// A test invoice does not stand in for the real one, except the one that
+		// this job issued before the setup changed.
+		produced := uint(0)
+		if job.ProducedReceiptID != nil {
+			produced = *job.ProducedReceiptID
+		}
+		invoices = invoices.Where("(id = ? OR "+countedReceiptSQL("fiscal_receipts")+")", produced)
+	}
 	var ids []uint
-	err := s.db.WithContext(ctx).Model(&database.FiscalReceipt{}).
+	err := invoices.
 		Where("bill_id = ? AND action = ? AND status IN ? AND id > ?",
 			job.BillID, ActionIssueReceipt, InvoiceStatuses, replaced).
 		Order(NewestInvoiceOrder).Limit(1).Pluck("id", &ids).Error
@@ -364,7 +378,7 @@ func (s *Service) NothingLeftToCredit(ctx context.Context, businessID, billID ui
 		return false, err
 	}
 	var statuses []database.FiscalStatus
-	err = s.db.WithContext(ctx).Model(&database.FiscalReceipt{}).
+	err = CountedReceipts(s.db.WithContext(ctx).Model(&database.FiscalReceipt{})).
 		Where("bill_id = ? AND business_id = ? AND action = ? AND status IN ?",
 			billID, businessID, ActionIssueReceipt, InvoiceStatuses).
 		Order(NewestInvoiceOrder).Limit(1).Pluck("status", &statuses).Error
@@ -423,7 +437,7 @@ func (s *Service) processCreditNoteJob(ctx context.Context, job database.FiscalJ
 			ErrorCode:    "awaiting_issue_receipt",
 			ErrorMessage: "issue receipt not authorized yet; deferring credit note",
 		}
-		err := s.db.WithContext(ctx).
+		err := CountedReceipts(s.db.WithContext(ctx)).
 			Where("bill_id = ? AND business_id = ? AND action = ? AND status IN ?",
 				job.BillID, job.BusinessID, ActionIssueReceipt, InvoiceStatuses).
 			Order(NewestInvoiceOrder).

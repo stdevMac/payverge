@@ -18,6 +18,7 @@ import {
   getTranslation,
 } from "@/i18n/SimpleTranslationProvider";
 import { useToast } from "@/contexts/ToastContext";
+import { DailyBriefingSwitch } from "./DailyBriefingSwitch";
 import { PanelFailure } from "@/components/ui/AsyncState";
 import { createOperationalAlertSoundEngine } from "@/utils/operationalAlertSound";
 import {
@@ -654,6 +655,11 @@ export default function NotificationPreferencesTab({
                     />
                   </div>
                 ))}
+                <DailyBriefingSwitch
+                  businessId={businessId}
+                  accountOff={!emailPrefs.reports_enabled}
+                  tString={tString}
+                />
               </div>
             )}
           </section>

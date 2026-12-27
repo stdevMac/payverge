@@ -704,7 +704,6 @@ export default function StaffRoleManagement({
                         }}
                         className="w-full"
                         placeholder={tString("changeRole.placeholder")}
-                        disallowEmptySelection
                         // No staff role may hand out the top one.
                         disabledKeys={isOwner ? [] : ["manager"]}
                       >

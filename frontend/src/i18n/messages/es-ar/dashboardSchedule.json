@@ -25,7 +25,7 @@
   },
   "labor": {
     "salesTargetPlaceholder": "Ej: 12.000",
-    "salesTargetHint": "Por defecto usa las ventas de la semana pasada — editálo cuando quieras"
+    "salesTargetHint": "Por defecto usa las ventas de la semana pasada — editalo cuando quieras"
   },
   "conflicts": {
     "overrideHint": "Podés guardar de todos modos — esto anula su disponibilidad."

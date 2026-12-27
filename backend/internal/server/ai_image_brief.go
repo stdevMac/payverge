@@ -158,6 +158,9 @@ func doSharedImageJob(callerCtx context.Context, key string, fn func(context.Con
 	return doSharedImageJobWithTimeout(callerCtx, key, llm.FeatureTimeout("image"), fn)
 }
 
+// imageJobJoined, set only by tests, runs once a caller waits for its job.
+var imageJobJoined func()
+
 // doSharedImageJobWithTimeout is the same as doSharedImageJob but allows a
 // longer feature-specific budget (e.g. marketing composition).
 func doSharedImageJobWithTimeout(callerCtx context.Context, key string, timeout time.Duration, fn func(context.Context) (interface{}, error)) (interface{}, error) {
@@ -169,6 +172,9 @@ func doSharedImageJobWithTimeout(callerCtx context.Context, key string, timeout 
 		defer cancel()
 		return fn(jobCtx)
 	})
+	if imageJobJoined != nil {
+		imageJobJoined()
+	}
 	select {
 	case <-callerCtx.Done():
 		return nil, callerCtx.Err()

@@ -89,13 +89,15 @@ function formatRange(
   return `${start} – ${end}`;
 }
 
-/** The message for hours the server refused because of another entry. */
+/** The message for a refusal the manager can do something about. */
 function conflictKey(err: unknown): string | undefined {
   switch (getApiErrorCode(err)) {
     case "time_entry_open_punch":
       return "conflictOpenPunch";
     case "time_entry_overlap":
       return "conflictOverlap";
+    case "own_request":
+      return "ownHours";
   }
 }
 
@@ -236,7 +238,7 @@ export default function TimesheetReview({
       invalidate();
       toast.showSuccess(t("approveSuccess"));
     },
-    onError: () => toast.showError(t("approveError")),
+    onError: (err) => toast.showError(t(conflictKey(err) ?? "approveError")),
   });
 
   // --- Reject (with confirm) ---
@@ -648,9 +650,7 @@ export default function TimesheetReview({
                       )}
                     </p>
                     <p className="mt-0.5 text-xs text-ink-500">
-                      {entry.shift_id
-                        ? `${t("shiftLabel")} #${entry.shift_id}`
-                        : t("noShift")}
+                      {t(entry.shift_id ? "linkedShift" : "noShift")}
                       {" · "}
                       <span className="font-medium text-ink-700">
                         {t("workedLabel")} {fmtWorked(entry.worked_minutes)}
@@ -885,6 +885,7 @@ export default function TimesheetReview({
                     type="datetime-local"
                     label={t("manualClockIn")}
                     aria-label={t("manualClockIn")}
+                    placeholder=" "
                     value={editForm.clockIn}
                     onValueChange={(v) => setEditForm((f) => ({ ...f, clockIn: v }))}
                     labelPlacement="outside"
@@ -896,6 +897,7 @@ export default function TimesheetReview({
                     type="datetime-local"
                     label={t("manualClockOut")}
                     aria-label={t("manualClockOut")}
+                    placeholder=" "
                     value={editForm.clockOut}
                     onValueChange={(v) => setEditForm((f) => ({ ...f, clockOut: v }))}
                     labelPlacement="outside"

@@ -43,6 +43,7 @@ func (suite *PayvergeSimpleTestSuite) SetupSuite() {
 		&database.Bill{},
 		&database.Payment{},
 		&database.BusinessCreationRequest{},
+		&database.BusinessSequence{},
 	)
 	assert.NoError(suite.T(), err)
 
@@ -61,6 +62,7 @@ func (suite *PayvergeSimpleTestSuite) SetupSuite() {
 				bundle_id INTEGER,
 				parent_bundle_id INTEGER,
 				source_offer_id INTEGER,
+				discount_terms TEXT,
 				order_id INTEGER,
 				subtotal REAL NOT NULL,
 				created_at DATETIME

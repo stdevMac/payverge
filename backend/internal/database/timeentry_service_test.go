@@ -1067,3 +1067,48 @@ func TestRemovingStaffClosesTheirOpenTimeEntry(t *testing.T) {
 	_, err = d.findOpenEntry(1, stays.ID)
 	require.NoError(t, err, "everybody else keeps working")
 }
+
+// A raise counts from the hours approved after it. Past weeks keep their cost.
+func TestApprovalKeepsThePayRateOfThatDay(t *testing.T) {
+	d := newTimeEntryTestDB(t)
+	ana := seedTimeEntryBusiness(t, 1)
+	const server, bartender = uint(1), uint(2)
+	require.NoError(t, db.Create(&StaffPosition{BusinessID: 1, StaffID: ana, PositionID: server, PayRateCents: 1000, IsPrimary: true}).Error)
+	require.NoError(t, db.Create(&StaffPosition{BusinessID: 1, StaffID: ana, PositionID: bartender, PayRateCents: 2000}).Error)
+	start := time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)
+	approve := func(day int, positionID uint) {
+		t.Helper()
+		in := start.AddDate(0, 0, day).Add(9 * time.Hour)
+		out := in.Add(time.Hour)
+		var shiftID *uint
+		if positionID != 0 {
+			sh := Shift{BusinessID: 1, ScheduleID: 1, PositionID: positionID, StaffID: &ana, StartsAt: in, EndsAt: out, CreatedByStaffID: 1}
+			require.NoError(t, db.Create(&sh).Error)
+			shiftID = &sh.ID
+		}
+		e, err := d.CreateManualEntry(1, ana, shiftID, in, &out, 0, "")
+		require.NoError(t, err)
+		_, err = d.ApproveTimeEntry(1, e.ID, 42)
+		require.NoError(t, err)
+	}
+	week := func(from int) []StaffWorkedMinutes {
+		t.Helper()
+		rows, err := d.GetApprovedWorkedMinutes(1, start.AddDate(0, 0, from), start.AddDate(0, 0, from+7))
+		require.NoError(t, err)
+		return rows
+	}
+	approve(0, 0)
+	approve(1, bartender)
+	require.NoError(t, d.SetPayRateCents(1, ana, server, 1500))
+	require.NoError(t, d.SetPayRateCents(1, ana, bartender, 2500))
+	approve(7, 0)
+	require.ElementsMatch(t, []StaffWorkedMinutes{{StaffID: ana, Minutes: 60, RateCents: 1000}, {StaffID: ana, Minutes: 60, RateCents: 2000}}, week(0))
+	require.Equal(t, []StaffWorkedMinutes{{StaffID: ana, Minutes: 60, RateCents: 1500}}, week(7))
+
+	// Hours approved before anybody entered a rate still take the first one.
+	require.NoError(t, d.SetPayRateCents(1, ana, server, 0))
+	approve(14, 0)
+	require.Equal(t, []StaffWorkedMinutes{{StaffID: ana, Minutes: 60}}, week(14))
+	require.NoError(t, d.SetPayRateCents(1, ana, server, 1200))
+	require.Equal(t, []StaffWorkedMinutes{{StaffID: ana, Minutes: 60, RateCents: 1200}}, week(14))
+}

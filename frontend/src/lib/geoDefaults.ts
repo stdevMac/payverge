@@ -427,6 +427,58 @@ export function defaultRegisterCountryForLocale(locale: string): string {
   return normalized === "es-ar" ? "AR" : "";
 }
 
+// Languages of the menu per country, the main one first, limited to languages
+// guests can pick. Where a country has several, the owner's dashboard language
+// wins if it is one of them.
+const COUNTRIES_BY_LANGUAGES: Record<string, string> = {
+  ar: "BH DZ EG IQ JO KW LB LY MA OM PS QA SA SD SY TN YE",
+  "ar en": "AE",
+  da: "DK FO GL",
+  de: "AT DE LI",
+  "de fr it en": "CH",
+  en: "AG AI AU BB BM BS BZ CC CK CX DM FJ FK GB GD GG GH GI GS GY HM IE IM IO JE JM KE KN KY LC LR MS NF NG NR NU NZ PN SH SL TC TT TV UG UM VC VG VI ZA ZM ZW",
+  "en es": "US",
+  "en fr": "CA",
+  "en hi": "IN",
+  "en zh": "SG",
+  es: "BO CL CO CR CU DO EC ES GQ GT HN MX NI PA PE PY SV UY VE",
+  "es-AR": "AR",
+  "es en": "PR",
+  "es fr": "AD",
+  fr: "BF BJ BL CD CF CG CI FR GA GF GN GP MC MF ML MQ NC NE PF PM RE SN TD TF TG WF YT",
+  "fr de": "LU",
+  it: "IT SM VA",
+  ja: "JP",
+  ko: "KP KR",
+  nl: "NL",
+  "nl fr de": "BE",
+  no: "BV NO SJ",
+  pl: "PL",
+  pt: "AO BR CV GW MZ PT ST",
+  ru: "BY RU",
+  sv: "AX SE",
+  th: "TH",
+  tr: "TR",
+  vi: "VN",
+  zh: "CN TW",
+  "zh en": "HK",
+  "zh pt en": "MO",
+};
+
+const LANGUAGES_BY_COUNTRY: Record<string, string[]> = Object.fromEntries(
+  Object.entries(COUNTRIES_BY_LANGUAGES).flatMap(([languages, codes]) =>
+    codes.split(" ").map((code) => [code, languages.split(" ")]),
+  ),
+);
+
+/** The language a new venue's menu is most likely written in. */
+export function menuLanguageForCountry(code: string, locale: string): string {
+  const languages = LANGUAGES_BY_COUNTRY[(code || "").trim().toUpperCase()];
+  if (!languages || languages.includes(locale)) return locale || "en";
+  const base = locale.split("-")[0];
+  return languages.includes(base) ? base : languages[0];
+}
+
 // Business types. `labelKey` resolves through businessRegister.* i18n.
 export const BUSINESS_TYPE_OPTIONS: { value: string; labelKey: string }[] = [
   { value: "restaurant", labelKey: "businessInfo.businessTypes.restaurant" },

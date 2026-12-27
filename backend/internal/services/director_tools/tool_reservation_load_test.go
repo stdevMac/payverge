@@ -36,7 +36,8 @@ func TestReservationLoadTool_Run(t *testing.T) {
 	bizID := createTestBusiness(t, db, "Reservations Bistro")
 
 	gormDB := db.GetGorm()
-	now := time.Now()
+	// The tool counts days in UTC here, and SQLite compares times as text.
+	now := time.Now().UTC()
 
 	// Today: 2 reservations totaling 6 covers.
 	// Tomorrow: 1 reservation, 2 covers.

@@ -133,7 +133,7 @@
     "subtitle": "The items are on the bill. Send them to the kitchen again; this never creates the order twice.",
     "resend": "Send to kitchen again",
     "leaveTitle": "Leave without sending to the kitchen?",
-    "leaveDescription": "The bill stays open with these items, but the kitchen will not prepare them. You cannot send this order from the bill later.",
+    "leaveDescription": "The bill stays open with these items, but the kitchen will not prepare them. You can still send them from the bill later.",
     "leave": "Leave without sending",
     "stay": "Go back"
   },

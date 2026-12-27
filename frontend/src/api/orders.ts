@@ -700,10 +700,12 @@ export async function cancelOrder(
   businessId: number | string,
   orderId: number,
   reason: string,
+  pin?: string,
 ): Promise<{ refund_due?: Dollars }> {
   const response = await axiosInstance.patch(
     `/inside/businesses/${businessId}/orders/${orderId}/cancel`,
     { reason },
+    pin ? { headers: { "X-Manager-Pin": pin } } : undefined,
   );
   return response.data ?? {};
 }
@@ -713,10 +715,12 @@ export const updateOrderStatus = async (
   businessId: number,
   orderId: number,
   statusData: UpdateOrderStatusRequest,
+  pin?: string,
 ): Promise<Order> => {
   const response = await axiosInstance.put(
     `/inside/businesses/${businessId}/orders/${orderId}/status`,
     statusData,
+    pin ? { headers: { "X-Manager-Pin": pin } } : undefined,
   );
   const { order, refund_due } = response.data;
   return refund_due ? { ...order, refund_due } : order;
@@ -742,7 +746,12 @@ export const createGuestOrder = async (
   tableCode: string,
   // expected_total: the quoted total the guest agreed to. If the order costs
   // more by now, the server creates nothing and answers 409 price_changed.
-  orderData: OrderDraft & { expected_total?: Dollars },
+  // replaces_request_ids: earlier orders of this phone that got no answer. If
+  // one of them was placed, the answer is 409 previous_order_placed with it.
+  orderData: OrderDraft & {
+    expected_total?: Dollars;
+    replaces_request_ids?: string[];
+  },
   options?: {
     idempotencyKey?: string;
   },

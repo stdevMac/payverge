@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
 
 // TestApproveDeliveryLinkedOrder_EmptyActor verifies that passing an empty actor
@@ -225,5 +226,33 @@ func TestUpdateOrderStatus_RefusesDeliveryLinkedApprove(t *testing.T) {
 	}
 	if gotBill.Subtotal != 1500 {
 		t.Fatalf("bill subtotal mutated to %d, want 1500", gotBill.Subtotal)
+	}
+}
+
+// A table merge can move the order to another bill between the lock of its bill
+// and its own. Accepting it then starts again with that bill.
+func TestApproveDeliveryLinkedOrder_FollowsAMerge(t *testing.T) {
+	for _, times := range []int{1, 2, 100} {
+		setupOrderTestDB(t)
+		biz := helperBusiness(t, 0, 0)
+		old, bill := helperBill(t, biz, nil, 0), helperBill(t, biz, nil, 0)
+		order := helperOrder(t, biz, bill, nil)
+		moves := times
+		require.NoError(t, db.Callback().Query().After("gorm:query").Register("test:merge", func(tx *gorm.DB) {
+			// The look-up without a lock reads the bill the order had before.
+			if ref, ok := tx.Statement.Dest.(*struct{ BillID uint }); ok && moves > 0 {
+				moves--
+				ref.BillID = old.ID
+			}
+		}))
+		err := ApproveDeliveryLinkedOrder(order.ID, "staff:1")
+		require.NoError(t, db.First(order, order.ID).Error)
+		if times > 2 {
+			require.ErrorIs(t, err, ErrInvalidStatusTransition)
+			require.Equal(t, OrderStatusPending, order.Status)
+			continue
+		}
+		require.NoError(t, err)
+		require.Equal(t, OrderStatusApproved, order.Status)
 	}
 }

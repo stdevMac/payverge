@@ -318,6 +318,49 @@ func TestFiscalHandlersIssueReceiptConflictsWhenBillAlreadyInvoiced(t *testing.T
 	require.Zero(t, jobs)
 }
 
+// A number typed by staff is the one printed on the bill. Here bill 88 has the
+// number 5 and bill 5 is another one: the invoice must be for bill 88.
+func TestFiscalHandlersIssueReceiptByTheNumberOnTheBill(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, migrateFiscalHandlerDB(db))
+	prev := database.GetDB()
+	database.SetTestDB(db)
+	t.Cleanup(func() { database.SetTestDB(prev) })
+	require.NoError(t, db.Create(&database.BusinessFiscalSettings{
+		BusinessID: 1, Country: "AR", Provider: "arca", Mode: database.FiscalModeManual,
+		Environment: "sandbox", SetupStatus: "valid",
+	}).Error)
+	for id, bill := range map[uint]struct {
+		businessID uint
+		number     int64
+	}{88: {1, 5}, 5: {1, 3}, 90: {2, 9}} {
+		require.NoError(t, db.Create(&database.Bill{
+			ID: id, BusinessID: bill.businessID, BillNumber: fmt.Sprintf("PV-%d", id), DisplayNumber: &bill.number,
+			Status: database.BillStatusPaid, Items: "[]", TotalAmount: 2400, PaidAmount: 2400,
+		}).Error)
+	}
+	r := gin.New()
+	r.POST("/businesses/:id/fiscal/receipts/issue", NewFiscalHandlers(fiscal.NewService(db, fiscal.NewProviderRegistry())).IssueReceipt)
+	issue := func(number int) int {
+		req := httptest.NewRequest(http.MethodPost, "/businesses/1/fiscal/receipts/issue",
+			strings.NewReader(fmt.Sprintf(`{"bill_display_number":%d}`, number)))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		return w.Code
+	}
+
+	require.Equal(t, http.StatusAccepted, issue(5))
+	require.Equal(t, http.StatusNotFound, issue(9), "another venue's bill")
+	require.Equal(t, http.StatusNotFound, issue(88), "an id is not a number")
+	var jobs []database.FiscalJob
+	require.NoError(t, db.Find(&jobs).Error)
+	require.Len(t, jobs, 1)
+	require.Equal(t, uint(88), jobs[0].BillID)
+}
+
 // Receiver problems are fixed by the cashier in the form, so each one carries a
 // code the console can translate.
 func TestFiscalHandlersIssueReceiptReceiverErrorsAreCoded(t *testing.T) {

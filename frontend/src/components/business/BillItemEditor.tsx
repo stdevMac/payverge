@@ -38,10 +38,11 @@ import { btnSecondaryNextUI, touchIconBtn } from "../ui/buttonStyles";
 // IMP-14: voids on bill items go through the manager-PIN prompt when the
 // backend gates the call. The hook is a no-op (single attempt) when the
 // caller is an owner or unenrolled staff.
-import { useWithManagerPin } from "./managerPin";
+import { isPinEntryCancelled, useWithManagerPin } from "./managerPin";
 import { useReductionLimit } from "@/hooks/useReductionLimit";
 import { useSimpleLocale } from "@/i18n/SimpleTranslationProvider";
-import { managerRequiredOr } from "@/utils/localizedError";
+import { getApiErrorCode } from "@/utils/apiError";
+import { reductionRefusedOr } from "@/utils/localizedError";
 import { forgetOwnAction, noteOwnAction } from "@/lib/ownActions";
 
 interface BillItemEditorProps {
@@ -59,6 +60,8 @@ interface BillItemEditorProps {
   // Orders of this bill that still wait for approval. Their quantities can be
   // raised: the order changes with the bill until it is approved.
   waitingOrderIds?: number[];
+  // The shown number of each order, by id.
+  orderNumbers?: Record<string, string>;
   // Opens the order form for this bill. What is added in this editor is only
   // charged; the kitchen gets nothing.
   onAddDishes?: () => void;
@@ -87,6 +90,7 @@ export const BillItemEditor = React.memo(function BillItemEditor({
   currency = "USD",
   locale = "en-US",
   waitingOrderIds = NO_ORDERS,
+  orderNumbers,
   onAddDishes,
 }: BillItemEditorProps) {
   const [menuCategories, setMenuCategories] = useState<MenuCategory[]>([]);
@@ -206,14 +210,17 @@ export const BillItemEditor = React.memo(function BillItemEditor({
     const itemKey = item.id || item.name;
     setActionLoading(`add-${itemKey}`);
     try {
-      await addBillItem(billId, {
+      const added = {
         menu_item_id: item.id || item.name,
         name: item.name,
         // The dish alone: the backend adds each option's price_change.
         price: asDollars(item.price),
         quantity,
         options: selectedOptions,
-      });
+      };
+      // A price below today's menu, as on a page opened before a price went
+      // up, needs the PIN of somebody who may give discounts.
+      await withManagerPin((pin) => addBillItem(billId, added, { pin }));
 
       toast.success(
         quantity > 1
@@ -224,11 +231,30 @@ export const BillItemEditor = React.memo(function BillItemEditor({
       );
       onItemsChanged();
     } catch (error) {
+      if (isPinEntryCancelled(error)) return;
       console.error("Error adding item:", error);
-      toast.error(tString("editItems.itemAddFailed"));
+      toast.error(
+        getApiErrorCode(error) === "manager_required"
+          ? tString("editItems.itemAddNeedsManager").replace(
+              "{item}",
+              item.name,
+            )
+          : tString("editItems.itemAddFailed"),
+      );
     } finally {
       setActionLoading(null);
       setItemToCustomize(null);
+    }
+  };
+
+  const editFailure = (error: unknown, fallbackKey: string): string => {
+    switch (getApiErrorCode(error)) {
+      case "order_already_sent":
+        return tString("editItems.quantityOrderSent");
+      case "delivery_linked_order":
+        return tString("editItems.lastDeliveryDish");
+      default:
+        return reductionRefusedOr(error, appLocale, tString(fallbackKey));
     }
   };
 
@@ -258,13 +284,9 @@ export const BillItemEditor = React.memo(function BillItemEditor({
         return;
       }
       console.error("Error adjusting item quantity:", error);
-      toast.error(
-        managerRequiredOr(
-          error,
-          appLocale,
-          tString("editItems.quantityUpdateFailed"),
-        ),
-      );
+      toast.error(editFailure(error, "editItems.quantityUpdateFailed"));
+      // The order moved on since this list was loaded.
+      if (getApiErrorCode(error) === "order_already_sent") onItemsChanged();
     } finally {
       setActionLoading(null);
     }
@@ -340,13 +362,7 @@ export const BillItemEditor = React.memo(function BillItemEditor({
         return false;
       }
       console.error("Error voiding bill item:", error);
-      toast.error(
-        managerRequiredOr(
-          error,
-          appLocale,
-          tString("editItems.itemVoidFailed"),
-        ),
-      );
+      toast.error(editFailure(error, "editItems.itemVoidFailed"));
       return false;
     } finally {
       setActionLoading(null);
@@ -546,7 +562,10 @@ export const BillItemEditor = React.memo(function BillItemEditor({
                   </p>
                   <div className="mt-3 space-y-2">
                     {autoDiscounts.map((discount) => {
-                      const orderId = discount.order_id ?? discount.orderId;
+                      const orderNumber =
+                        orderNumbers?.[
+                          String(discount.order_id ?? discount.orderId)
+                        ];
                       return (
                         <div
                           key={discount.id}
@@ -557,11 +576,11 @@ export const BillItemEditor = React.memo(function BillItemEditor({
                             <span className="block truncate font-medium">
                               {discount.name}
                             </span>
-                            {orderId ? (
+                            {orderNumber ? (
                               <span className="block text-xs text-emerald-800/80">
                                 {tString("discountOrderAttribution").replace(
                                   "{orderId}",
-                                  String(orderId),
+                                  orderNumber,
                                 )}
                               </span>
                             ) : null}

@@ -13,12 +13,16 @@
  */
 
 import { asDollars } from "@/types/money";
-import type { DeliverySettingsDto } from "@/api/delivery";
+import type { DeliverySettingsDto, UpdateDeliverySettingsInput } from "@/api/delivery";
 import {
   buildDeliverySettingsPayload,
   deliverySaveErrorMessage,
   mergeSavedDeliverySettings,
 } from "@/components/business/DeliverySettings";
+import {
+  adoptCreatedZones,
+  zoneChanges,
+} from "@/components/business/delivery/settingsChanges";
 
 const baseSettings: DeliverySettingsDto = {
   business_id: 1,
@@ -257,8 +261,8 @@ describe("a window left open while another one changed the settings", () => {
     zones: [zone],
     external_partner_links: [link],
   };
-  const payload = (edit: Partial<DeliverySettingsDto>, resend?: string[]) =>
-    buildDeliverySettingsPayload({ ...saved, ...edit }, saved, resend);
+  const payload = (edit: Partial<DeliverySettingsDto>, failed?: UpdateDeliverySettingsInput) =>
+    buildDeliverySettingsPayload({ ...saved, ...edit }, saved, failed);
 
   it("sends only what was edited, zero, false and empty included", () => {
     expect(payload({})).toEqual({});
@@ -275,24 +279,86 @@ describe("a window left open while another one changed the settings", () => {
     });
   });
 
-  it("sends each delivery kind only with its own list, and never the on/off state", () => {
-    expect(payload({ zones: [{ ...zone, is_active: false }] })).toEqual({
-      zones: [expect.objectContaining({ id: 3, is_active: false })],
-      in_house_delivery_enabled: false,
-    });
-    expect(payload({ external_partner_links: [] })).toEqual({
-      external_partner_links: [],
-      third_party_enabled: false,
-    });
+  it("never sends the on/off state", () => {
     expect(buildDeliverySettingsPayload(saved)).not.toHaveProperty(
       "delivery_enabled",
     );
   });
 
-  it("sends the fields of a failed save again", () => {
-    expect(payload({}, ["flat_delivery_fee"])).toEqual({
+  // The server sets in-house and partner delivery from the lists it has then:
+  // this window may not know all of them.
+  it("sends zones as changes: edited, new and deleted ones", () => {
+    const other = { ...zone, id: 4, _client_key: "k4", name: "North" };
+    const both = { ...saved, zones: [zone, other] };
+    const fresh = { ...zone, id: -1, _client_key: "k-1", name: "South" };
+    const { id: _id, _client_key: _key, ...freshWire } = fresh;
+    expect(
+      buildDeliverySettingsPayload(
+        { ...both, zones: [{ ...zone, is_active: false }, fresh] },
+        both,
+      ),
+    ).toEqual({
+      zones: [expect.objectContaining({ id: 3, is_active: false }), freshWire],
+      removed_zone_ids: [4],
+    });
+  });
+
+  it("sends partner links with the list it loaded", () => {
+    expect(payload({ external_partner_links: [] })).toEqual({
+      external_partner_links: [],
+      external_partner_links_base: [link],
+    });
+  });
+
+  it("sends what a failed save had again, even if put back since", () => {
+    expect(payload({}, { flat_delivery_fee: asDollars(9) })).toEqual({
       flat_delivery_fee: 3.99,
     });
+    expect(payload({}, { zones: [{ id: 3, name: "Center" }] })).toEqual({
+      zones: [expect.objectContaining({ id: 3, name: "Centre" })],
+      removed_zone_ids: [],
+    });
+    // The failed save may have stored an empty list, so no link is certain.
+    expect(payload({}, { external_partner_links: [] })).toEqual({
+      external_partner_links: [link],
+      external_partner_links_base: [{ ...link, name: "" }],
+    });
+  });
+});
+
+describe("new zones of a save that failed", () => {
+  const make = (id: number, name: string) => ({
+    id,
+    name,
+    priority: 1,
+    delivery_fee: asDollars(0),
+    minimum_order_amount: asDollars(0),
+    estimated_time: 30,
+    cutoff_buffer_minutes: 0,
+    is_active: false,
+  });
+  const failed = [{ name: "South", priority: 1 }];
+  const stored = [make(3, "Centre"), make(8, "South"), make(9, "Elsewhere")];
+
+  it("get their id when the save did arrive", () => {
+    const result = adoptCreatedZones(
+      [make(3, "Centre"), make(-1, "South")],
+      [make(3, "Centre")],
+      failed,
+      stored,
+    );
+    expect(result.zones.map((z) => z.id)).toEqual([3, 8]);
+    expect(result.saved.map((z) => z.id)).toEqual([3, 8]);
+  });
+
+  it("are deleted on the server when deleted here since", () => {
+    const { zones, saved } = adoptCreatedZones(
+      [make(3, "Centre")],
+      [make(3, "Centre")],
+      failed,
+      stored,
+    );
+    expect(zoneChanges(zones, saved)).toEqual({ zones: [], removed_zone_ids: [8] });
   });
 });
 
@@ -325,5 +391,18 @@ describe("edits made while a save runs", () => {
       zones: [{ id: 9, name: "City centre" }],
     });
     expect(mergeSavedDeliverySettings(sent, sent, saved)).toEqual(saved);
+  });
+
+  it("takes over what another window did to the zones", () => {
+    const [a, b, c] = [3, 4, 5].map((id) => ({ ...zone, id, _client_key: `k${id}` }));
+    const sent = { ...baseSettings, zones: [a, b] };
+    const current = { ...sent, zones: [{ ...a, name: "City centre" }, b] };
+    const saved = { ...sent, zones: [a, c] };
+    expect(
+      mergeSavedDeliverySettings(sent, current, saved).zones.map((z) => [z.id, z.name]),
+    ).toEqual([
+      [3, "City centre"],
+      [5, "Centre"],
+    ]);
   });
 });

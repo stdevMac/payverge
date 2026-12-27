@@ -79,7 +79,7 @@ export function MoneyMomentsProvider({
         id,
         amount: parsed.amount,
         method: parsed.method,
-        billId: parsed.billId,
+        billNumber: parsed.billNumber,
       };
 
       setMoments((prev) => {

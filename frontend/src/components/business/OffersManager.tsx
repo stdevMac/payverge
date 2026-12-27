@@ -1145,7 +1145,6 @@ export default function OffersManager({ businessId, canWrite = true }: OffersMan
                   <LabelledSelect
                     label={t("form.appliesToLabel")}
                     selectedKeys={[formData.applicable_to]}
-                    disallowEmptySelection
                     data-testid="offer-applies-to"
                     onChange={(e) => {
                       const next = applyOfferScopeChange(

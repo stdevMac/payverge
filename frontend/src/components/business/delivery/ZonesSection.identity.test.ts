@@ -86,6 +86,16 @@ describe("L3-38 client keys survive the save round-trip", () => {
     expect(next.find((z) => z.name === "Airport")?.id).toBe(31);
   });
 
+  it("does not give a new zone's key to a zone made in another window", () => {
+    const before = ensureZoneClientKeys([mk(-1, "South", 2)]);
+    const next = reconcileZoneClientKeys(before, [
+      mk(8, "Elsewhere", 5),
+      mk(9, "South", 2),
+    ]);
+    expect(next[1]._client_key).toBe(before[0]._client_key);
+    expect(next[0]._client_key).not.toBe(before[0]._client_key);
+  });
+
   it("stamps a fresh key on a zone the server returned but the client never had", () => {
     const before = ensureZoneClientKeys([mk(7, "North", 1)]);
     const saved = [mk(7, "North", 1), mk(8, "Ghost", 5)];

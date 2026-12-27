@@ -190,7 +190,9 @@ export default function ChecklistTemplateComposer({ businessId }: { businessId: 
         <LabelledSelect
           label={t("kind")}
           selectedKeys={[kind]}
-          onChange={(e) => setKind(e.target.value as ChecklistKind)}
+          onChange={(e) =>
+            e.target.value && setKind(e.target.value as ChecklistKind)
+          }
           classNames={{
             trigger:
               "rounded-2xl border border-warm-200 bg-warm-50/60 shadow-none data-[hover=true]:bg-warm-50",

@@ -23,6 +23,8 @@ import AlternativePaymentManager from "@/components/business/AlternativePaymentM
 import { StaffPermissionsProvider } from "@/contexts/StaffPermissionsContext";
 import { useAuth } from "@/providers/HybridAuthProvider";
 import { getBusiness } from "@/api/business";
+import { getBill } from "@/api/bills";
+import { operatorBillDisplayNumber } from "@/lib/operatorBillNumber";
 import { resolveNumericBusinessId } from "@/utils/resolveBusinessId";
 import { getRouteParam } from "@/utils/nextRouteParams";
 import { getOperatorDashboardPath } from "@/utils/businessUrl";
@@ -46,6 +48,21 @@ export default function AlternativePaymentsPage() {
   const [currency, setCurrency] = useState("USD");
   const [country, setCountry] = useState<string | null>(null);
   const [timezone, setTimezone] = useState<string | null>(null);
+  const [billNumber, setBillNumber] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+    getBill(Number(billId))
+      .then(({ bill }) => {
+        if (!cancelled) setBillNumber(operatorBillDisplayNumber(bill));
+      })
+      .catch(() => {
+        // The payment form below reports a bill that cannot be loaded.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [billId]);
 
   useEffect(() => {
     // The route param may be a numeric id OR a slug (e.g. "demo-admin-1-ai-pro").
@@ -91,9 +108,9 @@ export default function AlternativePaymentsPage() {
         {/* Header */}
         <div className="bg-white/80 backdrop-blur-xl border-b border-gray-200 sticky top-0 z-20">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div className="flex items-center justify-between h-16">
-              <div className="flex items-center space-x-4">
-                <Link href={billsPath}>
+            <div className="flex min-h-16 items-center justify-between gap-4 py-2">
+              <div className="flex min-w-0 items-center gap-4">
+                <Link href={billsPath} className="shrink-0">
                   <Button
                     variant="light"
                     size="sm"
@@ -103,7 +120,8 @@ export default function AlternativePaymentsPage() {
                   </Button>
                 </Link>
 
-                <Breadcrumbs>
+                {/* A phone has room for the way back only. */}
+                <Breadcrumbs className="hidden min-w-0 md:block">
                   <BreadcrumbItem>
                     <Link href={dashboardPath}>
                       {t("breadcrumbs.business")}
@@ -113,7 +131,7 @@ export default function AlternativePaymentsPage() {
                     <Link href={billsPath}>{t("breadcrumbs.bills")}</Link>
                   </BreadcrumbItem>
                   <BreadcrumbItem>
-                    {t("breadcrumbs.bill", { billId })}
+                    {t("breadcrumbs.bill", { billId: billNumber || "…" })}
                   </BreadcrumbItem>
                   <BreadcrumbItem>
                     {t("breadcrumbs.alternativePayments")}
@@ -121,7 +139,7 @@ export default function AlternativePaymentsPage() {
                 </Breadcrumbs>
               </div>
 
-              <div className="flex items-center space-x-2">
+              <div className="hidden shrink-0 items-center space-x-2 lg:flex">
                 <Receipt className="w-5 h-5 text-gray-700" />
                 <span className="text-sm font-medium text-gray-700">
                   {t("paymentManagement")}
@@ -135,8 +153,8 @@ export default function AlternativePaymentsPage() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
           <div className="mb-8">
             <div className="flex items-center space-x-3 mb-2">
-              <CreditCard className="w-8 h-8 text-brand" />
-              <h1 className="text-3xl text-gray-900 tracking-wide">
+              <CreditCard className="w-8 h-8 shrink-0 text-brand" />
+              <h1 className="min-w-0 text-2xl text-gray-900 tracking-wide sm:text-3xl">
                 {t("title")}
               </h1>
             </div>

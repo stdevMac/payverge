@@ -71,8 +71,20 @@ func setupDeliveryPerfTestDB(t testing.TB, gormLogger logger.Interface) *gorm.DB
 		&database.DeliveryZone{},
 		&database.DeliveryOrder{},
 	))
+	createDeliveryBillItemsTable(t, db)
 
 	return db
+}
+
+// createDeliveryBillItemsTable adds the lines that the delivery reads count.
+// AutoMigrate cannot: SQLite has no default for the uuid key.
+func createDeliveryBillItemsTable(t testing.TB, db *gorm.DB) {
+	t.Helper()
+	require.NoError(t, db.Exec(`CREATE TABLE IF NOT EXISTS bill_items (id TEXT PRIMARY KEY, bill_id INTEGER NOT NULL,
+		menu_item_id TEXT DEFAULT '', name TEXT NOT NULL, price REAL NOT NULL, quantity INTEGER NOT NULL, options TEXT,
+		item_type TEXT DEFAULT 'menu_item', bundle_id INTEGER, parent_bundle_id INTEGER, source_offer_id INTEGER, order_id INTEGER,
+		discount_terms TEXT, subtotal REAL NOT NULL, created_at DATETIME)`).Error)
+	require.NoError(t, db.Exec("CREATE INDEX IF NOT EXISTS idx_bill_items_bill_id ON bill_items(bill_id)").Error)
 }
 
 func seedDeliveryListData(t testing.TB, db *gorm.DB, deliveryCount int) uint {
@@ -130,6 +142,15 @@ func seedDeliveryListData(t testing.TB, db *gorm.DB, deliveryCount int) uint {
 		})
 	}
 	require.NoError(t, db.Create(&bills).Error)
+	lines := make([]database.BillItem, 0, deliveryCount*3)
+	for i, bill := range bills {
+		for j := range 3 {
+			lines = append(lines, database.BillItem{
+				ID: fmt.Sprintf("line-%d-%d", i, j), BillID: bill.ID, MenuItemID: "dish", Name: "Dish", Price: 5, Quantity: 1, Subtotal: 5,
+			})
+		}
+	}
+	require.NoError(t, db.CreateInBatches(&lines, 200).Error)
 
 	orders := make([]database.Order, 0, deliveryCount)
 	for i := 0; i < deliveryCount; i++ {

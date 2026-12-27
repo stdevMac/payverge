@@ -1,5 +1,266 @@
 > Short commit SHAs in this log refer to pre-release private history. They do not resolve in the public repository.
 
+# Cancelled dishes leave a bill that waits, and a full refund ends its alert (2026-12-26)
+
+Cancelling an order on a live bill that holds its whole total and more looks once for an order that waits. Any other
+cancel costs the same. When all money of a bill without cancelled orders goes back, one lookup finds the refund alert to
+end: 0.04 ms, once per bill. A partial refund costs no query for it.
+
+macOS arm64, GOMAXPROCS=4, in-memory SQLite, before and after in turns, `-benchtime=300x`, four runs each.
+
+| Benchmark | before | after |
+|---|---|---|
+| `UpdateOrderStatusApproveCancel` | 0.69–0.71 ms, 476 KB, 4,123–4,124 allocs | 0.69–0.73 ms, 476 KB, 4,122–4,125 allocs |
+| `ProviderRefund` (partial) | 0.17–0.18 ms, 130 KB, 1,155–1,156 allocs | 0.17–0.21 ms, 130 KB, 1,155–1,156 allocs |
+| `SettleRefundInFull` | 33 ns, 72 B, 2 allocs | 0.040–0.041 ms, 65 KB, 233 allocs |
+
+```bash
+cd backend
+go test ./internal/database -run '^$' -bench 'UpdateOrderStatusApproveCancel|ProviderRefund|SettleRefundInFull' -benchmem -count=2 -benchtime=300x
+```
+
+# A part-paid bill stays open for the order that waits on it (2026-12-26)
+
+A bill whose total falls to what is collected now looks once for an order that waits for approval, before it is paid.
+A bill without a table that a cancelled order leaves empty looks once for a called-off delivery, to end with it. That
+lookup is the difference in the second row. Adding to a bill costs no query unless it held more than its total.
+
+macOS arm64, GOMAXPROCS=4, in-memory SQLite, before and after in turns, `-benchtime=300x`, four runs each.
+
+| Benchmark | before | after |
+|---|---|---|
+| `AcceptAndCancelDeliverySQLite` | 1.31–1.45 ms, 1,149–1,203 KB, 7,519–7,523 allocs | 1.32–1.38 ms, 1,149–1,203 KB, 7,518–7,520 allocs |
+| `UpdateOrderStatusApproveCancel` | 0.62–0.68 ms, 457 KB, 3,997–3,999 allocs | 0.68–0.70 ms, 476 KB, 4,121–4,123 allocs |
+
+```bash
+cd backend
+go test ./internal/services -run '^$' -bench 'AcceptAndCancelDelivery' -benchmem -count=2 -benchtime=300x
+go test ./internal/database -run '^$' -bench 'UpdateOrderStatusApproveCancel' -benchmem -count=2 -benchtime=300x
+```
+
+# A called-off delivery links its old lines and looks at the rest of its bill (2026-12-26)
+
+Accepting a delivery now looks once, by primary key, for an order of staff that its bill does not charge yet.
+Calling one off reads the bill's lines, to link those of a checkout up to 1.3.1, and counts the dishes that staff
+added by hand. Approving an order runs the same statements as before; its code was only split.
+
+macOS arm64, GOMAXPROCS=4, in-memory SQLite, before and after in turns, `-benchtime=300x`, four runs each. The
+machine was busy with other work, so times vary more than the difference.
+
+| Benchmark | before | after |
+|---|---|---|
+| `AcceptAndCancelDeliverySQLite` | 1.33–1.51 ms, 1,109–1,161 KB, 7,239–7,243 allocs | 1.38–1.68 ms, 1,150–1,203 KB, 7,518–7,522 allocs |
+| `UpdateOrderStatusApproveCancel` | 0.65–0.72 ms, 457 KB, 3,997–3,999 allocs | 0.67–0.89 ms, 457 KB, 3,998–3,999 allocs |
+
+```bash
+cd backend
+go test ./internal/services -run '^$' -bench 'AcceptAndCancelDelivery' -benchmem -count=2 -benchtime=300x
+go test ./internal/database -run '^$' -bench 'UpdateOrderStatusApproveCancel' -benchmem -count=2 -benchtime=300x
+```
+
+# Stock of several lines, and disputes in the payment list (2026-12-26)
+
+A new list of bill lines, or a bundle taken off, now locks the stock of all changed lines before the first one
+goes back. That is one more read of the order's stock movements, only when more than one line changed. Stock
+that went back also locks the guest who redeemed points on the bill, by primary key. The payment list and its
+export join `payments` once by primary key to read disputed money.
+
+macOS arm64, GOMAXPROCS=4, in-memory SQLite, before and after in turns, `-benchtime=300x`, four runs each.
+
+| Benchmark | before | after |
+|---|---|---|
+| `LoadPaymentHistoryItemsSQLite` (500 rows) | 2.38–2.46 ms, 961 KB, 22,096 allocs | 2.51–2.55 ms, 989 KB, 22,599–22,600 allocs |
+| `LoadPaymentHistoryItemsPaginatedSQLite` | 0.83–0.85 ms, 53 KB, 1,131 allocs | 0.85–0.86 ms, 55 KB, 1,154–1,155 allocs |
+| `UpdateBill` | 0.76–0.83 ms, 822–875 KB, 4,967–4,969 allocs | 0.76–0.94 ms, 822–875 KB, 4,968–5,007 allocs |
+| `AdjustBillItem/current` | 0.25–0.27 ms, 157–158 KB, 1,428–1,431 allocs | 0.25 ms, 157–158 KB, 1,428–1,430 allocs |
+| `DeductApprovedOrderInventoryTx` | 0.20 ms, 272 KB, 1,046–1,047 allocs | 0.20–0.21 ms, 272 KB, 1,046–1,047 allocs |
+
+```bash
+cd backend
+go test ./internal/server -run '^$' -bench 'LoadPaymentHistoryItems|UpdateBill$' -benchmem -count=2 -benchtime=300x
+go test ./internal/handlers -run '^$' -bench 'AdjustBillItem' -benchmem -count=2 -benchtime=300x
+go test ./internal/database -run '^$' -bench 'DeductApprovedOrderInventoryTx' -benchmem -count=2 -benchtime=300x
+```
+
+# One lock order for money, and USDC paused by staff (2026-12-26)
+
+Payments, refunds, orders and table moves lock their rows in one order (`docs/architecture/money-flow.md`,
+"Lock order"). A guest checkout that opens a bill does so after the prices are known, so it holds the
+venue's bill number for less time. The adjustments sum of the payment reports counts a dispute from before
+the upgrade that was won later, with one sub-query on `payment_adjustments`. Issuing a USDC quote reads one
+row more: whether staff paused USDC on the bill, by the index on `(bill_id, created_at)`.
+
+macOS arm64, GOMAXPROCS=4, `-count=3`, on a busy shared machine. Unchanged benchmarks also moved by up to
+twice between runs, so the times only show that nothing got slower by an order; memory and allocations are
+steady. SQLite in memory, except the last row (Postgres 18, 40,000 payments, 400 of them with a won dispute).
+
+| Benchmark | before | after |
+|---|---|---|
+| `GuestCheckout` | 0.89–1.01 ms, 305 KB, 3,093 allocs | 1.06–1.29 ms, 304–305 KB, 3,093 allocs |
+| `GuestCheckoutOnStaffBill/bundles=false` | 1.21–1.50 ms, 329–331 KB, 3,556–3,557 allocs | 1.60–1.95 ms, 333–335 KB, 3,558–3,560 allocs |
+| `GuestCheckoutOnStaffBill/bundles=true` | 1.17–1.50 ms, 345–347 KB, 3,574–3,576 allocs | 1.66–1.88 ms, 349 KB, 3,576–3,577 allocs |
+| `IssueCryptoQuoteSQLite`, in turns | 0.26–0.36 ms, 97 KB, 1,018–1,019 allocs | 0.27–0.43 ms, 112 KB, 1,133–1,134 allocs |
+| `GetPaymentWindowSummary` | 108–180 ms, 213–214 KB, 557–562 allocs | 99–161 ms, 216–219 KB, 556–559 allocs |
+| `GetPeriodReport` | 8.2–9.1 ms, 543–545 KB, 2,733–2,734 allocs | 9.1–14.5 ms, 563–567 KB, 2,736–2,738 allocs |
+| `GetDailySeries` | 116–187 ms, 215–217 KB, 665–672 allocs | 125–221 ms, 220–223 KB, 666–674 allocs |
+| `PaymentSummary_Postgres` (new) | 233–293 ms, 361–368 KB, 2,307–2,311 allocs | 234–340 ms, 382–389 KB, 2,308–2,310 allocs |
+
+```bash
+cd backend
+go test ./internal/services -run '^$' -bench 'GuestCheckout' -benchmem -benchtime=500x -count=3
+go test ./internal/handlers -run '^$' -bench 'IssueCryptoQuoteSQLite' -benchmem -benchtime=1000x -count=3
+go test ./internal/analytics -run '^$' -bench 'GetPaymentWindowSummary|GetPeriodReport|GetDailySeries' -benchmem -count=3
+go test -tags integration_postgres ./internal/database -run '^$' -bench 'PaymentSummary_Postgres' -benchmem -benchtime=30x -count=3
+```
+
+# Delivery bills carry their order, and a new list of bill lines reaches the kitchen (2026-12-26)
+
+A guest's delivery now writes the lines of its bill after the order, with the order's id: one more
+update of the new bill, whatever the number of dishes. Accepting a delivery locks its bill first and
+reads its lines once. The phone's repeated request for a table order that is still waiting, and was
+announced more than 30 seconds ago, asks once whether staff got the alert. Saving a whole list of bill
+lines (`PUT /inside/bills/:id`, which the dashboard does not use) now also changes the orders, so it
+reads and writes each changed order and loads it again for open screens.
+
+macOS arm64, 8 threads (GOMAXPROCS=4), in-memory SQLite, `-count=3`, on a busy shared machine: most
+times went up after the change also where the code is the same, so compare the memory.
+
+| Benchmark | before | after |
+|---|---|---|
+| `GuestDeliveryCheckoutSQLite` (new) | 1.30–1.50 ms, 391 KB, 3,299–3,300 allocs | 1.60–1.62 ms, 403–404 KB, 3,370–3,372 allocs |
+| `GuestCheckout` | 1.17–1.33 ms, 303–305 KB, 3,095–3,096 allocs | 0.96–1.19 ms, 304–305 KB, 3,095–3,096 allocs |
+| `AdjustBillItem/current` | 0.25–0.29 ms, 157 KB, 1,424 allocs | 0.34–0.35 ms, 157 KB, 1,429 allocs |
+| `AdjustBillItem/1.0.3` | 0.31–0.32 ms, 175 KB, 1,790 allocs | 0.44–0.45 ms, 175 KB, 1,794 allocs |
+| `CreateOrderAtTableSQLite` | 0.42–0.46 ms, 311–314 KB, 1,419 allocs | 0.47–0.54 ms, 309–314 KB, 1,417–1,419 allocs |
+| `UpdateOrderStatusApproveCancel` (a bill without a table) | 0.61–0.66 ms, 421–422 KB, 3,786–3,787 allocs | 0.90–1.44 ms, 436 KB, 3,856–3,859 allocs |
+| `MenuPriceCheck` | 0.30–0.32 ms, 378 KB, 764 allocs | 0.51–0.69 ms, 378 KB, 764 allocs |
+| `CreateGuestOrderSQLite` | 0.89–1.19 ms, 562–565 KB, 3,826 allocs | 1.69–2.53 ms, 562–567 KB, 3,823–3,828 allocs |
+| `UpdateBill` (new, one of ten dishes changed) | 0.47–0.52 ms, 495–499 KB, 3,001 allocs | 0.76 ms, 873–875 KB, 4,969–4,972 allocs |
+
+```bash
+cd backend
+go test ./internal/services -run '^$' -bench 'GuestDeliveryCheckoutSQLite|GuestCheckout$' -benchmem -count=3
+go test ./internal/handlers -run '^$' -bench 'AdjustBillItem|CreateOrderAtTable' -benchmem -count=3
+go test ./internal/database -run '^$' -bench 'UpdateOrderStatusApproveCancel' -benchmem -count=3
+go test ./internal/server -run '^$' -bench 'CreateGuestOrderSQLite|MenuPriceCheck|UpdateBill' -benchmem -count=3
+```
+
+# Reports: closed bills, real guests, kept pay rates, hidden phones (2026-12-25)
+
+The dashboard poll reads one more number, the bills that were fully paid today. The guest counts skip
+payers that are only a stand-in for "no name" (cash at the counter, a card without a name). Approved
+hours read the pay rate stored on the entry, and today's rate for older entries. The customer search
+looks in the guest's own phone only when the guest shares it, and in the number the venue noted.
+
+macOS arm64, 8 threads (GOMAXPROCS=4), in-memory SQLite, `-count=3`, on a busy shared machine, so the
+times vary more than the change does.
+
+| Benchmark | before | after |
+|---|---|---|
+| `GetPaymentWindowSummary` | 204–259 ms, 169–175 KB, 531–540 allocs | 166–215 ms, 175–179 KB, 528–540 allocs |
+| `GetPeriodReport` | 9.3–18.6 ms, 434–438 KB, 2,501–2,505 allocs | 9.5–12.1 ms, 435–437 KB, 2,505–2,507 allocs |
+| `GetTipAnalytics` | 32.8–46.8 ms, 210–213 KB, 615–618 allocs | 31.2–34.5 ms, 213–219 KB, 618–619 allocs |
+| `ClosedBillCount` (new query) | – | 0.81–0.87 ms, 9 KB, 92 allocs |
+| `GetApprovedWorkedMinutes` | 3.59–3.74 ms, 19.7 KB, 429 allocs | 4.12–6.04 ms, 18 KB, 422 allocs |
+| `SearchBusinessCustomers` (list and cards) | 4.18–5.06 ms, 109 KB, 375 allocs | 4.17–4.47 ms, 112 KB, 386–387 allocs |
+| `ListBusinessCustomersWithSummary` | 2.52–3.73 ms, 211 KB, 2,088 allocs | 1.86–3.31 ms, 211 KB, 2,089 allocs |
+| `ExportCustomersCSV` | 31.3–33.9 ms, 3,186 KB, 70,598 allocs | 30.7–32.0 ms, 3,253 KB, 72,613–72,615 allocs |
+
+```bash
+cd backend
+go test ./internal/analytics -run '^$' -bench 'GetPaymentWindowSummary|GetPeriodReport|GetTipAnalytics|ClosedBillCount' -benchmem -count=3
+go test ./internal/database -run '^$' -bench 'GetApprovedWorkedMinutes' -benchmem -count=3
+go test ./internal/crm -run '^$' -bench 'SearchBusinessCustomers|ListBusinessCustomersWithSummary|ExportCustomersCSV' -benchmem -count=3
+```
+
+# Open bills keep their rates, and a quote waits for a void (2026-12-25)
+
+A cart quote now reads the tax and service rates of the table's open bill, by index, instead of
+those of the venue. A USDC quote is written in one transaction that first locks the bill by its
+primary key, with a savepoint around the insert. The guest's invoice status leaves out invoices
+from the tax authority's test system once the venue issues in production: one `EXISTS` on the
+venue's fiscal settings.
+
+macOS arm64, 8 threads, in-memory SQLite, `-benchtime=500x`, before and after in turns, six to nine
+runs each, on a busy shared machine. The times overlap, so only the memory tells the two apart.
+
+| Benchmark | before | after |
+|---|---|---|
+| `QuoteForTable` | 0.61–1.28 ms, 150 KB, 1,864 allocs | 0.56–1.07 ms, 160 KB, 1,957 allocs |
+| `GuestCheckout` | 1.41–4.30 ms, 295 KB, 2,942 allocs | 1.07–3.27 ms, 295 KB, 2,945 allocs |
+| `IssueCryptoQuoteSQLite` | 0.35–0.67 ms, 85 KB, 902 allocs | 0.28–0.69 ms, 96 KB, 1,014 allocs |
+| `GuestFiscalReceipt` (new) | 57 KB, 655 allocs | 59 KB, 668 allocs |
+
+No time is given for `GuestFiscalReceipt`: its setup lacks a table, and logging that dominates it.
+
+```bash
+cd backend
+go test ./internal/services -run '^$' -bench 'QuoteForTable$|GuestCheckout$' -benchmem -count=3 -benchtime=500x
+go test ./internal/handlers -run '^$' -bench 'IssueCryptoQuoteSQLite$' -benchmem -count=3 -benchtime=500x
+go test ./internal/server -run '^$' -bench 'GuestFiscalReceipt$' -benchmem -count=3 -benchtime=500x
+```
+
+# A dish added by staff is checked against the menu price (2026-12-25)
+
+When staff add a dish to a bill, or save its lines, the server reads the menu once to see whether the
+price is below it. The owner, guests and every read are unchanged. Before, this step did not exist, so
+the table is what one added dish costs more, with a menu of 200 dishes.
+
+macOS arm64, 8 threads (the run was limited to 4), in-memory SQLite, busy shared machine, `-count=3`.
+
+| Benchmark | before | after |
+|---|---|---|
+| `MenuPriceCheck` | no such step | 0.77–1.33 ms, 378 KB, 764 allocs |
+
+```bash
+cd backend
+go test ./internal/server -run '^$' -bench 'MenuPriceCheck' -benchmem -count=3
+```
+
+# Provider refunds and disputes count on their own day (2026-12-25)
+
+Every money report now adds what a payment lost to provider refunds and disputes back to the day of
+the sale, and reads `payment_adjustments` once more for the days those happened on. The sum per
+payment runs only for payments that have a provider refund or dispute. A provider refund writes one
+row more.
+
+macOS arm64, 8 threads (Apple M3), in-memory SQLite, before and after in turns, on a busy shared
+machine; median (fastest) of 5 runs, 3 for the refund. The times are within the noise; bytes and
+allocations grow with the longer SQL.
+
+| Benchmark | before | after |
+|---|---|---|
+| `GetDailySeries` | 207 (132) ms, 163 KB, 648 allocs | 215 (142) ms, 217 KB, 697 allocs |
+| `GetPaymentWindowSummary` | 235 (134) ms, 166 KB, 542 allocs | 247 (119) ms, 218 KB, 590 allocs |
+| `GetPeriodReport` | 11.1 (7.3) ms, 437 KB, 2,582 allocs | 10.6 (9.2) ms, 492 KB, 2,809 allocs |
+| `GetPopularItemsWindow/week` | 73 (53) ms, 214 KB, 1,547 allocs | 70 (56) ms, 276 KB, 1,603 allocs |
+| `GetTipAnalytics` | 38 (25) ms, 230 KB, 658 allocs | 32 (26) ms, 259 KB, 702 allocs |
+| `ProviderRefund` | 0.23 (0.22) ms, 112 KB, 1,004 allocs | 0.23 (0.19) ms, 120 KB, 1,092 allocs |
+
+```bash
+cd backend
+go test ./internal/analytics -short -run '^$' -bench 'GetPaymentWindowSummary|GetDailySeries$|GetPeriodReport|GetTipAnalytics$|GetPopularItemsWindow/week' -benchmem -benchtime=5x
+go test ./internal/database -run '^$' -bench ProviderRefund -benchmem -benchtime=500x
+```
+
+# Payment history shows what was refunded in part (2026-12-25)
+
+The list and its export read one column more from `payment_events`. The status "Refunded" also asks
+that column, for payments of the same venue and dates the query already read. There is no new query.
+
+macOS arm64, 8 threads (Apple M3), in-memory SQLite, 500 payments, before and after in turns, three
+runs of `-benchtime=100x` on a busy shared machine; median (fastest).
+
+| Benchmark | before | after |
+|---|---|---|
+| `LoadPaymentHistoryItemsPaginatedSQLite` | 1.57 (1.16) ms, 49 KB, 1,106 allocs | 1.93 (1.76) ms, 50 KB, 1,127 allocs |
+| `LoadPaymentHistoryItemsSQLite` | 4.86 (3.80) ms, 857 KB, 21,592 allocs | 5.17 (4.41) ms, 878 KB, 22,093 allocs |
+
+```bash
+cd backend
+go test ./internal/server -short -run '^$' -bench LoadPaymentHistoryItems -benchmem -benchtime=100x
+```
+
 # The Print button gives a receipt, with or without a printer (2026-12-25)
 
 The Print button of a bill first reads whether the bill is paid and which printer it has: two small
@@ -4651,4 +4912,414 @@ in turns, seven runs each, on a very busy machine, so compare the bytes and allo
 cd backend
 go test ./internal/services -run '^$' -bench 'GetBusinessDeliveriesSQLite' -benchmem -count=3
 go test ./internal/middleware -run '^$' -bench 'GuestTableReadLimit' -benchmem -count=3
+```
+
+## Staff hear of every guest order once, 2026-12-25
+
+`POST /guest/table/:code/order` now claims the announcement of the order with one update by primary
+key (`orders.announced_at`), so a retry can tell the staff at once and nobody tells them twice. A
+replay no longer reads the alerts. Whole request with its alert, old and new code in turns, two runs
+of 300 orders each time, on a very busy machine (macOS arm64, 8 threads, in-memory SQLite), so
+compare the bytes and allocations.
+
+| Benchmark | ns/op before | ns/op after | Bytes/op | allocs/op |
+|---|---:|---:|---:|---:|
+| `CreateGuestOrderSQLite` | 1,641,701–4,752,818 | 2,226,099–5,092,684 | 501–556 → 503–558 KB | 3,621–3,625 → 3,655–3,659 |
+
+```bash
+cd backend
+go test ./internal/server -run '^$' -bench 'CreateGuestOrderSQLite' -benchtime=300x -benchmem -count=2
+```
+
+## A changed cart after a lost answer makes one order, 2026-12-25
+
+An order can name earlier orders of the phone that got no answer. Every guest checkout now looks
+once, on the unique index of `idempotency_keys`, whether a later order replaced it. The lookup of the
+earlier orders runs only when the phone names some. With and without the new lookup in turns, three
+runs of 500 orders each, on a busy machine (macOS arm64, 8 threads, in-memory SQLite), so compare the
+bytes and allocations.
+
+| Benchmark | ns/op before | ns/op after | Bytes/op | allocs/op |
+|---|---:|---:|---:|---:|
+| `GuestCheckout` | 2,347,530–3,371,908 | 2,140,279–4,327,975 | 295 → 298 KB | 2,941–2,944 → 2,994–2,997 |
+
+```bash
+cd backend
+go test ./internal/services -run '^$' -bench 'BenchmarkGuestCheckout$' -benchtime=500x -benchmem -count=3
+```
+
+## Bill and order numbers per venue, and refunded receipts, 2026-12-25
+
+Every new bill and order takes its number from `business_sequences` in the same transaction, one
+more statement each (`TestBillAndOrderNumbersCountPerVenue_Postgres`). Lists, the live bills and
+receipts select one more column. The printed receipt asks for refunds only when money is missing on
+a settled bill. The public delivery settings leave out zones that match no address, with the query
+they already made. macOS arm64, 8 threads, in-memory SQLite, `-count=3`. Other jobs kept the
+machine much busier during the second run: `GetGuestOrdersByBillNumber`, whose work did not change,
+took five times as long. Compare the bytes and allocations.
+
+| Benchmark | ms/op before | ms/op after | KB/op | allocs/op |
+|---|---:|---:|---:|---:|
+| `GuestCheckout` | 2.03–2.38 | 2.26–3.19 | 295 → 302 | 2,944 → 3,034 |
+| `GuestCheckoutOnStaffBill` | 2.74–3.49 | 2.81–4.69 | 325–341 → 328–344 | 3,453–3,470 → 3,501–3,515 |
+| `GuestCreateBillByTableCode` | 6.43–7.89 | 19.4–28.3 | 144 → 149 | 1,197 → 1,256 |
+| `CreateOrderAtTableSQLite` | 1.52–2.54 | 4.70–6.65 | 297–311 → 269–313 | 1,381 → 1,412 |
+| `GetBusinessBills` | 4.90–6.42 | 6.76–8.20 | 223–228 → 221–225 | 2,395 → 2,397 |
+| `AnalyticsLiveBillsSQLite` | 5.60–9.88 | 11.4–14.1 | 1,241 → 1,243 | 16,539 → 17,144 |
+| `GetGuestOrdersByBillNumber` | 0.95–1.19 | 4.63–5.42 | 659 → 658 | 1,081 → 1,081 |
+| `PrintBill/enqueue` | 0.70–0.80 | 1.89–3.78 | 181 → 182 | 1,744 → 1,744 |
+| `PrintBill/printer` | 0.87–1.05 | 1.86–2.35 | 199 → 199 | 1,981 → 1,981 |
+| `PrintBill/browser` | 0.62–0.64 | 1.22–1.37 | 100 → 101 | 1,524 → 1,524 |
+| `PrintEnqueueReceipt` | 1.02–1.51 | 3.18–5.35 | 283 → 271–285 | 2,459 → 2,472 |
+
+```bash
+cd backend
+go test ./internal/services -run '^$' -bench 'GuestCheckout' -benchmem -count=3
+go test ./internal/services/print -run '^$' -bench 'PrintBill|PrintEnqueueReceipt' -benchmem -count=3
+go test ./internal/server -run '^$' -bench 'GetBusinessBills$|GuestCreateBillByTableCode' -benchmem -count=3
+go test ./internal/handlers -run '^$' -bench 'AnalyticsLiveBills|GetGuestOrdersByBillNumber|CreateOrderAtTable' -benchmem -count=3
+```
+
+## The "Refunded" filter finds bills refunded in part, 2026-12-25
+
+A payment refunded in part at its provider stays confirmed, so the filter of the bill list missed its
+bill. It now also reads `payments.provider_refunded_cents > 0`, through a partial index that holds
+only those payments (`idx_payments_provider_refunded`, migration 000003). Still one count and one page
+(`TestBillListRefundedFilter`), and never a scan of all payments
+(`TestBillListRefundedFilterAccessShape_Postgres`). The Postgres venue has 20,000 paid bills, 100 of
+them refunded in part: before, the filter returned none of them, now it returns a page of 50, which
+explains the bytes and allocations. The machine was busy; `paid`, whose query did not change, took
+half as long again in the second run.
+
+| Benchmark | ms/op before | ms/op after | KB/op | allocs/op |
+|---|---:|---:|---:|---:|
+| `BillListRefundedPostgres` | 8.6–16.0 (0 rows) | 5.9–8.8 (50 rows) | 46–48 → 128–129 | 270–301 → 1,830–1,834 |
+| `GetBillListRowsByStatusSQLite/paid` | 1.01–1.07 | 1.55–1.90 | 107 → 107 | 1,892 → 1,892 |
+| `GetBillListRowsByStatusSQLite/refunded` | 0.99–1.03 | 1.84–2.04 | 114 → 119 | 1,948 → 1,972 |
+
+```bash
+cd backend
+go test ./internal/database -run '^$' -bench 'BillListRefundedPostgres|GetBillListRowsByStatusSQLite' -benchmem -count=3
+```
+
+## Reservations that run past midnight, 2026-12-25
+
+The slots of a day and the check of a booking also look at the next day's opening hours, so a venue
+that is still open at midnight takes a booking that runs on. The slots read the hours that are already
+in memory, no extra query. A booking reads them only when it does not fit one window alone. The
+larger size of the availability call comes from the last slots of the day, which are now checked
+for free tables. In-memory SQLite, `-count=3`, the version before measured after the new one on a busy
+machine: compare the bytes and allocations.
+
+| Benchmark | ms/op before | ms/op after | KB/op | allocs/op |
+|---|---:|---:|---:|---:|
+| `PublicAvailabilitySQLite` | 2.17–2.64 | 1.45–1.64 | 3,264 → 3,462 | 1,923–1,926 → 1,948–1,949 |
+| `GuestReservationCreateSQLite` | 1.68–2.11 | 1.41–1.52 | 505–506 → 506 | 3,580 → 3,584 |
+
+```bash
+cd backend
+go test ./internal/services -run '^$' -bench 'PublicAvailabilitySQLite|GuestReservationCreateSQLite' -benchmem -count=3
+```
+
+## The unpaid bills carry the venue's own number, 2026-12-26
+
+`GET /accounting/unpaid-bills` returned only the id of a bill, so Accounting > Outstanding named it
+by a number that no other screen shows. The page query now also reads `bills.display_number` and
+`bills.bill_number`: two more columns of rows it reads anyway, no extra query or join
+(`TestGetUnpaidBillsCurrencyCostsNoExtraQuery`, `TestGetUnpaidBills_CountSkipsTableJoin`). The
+benchmark had stopped working when the count began to look at delivery orders; it creates that table
+again. In-memory SQLite, a page of 20 of 6,000 bills, `-count=3`.
+
+| Benchmark | ms/op before | ms/op after | KB/op | allocs/op |
+|---|---:|---:|---:|---:|
+| `GetUnpaidBills` | 0.71–0.72 | 0.73–0.74 | 87 → 94 | 1,487 → 1,597 |
+
+```bash
+cd backend
+go test ./internal/handlers -run '^$' -bench 'BenchmarkGetUnpaidBills$' -benchmem -count=3
+```
+
+## Payment history, tips, receipts and USDC quotes of a shared bill, 2026-12-26
+
+- The payment history leaves out the attempt of a provider checkout whose payment is recorded. The
+  view does it with one hash anti join, no lookup per row (`TestPaymentEventsAccessShape_Postgres`).
+- Tip numbers net refunds per payment: one more column in the rows that are read anyway.
+- A receipt reads the counter payments of its bill once. The benchmark had no such table before,
+  and the code hid the failed query, which explains the smaller numbers.
+- A USDC quote stores the share it pays. Issuing one still asks once whether the bill is paused, and
+  reads which shares that covers (`TestCryptoQuoteBindingAccessShape`). A staff payment that needs no
+  held share asks nothing new.
+- `PUT /inside/bills/:bill_id` compares the version of the bill. It looks for removed lines only when
+  the list has ids that the bill does not know (`TestANewListOfKnownLinesDoesNotReadHistory`).
+
+macOS arm64, `-count=3`, in-memory SQLite except for the Postgres one, which has 100,000 bills. The
+machine was shared: compare the bytes and allocations.
+
+| Benchmark | ms/op before | ms/op after | KB/op | allocs/op |
+|---|---:|---:|---:|---:|
+| `PaymentEventsDayPostgres` | 37.0–39.0 | 32.8–33.6 | 9.1 → 9.1 | 160 → 160 |
+| `LoadPaymentHistoryItemsSQLite` | 2.53–2.60 | 2.54–2.84 | 990 → 990 | 22,604 → 22,604 |
+| `GetTipAnalytics` | 14.9–15.1 | 15.3 | 271–273 → 275 | 661 → 661 |
+| `GetTipAnalyticsMidWeek` | 50.8–51.8 | 52.6–53.7 | 289–292 → 297–304 | 972–975 → 973–978 |
+| `PrintEnqueueReceipt` | 0.59–0.64 | 0.57–0.96 | 356–359 → 243–246 | 2,493 → 2,420 |
+| `IssueCryptoQuoteSQLite` | 0.180–0.184 | 0.177–0.179 | 112 → 113 | 1,133–1,134 → 1,136–1,137 |
+| `CreateConfirmedCashAlternativePayment/no_open_session` | 0.218–0.234 | 0.218–0.220 | 164 → 164 | 1,293 → 1,293 |
+| `CreateConfirmedCashAlternativePayment/open_session` | 0.281–0.286 | 0.280–0.281 | 197 → 197 | 1,612 → 1,612 |
+| `UpdateBill` | 0.84–1.49 | 0.76–0.77 | 870–875 → 878–881 | 4,970–4,972 → 4,994–4,999 |
+
+```bash
+cd backend
+TEST_DATABASE_URL=... go test ./internal/database -run '^$' -bench PaymentEventsDayPostgres -benchmem -count=3
+go test ./internal/analytics -run '^$' -bench GetTipAnalytics -benchmem -count=3
+go test ./internal/services/print -run '^$' -bench PrintEnqueueReceipt -benchmem -count=3
+go test ./internal/handlers -run '^$' -bench IssueCryptoQuote -benchmem -count=3
+go test ./internal/database -run '^$' -bench CreateConfirmedCashAlternativePayment -benchmem -count=3
+go test ./internal/server -run '^$' -bench 'BenchmarkUpdateBill$|LoadPaymentHistoryItemsSQLite' -benchmem -count=3
+```
+
+## The dispatch cards count the items on the bill, 2026-12-26
+
+The number of items on a dispatch card came from the first quote, so it was wrong after staff changed
+the bill. The one query that already reads the bill total of a page now also adds up the quantities of
+its lines, by the index on `bill_items.bill_id`. No query more per page or per row
+(`TestDeliveryItemCountFollowsTheBill`, `TestGetBusinessDeliveries_MoneyGeoHydrateIsOneQueryForAnyN`).
+The read of one delivery no longer loads the account of the linked guest, one query less. In-memory
+SQLite, 100 of 500 deliveries with 3 lines each, `-count=3`, on a busy machine.
+
+| Benchmark | ms/op before | ms/op after | KB/op | allocs/op |
+|---|---:|---:|---:|---:|
+| `GetBusinessDeliveriesMoneyGeoHydrateSQLite` | 2.42–2.49 | 2.75–2.92 | 3,162 → 3,157 | 12,483–12,485 → 12,595–12,597 |
+| `GetBusinessDeliveriesWithStatusFilterSQLite` | 2.49–2.51 | 2.63–3.82 | 3,163 → 3,158 | 12,510–12,512 → 12,620–12,622 |
+| `GetDeliveryOrder` | 0.10–0.15 | 0.11–0.12 | 134 → 129 | 902 → 807 |
+
+```bash
+cd backend
+go test ./internal/services -run '^$' -bench 'MoneyGeoHydrateSQLite|WithStatusFilterSQLite|BenchmarkGetDeliveryOrder$' -benchmem -count=3
+```
+
+## Shift requests that double-book the taker, 2026-12-26
+
+`GET /coverage/open` tells for each open shift, swap and pending approval whether its taker already
+works then. It reads the shifts of those people in the listed time span once, by
+`idx_shifts_biz_staff_starts`, however many rows there are
+(`TestCoverageListReadsTheShiftsOfTakersOnce`). In-memory SQLite, `-count=3`, on a busy machine. The
+approver case is a large one: 40 claims of 10 people over 10 days. That one read is the added cost.
+
+| Benchmark | ms/op before | ms/op after | KB/op | allocs/op |
+|---|---:|---:|---:|---:|
+| `ListOpenCoverage` (100 open shifts) | 0.22–0.25 | 0.24–0.26 | 70 → 88 | 1,304 → 1,390 |
+| `ListOpenCoverageApprover` | 0.25–0.26 | 0.45–0.53 | 75–76 → 162–163 | 1,713 → 3,496 |
+
+```bash
+cd backend
+go test ./internal/database -run '^$' -bench BenchmarkListOpenCoverage -benchmem -count=3
+```
+
+## The discounts of a bill name their order, 2026-12-26
+
+The bill details said "From order #1834", the id of the row, and not the number the venue shows. The
+read of one bill now also returns `order_numbers` for the orders its discount lines came from: one
+batched read by primary key within the business. A bill without such lines costs no query
+(`TestBillDiscountOrderNumbers`). In-memory SQLite, `-count=3`; there is no "before", the read is new.
+
+| `BillDiscountOrderNumbers` | per call | B/op | allocs/op |
+|---|---:|---:|---:|
+| no discount from an order | 2.8–3.2 ns | 0 | 0 |
+| two orders | 14.1–17.2 µs | 9,597 | 72 |
+
+```bash
+cd backend
+go test ./internal/database -run '^$' -bench BillDiscountOrderNumbers -benchmem -count=3
+```
+
+## A counter request beside a USDC payment of the bill, 2026-12-26
+
+Confirming a counter request now waits when a guest is paying the bill in USDC and both amounts would
+not fit. That is one more read of the open quotes of the bill, inside the transaction that already
+holds the bill. In-memory SQLite, 300 confirmations per run, `-count=3`, on a busy machine.
+
+| `ConfirmPendingAlternativePayment` | ms/op before | ms/op after | KB/op | allocs/op |
+|---|---:|---:|---:|---:|
+| no USDC payment open | 0.76–0.85 | 1.01–1.07 | 175 → 191 | 1,414 → 1,566 |
+| beside one that fits | 0.86–1.18 | 1.11–1.37 | 175 → 196 | 1,414 → 1,629 |
+
+```bash
+cd backend
+go test ./internal/database -run '^$' -bench BenchmarkConfirmPendingAlternativePayment -benchmem -benchtime=300x -count=3
+```
+
+Recording a payment that no guest asked for now makes the same check. Same setup, 2026-12-26.
+
+| `CreateConfirmedAlternativePayment` | ms/op before | ms/op after | KB/op | allocs/op |
+|---|---:|---:|---:|---:|
+| no USDC payment open | 0.55 | 0.57–0.58 | 207 → 224 | 1,544 → 1,697 |
+| beside one that fits | 0.54–0.62 | 0.59–0.61 | 207 → 229 | 1,543 → 1,760 |
+
+```bash
+cd backend
+go test ./internal/database -run '^$' -bench BenchmarkCreateConfirmedAlternativePayment -benchmem -benchtime=300x -count=3
+```
+
+## The bill part of a USDC payment, 2026-12-26
+
+Both checks above now read the stored tip of a quote and the share it pays, and always work out the
+quote when staff record a payment themselves. The number of reads is the same without a USDC payment.
+Beside one, staff cash adds the currency of the venue and, when that is not the dollar, two rates.
+Same setup as above (US dollars), `-count=3`, on a busy machine.
+
+| Benchmark | ms/op before | ms/op after | KB/op | allocs/op |
+|---|---:|---:|---:|---:|
+| `CreateConfirmedAlternativePayment`, no USDC payment open | 0.58 | 0.62–0.66 | 224 → 224 | 1,697 → 1,692 |
+| `CreateConfirmedAlternativePayment`, beside one that fits | 0.60–0.69 | 0.65–0.74 | 229 → 229 | 1,760 → 1,762 |
+| `ConfirmPendingAlternativePayment`, no USDC payment open | 0.59–0.76 | 0.61–0.87 | 191 → 191 | 1,565 → 1,562 |
+| `ConfirmPendingAlternativePayment`, beside one that fits | 0.55–0.62 | 0.58–0.62 | 196 → 197 | 1,629 → 1,632 |
+
+```bash
+cd backend
+go test ./internal/database -run '^$' -bench 'Benchmark(CreateConfirmed|ConfirmPending)AlternativePayment' -benchmem -benchtime=300x -count=3
+```
+
+## The next arrival behind a long waitlist, 2026-12-26
+
+`GET /reservations/upcoming?exclude_waitlist=true` leaves the waitlist out, so 50 waitlisted guests no
+longer fill the limit. It is the same single read with one status less in its filter. In-memory
+SQLite, 100 waitlisted and 100 confirmed rows, limit 50, `-count=3`, on a busy machine.
+
+| `GetUpcomingReservations` | µs/op | KB/op | allocs/op |
+|---|---:|---:|---:|
+| with the waitlist (as before) | 435–454 | 466 | 2,271 |
+| without it | 413–454 | 466 | 2,268 |
+
+```bash
+cd backend
+go test ./internal/database -run '^$' -bench GetUpcomingReservations -benchmem -count=3
+```
+
+## Several USDC payments beside staff cash, 2026-12-26
+
+A quote now stores the cents of the bill it pays, so the check no longer reads the currency of the
+venue, nor two rates when that is not the dollar. USDC payments whose wallet was opened are also
+added up, in memory. In-memory SQLite (US dollars), 300 payments per run, `-count=3`, on a busy
+machine: the times overlap, the bytes and allocations do not depend on the load.
+
+| Benchmark | ms/op before | ms/op after | KB/op | allocs/op |
+|---|---:|---:|---:|---:|
+| `CreateConfirmedAlternativePayment`, no USDC payment open | 0.72–0.89 | 0.63–0.72 | 224 → 224 | 1,691 → 1,697 |
+| `CreateConfirmedAlternativePayment`, beside one that fits | 0.71–0.73 | 0.63–0.85 | 229 → 225 | 1,761 → 1,719 |
+| `ConfirmPendingAlternativePayment`, no USDC payment open | 0.82–1.02 | 0.56–0.79 | 191 → 192 | 1,559 → 1,566 |
+| `ConfirmPendingAlternativePayment`, beside one that fits | 0.65–0.78 | 0.73–1.20 | 197 → 192 | 1,630 → 1,585 |
+
+```bash
+cd backend
+go test ./internal/database -run '^$' -bench 'Benchmark(CreateConfirmed|ConfirmPending)AlternativePayment' -benchmem -benchtime=300x -count=3
+```
+
+## One rule for everything reserved on a bill, 2026-12-26
+
+`billReservationsTx` reads the held shares and the opened USDC payments of a bill with two small
+indexed queries. Every payment, hold and reduction asks it, so paths that did not check before do now;
+opening a wallet used to check nothing. The shares are read into two fields: GORM makes room for 20
+rows, and whole share rows cost 70 KB more. In-memory SQLite and, for "next to an open checkout",
+Postgres 18; 300 runs, `-count=3`, on a busy machine. Bytes and allocations do not depend on the load.
+
+| Benchmark | ms/op before | ms/op after | KB/op | allocs/op |
+|---|---:|---:|---:|---:|
+| `OpenWalletForCryptoQuote` | 0.05 | 0.15–0.39 | 37 → 90 | 376 → 881 |
+| `IssueCryptoQuoteSQLite` | 0.18–0.25 | 0.25–0.26 | 111 → 136 | 1,138 → 1,358 |
+| `CreateConfirmedAlternativePayment`, no USDC payment open | 0.59–0.74 | 0.66–0.69 | 219 → 226 | 1,696 → 1,729 |
+| `CreateConfirmedAlternativePayment`, beside one that fits | 0.59–0.60 | 0.64–0.75 | 220 → 226 | 1,719 → 1,753 |
+| `ConfirmPendingAlternativePayment`, no USDC payment open | 0.54–0.57 | 0.59–0.61 | 187 → 203 | 1,566 → 1,679 |
+| `HoldBillSplitShareItemsUnpaid`, no discount | 0.26–0.27 | 0.27–0.36 | 146 → 156 | 1,325 → 1,409 |
+| `StartPaymentNextToOpenCheckout`, counter request (Postgres) | 1.54–1.71 | 1.86–2.05 | 109 → 119 | 742 → 806 |
+| `StartPaymentNextToOpenCheckout`, share (Postgres) | 1.53–1.57 | 1.91–2.43 | 110 → 120 | 846 → 911 |
+| `AdjustBillItem` | 0.25–0.26 | 0.25–0.27 | 153 → 160 | 1,429 → 1,482 |
+| `UpdateOrderStatusApproveCancel` | 0.63–0.64 | 0.68–1.00 | 426 → 446 | 3,811 → 3,997 |
+| `ProcessCryptoPaymentSQLite` | 0.69 | 0.86–1.03 | 626 → 655 | 5,553 → 5,832 |
+| `UpdateBillPaymentStatus`, whole bill | 0.61–0.70 | 0.75–0.76 | 497 → 518 | 3,181 → 3,350 |
+
+```bash
+cd backend   # TEST_DATABASE_URL for the Postgres one
+go test ./internal/database -run '^$' -bench 'Benchmark(CreateConfirmed|ConfirmPending)AlternativePayment|OpenWalletForCryptoQuote|HoldBillSplitShareItemsUnpaid|UpdateOrderStatusApproveCancel|StartPaymentNextToOpenCheckout' -benchmem -benchtime=300x -count=3
+go test ./internal/handlers -run '^$' -bench 'Benchmark(AdjustBillItem|IssueCryptoQuoteSQLite|ProcessCryptoPaymentSQLite|UpdateBillPaymentStatus)' -benchmem -benchtime=300x -count=3
+```
+
+## No wallet opens for a delivery that was called off, 2026-12-26
+
+Opening a wallet for the own bill of a delivery now reads the status of that delivery, one lookup
+over `idx_delivery_orders_bill_id`. A table's bill does not. Calling off a delivery runs in one
+transaction instead of several, and holding a share writes one more row only for a guest who gave up a
+USDC payment. In-memory SQLite, 300 runs, `-count=3`, on a busy machine.
+
+| Benchmark | ms/op before | ms/op after | KB/op | allocs/op |
+|---|---:|---:|---:|---:|
+| `OpenWalletForCryptoQuote/table` | 0.15 | 0.15–0.16 | 92 → 93 | 880 → 890 |
+| `OpenWalletForCryptoQuote/delivery` | 0.15 | 0.17–0.18 | 92 → 112 | 880 → 1,012 |
+| `HoldBillSplitShareItemsUnpaid`, no discount | 0.27–0.28 | 0.27–0.29 | 160 → 160 | 1,409 → 1,410 |
+| `UpdateOrderStatusApproveCancel` | 0.66–0.79 | 0.66 | 457 → 457 | 3,996 → 3,999 |
+
+```bash
+cd backend
+go test ./internal/database -run '^$' -bench 'OpenWalletForCryptoQuote|UpdateOrderStatusApproveCancel|HoldBillSplitShareItemsUnpaid' -benchmem -benchtime=300x -count=3
+```
+
+## Voiding or closing a bill calls off its delivery, 2026-12-26
+
+Voiding a bill, and closing one, now looks for its live deliveries: one lookup over
+`idx_delivery_orders_bill_id` that reads ids only, because GORM makes room for 20 rows and whole
+delivery rows cost 115 KB more. When there is a delivery, it is called off in the same transaction.
+In-memory SQLite, 300 runs, `-count=3`, on a busy machine.
+
+| Benchmark | ms/op before | ms/op after | KB/op | allocs/op |
+|---|---:|---:|---:|---:|
+| `EndBill/void/table` | 0.33–0.34 | 0.36–0.39 | 350 → 370 | 1,716 → 1,845 |
+| `EndBill/void/delivery` | 0.33–0.71 | 0.51 | 350 → 584 | 1,714 → 2,530 |
+| `EndBill/close/table` | 0.27–0.28 | 0.29 | 309 → 329 | 1,415 → 1,543 |
+
+```bash
+cd backend
+go test ./internal/database -run '^$' -bench EndBill -benchmem -benchtime=300x -count=3
+```
+
+## One refund alert for a called-off delivery, 2026-12-26
+
+A settled bill whose total is more than its lines now reads the charges of its called-off
+deliveries, one query over `idx_delivery_orders_bill_id`; any other bill reads nothing more. A staff-made
+delivery checks its bill and order under the lock of the bill, which is one more lookup of a live
+delivery. A settled USDC payment looks for the alert that an earlier try raised, one more lookup over
+the unique index of active alerts. `SettleRefundInFull` grows in SQLite only: there the code asks first
+whether the table of deliveries exists. In-memory SQLite, 300 runs, `-count=3`.
+
+| Benchmark | ms/op before | ms/op after | KB/op | allocs/op |
+|---|---:|---:|---:|---:|
+| `CreateDeliveryOrderSQLite` | 0.28–0.29 | 0.31 | 164 → 172 | 1,600 → 1,630 |
+| `ProcessCryptoPaymentSQLite` | 0.75–0.81 | 0.74–0.76 | 657 → 665 | 5,831 → 5,924 |
+| `SettleRefundInFull` | 0.041 | 0.075–0.077 | 63 → 98 | 233 → 436 |
+| `ProviderRefund` | 0.18 | 0.17 | 127 → 127 | 1,156 → 1,156 |
+| `BillRefundDue`, paid | 0.015–0.016 | 0.016–0.017 | 23 → 23 | 127 → 127 |
+| `BillRefundDue`, with a cancelled order | 0.10–0.11 | 0.10 | 58 → 58 | 744 → 744 |
+| `AcceptAndCancelDeliverySQLite` | 1.35–1.39 | 1.36–1.37 | 1,178 → 1,179 | 7,523 → 7,525 |
+| `UpdateOrderStatusApproveCancel` | 0.70 | 0.69 | 467 → 467 | 4,121 → 4,121 |
+
+```bash
+cd backend
+go test ./internal/services -run '^$' -bench 'CreateDeliveryOrderSQLite|AcceptAndCancelDelivery' -benchmem -benchtime=300x -count=3
+go test ./internal/database -run '^$' -bench 'BillRefundDue|ProviderRefund|SettleRefundInFull|UpdateOrderStatusApproveCancel' -benchmem -benchtime=300x -count=3
+go test ./internal/handlers -run '^$' -bench ProcessCryptoPaymentSQLite -benchmem -benchtime=300x -count=3
+```
+
+## Refund requests in the alert of a refused USDC payment, 2026-12-27
+
+A settled USDC payment still looks once for the alert that an earlier try raised. Only when there is
+one does it now lock the bill, lock the alert and, if that ever asked for a refund, read what is due.
+The follow-up of a payment on a called-off delivery reads the bill under its lock, in a transaction of
+its own; other payments do not get there. In-memory SQLite, 300 runs, `-count=3`, for a payment without
+such an alert. The benchmark's database has no alerts table, so the lookup itself fails there.
+
+| Benchmark | ms/op before | ms/op after | KB/op | allocs/op |
+|---|---:|---:|---:|---:|
+| `ProcessCryptoPaymentSQLite` | 0.74–0.75 | 0.74–0.76 | 682 → 684 | 5,922 → 5,927 |
+
+```bash
+cd backend
+go test ./internal/handlers -run '^$' -bench ProcessCryptoPaymentSQLite -benchmem -benchtime=300x -count=3
 ```

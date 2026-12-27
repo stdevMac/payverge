@@ -28,6 +28,12 @@ type DeliveryService struct {
 var (
 	ErrDeliveryValidation     = errors.New("delivery validation failed")
 	ErrDeliveryScopedNotFound = errors.New("delivery scoped resource not found")
+	// ErrDeliveryZoneRemoved: a save changes a zone that no longer exists.
+	ErrDeliveryZoneRemoved = errors.New("delivery zone was deleted")
+	// ErrOrderCancelled: staff make a delivery from an order that was cancelled.
+	ErrOrderCancelled = errors.New("order is cancelled")
+	// ErrOrderHasDelivery: the order goes out with another delivery already.
+	ErrOrderHasDelivery = errors.New("order already has a delivery")
 )
 
 func NewDeliveryService(db *gorm.DB, notificationManager *notifications.NotificationManager) *DeliveryService {
@@ -56,7 +62,44 @@ type CreateDeliveryOrderRequest struct {
 	LeaveAtDoor          bool                     `json:"leave_at_door"`
 }
 
-// CreateDeliveryOrder creates a new delivery order
+// lockBillForDeliveryTx locks the bill that a new delivery is charged on. The
+// bill must take charges, and the order must not be cancelled or already have a
+// delivery that is not over. A cancel, a payment and a second request all wait for
+// this lock.
+func lockBillForDeliveryTx(tx *gorm.DB, req CreateDeliveryOrderRequest) (*database.Bill, error) {
+	var bill database.Bill
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("id = ? AND business_id = ?", req.BillID, req.BusinessID).First(&bill).Error; err != nil {
+		return nil, fmt.Errorf("%w: bill not found for business", ErrDeliveryScopedNotFound)
+	}
+	if req.OrderID != nil {
+		var order database.Order
+		if err := tx.Select("id", "bill_id", "status").
+			Where("id = ? AND business_id = ?", *req.OrderID, req.BusinessID).First(&order).Error; err != nil {
+			return nil, fmt.Errorf("%w: order not found for business", ErrDeliveryScopedNotFound)
+		}
+		if order.BillID != req.BillID {
+			return nil, fmt.Errorf("%w: order does not belong to bill", ErrDeliveryValidation)
+		}
+		if order.Status == database.OrderStatusOrderCancelled {
+			return nil, ErrOrderCancelled
+		}
+		live, err := database.OrderHasLiveDeliveryTx(tx, bill.ID, order.ID)
+		if err != nil {
+			return nil, err
+		}
+		if live {
+			return nil, ErrOrderHasDelivery
+		}
+	}
+	if bill.Status != database.BillStatusOpen && bill.Status != database.BillStatusPartial {
+		return nil, database.ErrBillNotOpen
+	}
+	return &bill, nil
+}
+
+// CreateDeliveryOrder creates a delivery that staff make for a bill, or for one of
+// its orders. Guest checkout makes its own (GuestDeliveryCheckout).
 func (s *DeliveryService) CreateDeliveryOrder(req CreateDeliveryOrderRequest) (*database.DeliveryOrder, error) {
 	if req.BusinessID == 0 {
 		return nil, fmt.Errorf("%w: business ID is required", ErrDeliveryValidation)
@@ -74,19 +117,8 @@ func (s *DeliveryService) CreateDeliveryOrder(req CreateDeliveryOrderRequest) (*
 		req.DeliveryType = database.DeliveryTypeInHouse
 	}
 
-	var bill database.Bill
-	if err := s.db.Where("id = ? AND business_id = ?", req.BillID, req.BusinessID).First(&bill).Error; err != nil {
-		return nil, fmt.Errorf("%w: bill not found for business", ErrDeliveryScopedNotFound)
-	}
-
-	if req.OrderID != nil {
-		var order database.Order
-		if err := s.db.Where("id = ? AND business_id = ?", *req.OrderID, req.BusinessID).First(&order).Error; err != nil {
-			return nil, fmt.Errorf("%w: order not found for business", ErrDeliveryScopedNotFound)
-		}
-		if order.BillID != req.BillID {
-			return nil, fmt.Errorf("%w: order does not belong to bill", ErrDeliveryValidation)
-		}
+	if err := s.validateGuestDeliveryCustomer(req.CustomerID, req.BusinessID); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrDeliveryScopedNotFound, err)
 	}
 
 	// Generate unique delivery number
@@ -128,6 +160,10 @@ func (s *DeliveryService) CreateDeliveryOrder(req CreateDeliveryOrderRequest) (*
 	// Money contract: DeliveryFee arrives as float64 dollars on the wire and is
 	// stored/added as int64 cents.
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		bill, err := lockBillForDeliveryTx(tx, req)
+		if err != nil {
+			return err
+		}
 		if err := tx.Create(deliveryOrder).Error; err != nil {
 			return fmt.Errorf("failed to create delivery order: %w", err)
 		}
@@ -136,6 +172,11 @@ func (s *DeliveryService) CreateDeliveryOrder(req CreateDeliveryOrderRequest) (*
 				Where("id = ? AND business_id = ?", req.BillID, req.BusinessID).
 				UpdateColumn("total_amount", gorm.Expr("total_amount + ?", deliveryOrder.DeliveryFee)).Error; err != nil {
 				return fmt.Errorf("failed to add delivery fee to bill: %w", err)
+			}
+			before := bill.TotalAmount
+			bill.TotalAmount += deliveryOrder.DeliveryFee
+			if err := database.UpdateRefundAlertOfDearerBillTx(tx, bill, before); err != nil {
+				return err
 			}
 		}
 		return nil
@@ -163,9 +204,10 @@ func (s *DeliveryService) CreateDeliveryOrder(req CreateDeliveryOrderRequest) (*
 // dispatch staff (servers/kitchen). The projection excludes every sensitive
 // field while keeping the columns the dispatch UI renders (name, currency).
 //
-// Customer is projected to display columns (no PasswordHash / reset-token over-
-// fetch). Driver is projected via the dispatch summary (keeps the email the
-// operator UI falls back to). Bill and Order are dropped: the operator
+// The linked Customer is not loaded: the order has the name, phone and email the
+// guest gave for it, and an old row can name a guest of another venue. Driver is
+// projected via the dispatch summary (keeps the email the operator UI falls back
+// to). Bill and Order are dropped: the operator
 // DeliveryOrder DTO declares neither relation and no dispatch component reads
 // delivery.bill / delivery.order — the sibling list endpoint
 // (GetBusinessDeliveries) likewise preloads only Driver. StatusHistory stays
@@ -175,7 +217,6 @@ func (s *DeliveryService) GetDeliveryOrder(id uint) (*database.DeliveryOrder, er
 	if err := s.db.
 		Preload("Business", preloadDeliveryDispatchBusinessSummary).
 		Preload("Driver", preloadDeliveryDispatchDriverSummary).
-		Preload("Customer", preloadDeliveryDispatchCustomerSummary).
 		Preload("StatusHistory").
 		First(&deliveryOrder, id).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -256,13 +297,6 @@ func preloadDeliveryDispatchBusinessSummary(tx *gorm.DB) *gorm.DB {
 // operator DispatchConsole falls back to when a driver has no name.
 func preloadDeliveryDispatchDriverSummary(tx *gorm.DB) *gorm.DB {
 	return tx.Select("id", "business_id", "name", "phone", "email")
-}
-
-// preloadDeliveryDispatchCustomerSummary projects the linked customer to display-only
-// columns, avoiding the full customer row (credential hashes, reset tokens,
-// verification tokens) on the dispatch detail read.
-func preloadDeliveryDispatchCustomerSummary(tx *gorm.DB) *gorm.DB {
-	return tx.Select("id", "name", "phone", "email")
 }
 
 // DeliveryListParams holds pagination and filter parameters for GetBusinessDeliveries.
@@ -364,17 +398,27 @@ func (s *DeliveryService) GetBusinessDeliveries(businessID uint, params Delivery
 }
 
 type deliveryMoneyGeoRow struct {
-	ID              uint       `gorm:"column:id"`
-	BillTotalCents  *int64     `gorm:"column:bill_total_cents"`
-	BillPaidCents   *int64     `gorm:"column:bill_paid_cents"`
-	BillStatus      *string    `gorm:"column:bill_status"`
-	BillSettledAt   *time.Time `gorm:"column:bill_settled_at"`
-	KitchenStatus   *string    `gorm:"column:kitchen_status"`
-	DisplayCurrency string     `gorm:"column:list_display_currency"`
-	DefaultCurrency string     `gorm:"column:list_default_currency"`
-	BizLatitude     *float64   `gorm:"column:biz_latitude"`
-	BizLongitude    *float64   `gorm:"column:biz_longitude"`
+	ID                uint       `gorm:"column:id"`
+	BillTotalCents    *int64     `gorm:"column:bill_total_cents"`
+	BillPaidCents     *int64     `gorm:"column:bill_paid_cents"`
+	BillStatus        *string    `gorm:"column:bill_status"`
+	BillSettledAt     *time.Time `gorm:"column:bill_settled_at"`
+	KitchenStatus     *string    `gorm:"column:kitchen_status"`
+	ItemCount         *int       `gorm:"column:item_count"`
+	BillDisplayNumber *int64     `gorm:"column:bill_display_number"`
+	DisplayCurrency   string     `gorm:"column:list_display_currency"`
+	DefaultCurrency   string     `gorm:"column:list_default_currency"`
+	BizLatitude       *float64   `gorm:"column:biz_latitude"`
+	BizLongitude      *float64   `gorm:"column:biz_longitude"`
 }
+
+// deliveryItemCountSQL counts the items on the bill as the guest ordered them: a
+// bundle is one item and a discount is none. It is NULL for a bill from before
+// lines had their own rows, which nobody counted.
+const deliveryItemCountSQL = `COALESCE((
+	SELECT SUM(CASE WHEN COALESCE(bill_items.item_type, '') IN ('discount', 'bundle_item') THEN 0 ELSE bill_items.quantity END)
+	FROM bill_items WHERE bill_items.bill_id = bills.id
+), CASE WHEN bills.id IS NOT NULL AND COALESCE(bills.items, '') IN ('', '[]', 'null') THEN 0 END) AS item_count`
 
 // hydrateDeliveryMoneyAndGeo attaches the bill total (in CENTS — DeliveryOrder.
 // MarshalJSON owns the cents→dollars conversion) and the resolved business
@@ -415,7 +459,9 @@ func (s *DeliveryService) hydrateDeliveryMoneyAndGeo(orders []*database.Delivery
 			"bills.paid_amount as bill_paid_cents",
 			"bills.status as bill_status",
 			"bills.settled_at as bill_settled_at",
+			"bills.display_number as bill_display_number",
 			"orders.status as kitchen_status",
+			deliveryItemCountSQL,
 			"businesses.display_currency as list_display_currency",
 			"businesses.default_currency as list_default_currency",
 			"businesses.latitude as biz_latitude",
@@ -455,6 +501,8 @@ func (s *DeliveryService) hydrateDeliveryMoneyAndGeo(orders []*database.Delivery
 			order.DispatchDueCents = &due
 			order.DispatchPaidCents = &paid
 		}
+		order.BillDisplayNumber = row.BillDisplayNumber
+		order.ItemCount = row.ItemCount
 		if row.KitchenStatus != nil {
 			order.KitchenStatus = database.OrderStatus(*row.KitchenStatus)
 		}
@@ -548,9 +596,9 @@ func (s *DeliveryService) UpdateDeliveryStatus(id uint, status database.Delivery
 	// NOTE: location is intentionally not forwarded; cancelDeliveryLinked records no location on the terminal history entry.
 	switch status {
 	case database.DeliveryStatusCancelled:
-		return s.cancelDeliveryLinked(id, "cancelled via status update", changedBy, "cancelled", database.DeliveryStatusCancelled, limits...)
+		return s.cancelDeliveryLinked(id, deliveryReasonStatusUpdate, changedBy, "cancelled", database.DeliveryStatusCancelled, limits...)
 	case database.DeliveryStatusFailed:
-		return s.cancelDeliveryLinked(id, "delivery failed", changedBy, "failed", database.DeliveryStatusFailed, limits...)
+		return s.cancelDeliveryLinked(id, deliveryReasonFailed, changedBy, "failed", database.DeliveryStatusFailed, limits...)
 	}
 
 	// Read, guard, and write all happen under a FOR UPDATE row lock inside the
@@ -599,7 +647,7 @@ func (s *DeliveryService) UpdateDeliveryStatus(id uint, status database.Delivery
 			deliveryOrder.ActualPickupTime = &now
 		case database.DeliveryStatusDelivered:
 			deliveryOrder.ActualDeliveryTime = &now
-			clearDeliveryClaim(&deliveryOrder)
+			deliveryOrder.ClearClaim()
 		}
 		if location != nil {
 			deliveryOrder.CurrentLocation = location
@@ -609,7 +657,7 @@ func (s *DeliveryService) UpdateDeliveryStatus(id uint, status database.Delivery
 			return fmt.Errorf("failed to update delivery status: %w", err)
 		}
 		if status.IsTerminal() && deliveryOrder.DriverID != nil {
-			if err := releaseDriverTx(tx, *deliveryOrder.DriverID, deliveryOrder.ID); err != nil {
+			if err := database.ReleaseDriverTx(tx, *deliveryOrder.DriverID, deliveryOrder.ID); err != nil {
 				return err
 			}
 		}
@@ -653,11 +701,13 @@ func (s *DeliveryService) AssignDriver(deliveryID, driverID uint) error {
 // assignDriver gives the order to a driver. An order that has one already only
 // changes hands when replaceDriverID names that driver, so two dispatchers
 // cannot overwrite each other. The order then keeps its status, and its times
-// once the food was picked up.
+// once the food was picked up. So does an order that was picked up before
+// anybody entered its driver.
 func (s *DeliveryService) assignDriver(deliveryID, driverID uint, replaceDriverID *uint, changedBy string) error {
 	var deliveryOrder database.DeliveryOrder
 	var driver database.DeliveryDriver
 	replacing, previousName := false, ""
+	keepStatus := false // the order goes on as it is, under this driver
 
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&deliveryOrder, deliveryID).Error; err != nil {
@@ -695,7 +745,7 @@ func (s *DeliveryService) assignDriver(deliveryID, driverID uint, replaceDriverI
 					previousName = d.Name
 				}
 			}
-			if err := releaseDriverTx(tx, current, deliveryID); err != nil {
+			if err := database.ReleaseDriverTx(tx, current, deliveryID); err != nil {
 				return err
 			}
 		}
@@ -704,7 +754,13 @@ func (s *DeliveryService) assignDriver(deliveryID, driverID uint, replaceDriverI
 		// (→ assigned) and must pass the same operator fulfillment machine as
 		// UpdateDeliveryStatus. Blocks confirmed (unpaid prepay) and pending +
 		// payment_mode_stored=online (skip-Accept free fulfillment).
-		if !replacing {
+		switch deliveryOrder.Status {
+		case database.DeliveryStatusPickedUp, database.DeliveryStatusInTransit, database.DeliveryStatusNearby:
+			keepStatus = true // on its way already, only nobody said with whom
+		default:
+			keepStatus = replacing
+		}
+		if !keepStatus {
 			if err := validateOperatorFulfillmentTransition(&deliveryOrder, database.DeliveryStatusAssigned); err != nil {
 				return err
 			}
@@ -735,7 +791,7 @@ func (s *DeliveryService) assignDriver(deliveryID, driverID uint, replaceDriverI
 		if deliveryOrder.ActualPickupTime == nil {
 			deliveryOrder.AssignedAt = &now
 		}
-		if !replacing {
+		if !keepStatus {
 			deliveryOrder.Status = database.DeliveryStatusAssigned
 		}
 		if err := tx.Omit(clause.Associations).Save(&deliveryOrder).Error; err != nil {
@@ -773,9 +829,10 @@ func (s *DeliveryService) assignDriver(deliveryID, driverID uint, replaceDriverI
 	}
 
 	// Notify driver (operational) and customer (lifecycle) only after commit.
-	// For the guest nothing changes when another driver takes over.
+	// For the guest nothing changes when another driver takes over, or when the
+	// order was on its way before the driver was entered.
 	s.notifyDriverAssignment(&deliveryOrder, &driver)
-	if !replacing {
+	if !keepStatus {
 		s.notifyStatusChange(&deliveryOrder, database.DeliveryStatusAssigned)
 	}
 
@@ -1055,7 +1112,7 @@ func (s *DeliveryService) notifyCancellation(delivery *database.DeliveryOrder) {
 	if delivery.CustomerEmail != "" {
 		locale := guestNotificationLocale(delivery, business)
 		title, body, _ := localizedGuestMessage(
-			database.DeliveryStatusCancelled,
+			delivery.Status,
 			delivery.CancellationReason,
 			locale,
 		)
@@ -1077,6 +1134,7 @@ func (s *DeliveryService) notifyCancellation(delivery *database.DeliveryOrder) {
 	// free-form contact field and is never a venue-notice recipient.
 	if business != nil {
 		title, body := localizedOpsCancellationMessage(
+			delivery.Status,
 			delivery.DeliveryNumber,
 			delivery.CustomerName,
 			businessNotificationLocale(business),
@@ -1211,7 +1269,7 @@ func (s *DeliveryService) sendDeliveryCustomerEmail(delivery *database.DeliveryO
 	notification.TemplateData = map[string]interface{}{
 		"business_name": venue,
 		"order_number":  delivery.DeliveryNumber,
-		"tracking_url":  fmt.Sprintf("%s/delivery/%s/track", publicSiteBaseURL(), delivery.DeliveryNumber),
+		"tracking_url":  deliveryGuestURL(delivery, business, "track"),
 	}
 	s.notificationManager.SendNotification(
 		notification,
@@ -1247,7 +1305,7 @@ func (s *DeliveryService) CreateDriver(driver *database.DeliveryDriver) error {
 func (s *DeliveryService) GetDriverByBusiness(businessID, driverID uint) (*database.DeliveryDriver, error) {
 	var driver database.DeliveryDriver
 	if err := s.db.Where("id = ? AND business_id = ?", driverID, businessID).
-		Preload("Business").Preload("Staff").First(&driver).Error; err != nil {
+		First(&driver).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, ErrDriverNotFound
 		}

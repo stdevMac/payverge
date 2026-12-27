@@ -10,8 +10,8 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-// maxLayoutSeats is the highest seat count a floor plan accepts on publish.
-const maxLayoutSeats = 99
+// MaxLayoutSeats is the highest seat count a floor plan accepts on publish.
+const MaxLayoutSeats = 999
 
 // SetSeats changes the seat count together with the limits a published floor
 // plan stored on the row: reservations use the lowest of them. It reports
@@ -107,7 +107,7 @@ func patchTableInLayout(raw JSONRawMessage, table *Table, nameChanged, seatsChan
 			entry["name"] = table.Name
 		}
 		if seatsChanged {
-			seats := min(table.Capacity, maxLayoutSeats)
+			seats := min(table.Capacity, MaxLayoutSeats)
 			entry["max_capacity"] = seats
 			entry["visible_seat_count"] = seats
 			if number, ok := entry["min_capacity"].(json.Number); ok {

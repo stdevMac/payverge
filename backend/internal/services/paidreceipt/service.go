@@ -138,7 +138,7 @@ func (s *Service) raiseManualRecoveryAlert(ctx context.Context, bill *database.B
 		Title:        "Paid receipt needs manual printing",
 		Body: fmt.Sprintf(
 			"Bill %s is paid, but its final receipt was not queued. Print it manually from the bill.",
-			bill.BillNumber,
+			bill.Label(),
 		),
 		Metadata: map[string]any{
 			"settlement_source": source,
@@ -146,6 +146,7 @@ func (s *Service) raiseManualRecoveryAlert(ctx context.Context, bill *database.B
 			"queue_error":       enqueueErr.Error(),
 			"bill_id":           bill.ID,
 			"bill_number":       bill.BillNumber,
+			"display_number":    bill.DisplayNumber,
 		},
 	})
 	return err

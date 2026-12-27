@@ -45,6 +45,7 @@ import {
   getApiErrorStatus,
   getSafeApiErrorMessage,
 } from "@/utils/apiError";
+import { operatorBillDisplayNumber } from "@/lib/operatorBillNumber";
 
 // IMP-15: void + refund actions live in a single component embedded inside
 // BillDetailsModal. Two distinct dialogs (void / refund) share a single
@@ -95,6 +96,12 @@ function outcomeUnknown(err: unknown): boolean {
 function voidErrorMessage(err: unknown, t: (key: string) => string): string {
   if (getApiErrorCode(err) === "bill_void_kitchen_tickets_live") {
     return t("voidRefund.errors.kitchenTicketsLive");
+  }
+  if (getApiErrorCode(err) === "bill_void_payment_in_progress") {
+    return t("voidRefund.errors.paymentInProgress");
+  }
+  if (getApiErrorCode(err) === "bill_void_delivery_out") {
+    return t("voidRefund.errors.deliveryOut");
   }
   return getSafeApiErrorMessage(err, t("voidRefund.errors.voidFailed"));
 }
@@ -291,7 +298,7 @@ export const BillVoidRefundActions: React.FC<BillVoidRefundActionsProps> = ({
           title: t("voidRefund.pin.confirmVoidTitle"),
           description: t("voidRefund.pin.voidDescription").replace(
             "{billNumber}",
-            billRow.bill_number,
+            operatorBillDisplayNumber(billRow),
           ),
         },
       );
@@ -354,7 +361,7 @@ export const BillVoidRefundActions: React.FC<BillVoidRefundActionsProps> = ({
           title: t("voidRefund.pin.confirmRefundTitle"),
           description: t("voidRefund.pin.refundDescription").replace(
             "{billNumber}",
-            billRow.bill_number,
+            operatorBillDisplayNumber(billRow),
           ),
         },
       );
@@ -533,7 +540,7 @@ export const BillVoidRefundActions: React.FC<BillVoidRefundActionsProps> = ({
           <ModalHeader className="border-b border-warm-200/80 bg-warm-50/70 px-6 py-5 text-lg font-semibold text-ink-950">
             {t("voidRefund.voidModal.title").replace(
               "{billNumber}",
-              billRow.bill_number,
+              operatorBillDisplayNumber(billRow),
             )}
           </ModalHeader>
           <ModalBody className="space-y-3 px-6 py-5">

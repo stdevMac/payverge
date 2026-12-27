@@ -11,13 +11,10 @@ describe("guest menu submit flow (G-1/G-2/G-3)", () => {
     expect(source).toContain("buildCartSignature(tableCode, items)");
   });
 
-  it("clears the shared idempotency key only after success or a terminal key conflict", () => {
-    const clears =
-      source.match(/clearGuestOrderIdempotencyKey\(orderSubmissionRef\)/g) ||
-      [];
-    expect(clears).toHaveLength(2);
+  it("clears the shared idempotency key only after success", () => {
+    expect(source.match(/[^\w]clearOrderSubmission\(tableCode\)/g)).toHaveLength(1);
     expect(source).toMatch(
-      /await createGuestOrder\([\s\S]{0,2500}?\{ idempotencyKey \},?\s*\);[\s\S]{0,800}?clearGuestOrderIdempotencyKey\(orderSubmissionRef\)/,
+      /await createGuestOrder\([\s\S]{0,2500}?\{ idempotencyKey: submission\.key \},?\s*\);[\s\S]{0,800}?clearOrderSubmission\(tableCode\)/,
     );
   });
 
@@ -77,10 +74,10 @@ describe("guest menu submit flow (G-1/G-2/G-3)", () => {
     expect(source).not.toContain("OrderSuccessModal");
   });
 
-  it("retires a cross-table idempotency key so the next retry can proceed", () => {
-    expect(source).toContain('errorInfo.code === "idempotency_conflict"');
+  // This key's order exists: page.orderKey.test.tsx covers what follows.
+  it("says that the order arrived when its bill is now at another table", () => {
     expect(source).toMatch(
-      /errorInfo\.code === "idempotency_conflict"[\s\S]{0,240}clearGuestOrderIdempotencyKey\(orderSubmissionRef\)/,
+      /errorInfo\.code === "idempotency_conflict"[\s\S]{0,60}showEarlierOrder\(error, errorInfo\.code\)/,
     );
   });
 });

@@ -2,6 +2,7 @@ package print
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/stdevmac/payverge/backend/internal/database"
@@ -40,6 +41,61 @@ func TestBusinessPrintLanguage_ResolvesAndNormalizes(t *testing.T) {
 	}
 	if got := BusinessPrintLanguage(nil, business.ID); got != "en" {
 		t.Fatalf("nil db: want en, got %q", got)
+	}
+}
+
+// The language chosen for the venue's prints wins over the guest menu's, and
+// Spanish in Argentina is Rioplatense when nobody chose one.
+func TestBusinessPrintLanguage_ChosenAndCountry(t *testing.T) {
+	db := setupTestDB(t)
+	business := mustCreateBusiness(t, db)
+	bill := mustCreateBill(t, db, business.ID)
+	svc := NewService(db)
+	for _, tc := range []struct {
+		chosen           any
+		menu, country    string
+		want, wantFiscal string
+	}{
+		{"es-AR", "en", "US", "es-AR", "es-AR"},
+		{"en", "es", "AR", "en", "en"},
+		{nil, "es", "AR", "es-AR", "es"},
+		{nil, "es", "Argentina", "es-AR", "es"},
+		{nil, "es", "ES", "es", "es"},
+		{nil, "fr", "AR", "en", "es"},
+		{"", "es", "ES", "es", "es"},
+	} {
+		if err := db.Model(&database.Business{}).Where("id = ?", business.ID).Updates(map[string]any{
+			"print_language": tc.chosen, "default_language": tc.menu, "country": tc.country,
+		}).Error; err != nil {
+			t.Fatal(err)
+		}
+		if got := BusinessPrintLanguage(db, business.ID); got != tc.want {
+			t.Errorf("%+v: got %q", tc, got)
+		}
+		if got := svc.ChosenPrintLanguage(context.Background(), business.ID, "es"); got != tc.wantFiscal {
+			t.Errorf("%+v: fiscal ticket in %q", tc, got)
+		}
+	}
+
+	if err := db.Model(&database.Business{}).Where("id = ?", business.ID).
+		Updates(map[string]any{"print_language": "es-AR", "default_language": "en"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(bill).Updates(map[string]any{"status": database.BillStatusPaid, "paid_amount": 1100}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&database.Printer{BusinessID: business.ID, Name: "front", Role: "bill",
+		Transport: "browser", PaperWidthMM: 80, Enabled: true}).Error; err != nil {
+		t.Fatal(err)
+	}
+	job, err := svc.Enqueue(context.Background(), EnqueueParams{BusinessID: business.ID,
+		Kind: database.PrintJobKindReceipt, SourceType: "bill", SourceID: bill.ID,
+		Language: BusinessPrintLanguage(db, business.ID)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if job.PayloadHTML == nil || !strings.Contains(*job.PayloadHTML, "RECIBO") {
+		t.Fatal("an English menu still prints an English receipt")
 	}
 }
 

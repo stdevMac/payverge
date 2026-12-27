@@ -6,6 +6,7 @@
   "AUTH_SESSION_UNKNOWN": "Den här sessionen är inte längre aktiv. Logga in igen.",
   "AUTH_FORBIDDEN": "Du har inte åtkomst till den här åtgärden.",
   "DEMO_MODE_FORBIDDEN": "Den här åtgärden är avstängd i den offentliga demon. Installera din egen Payverge för att använda den; demon återställs varje natt.",
+  "DEMO_MODE_RATE_LIMITED": "Den offentliga demon begränsar hur snabbt en besökare kan göra ändringar. Vänta en minut och försök igen.",
   "AUTH_NOT_ADMIN": "Administratörsåtkomst krävs.",
   "AUTH_INSUFFICIENT_ROLE": "Din roll tillåter inte den här åtgärden.",
   "AUTH_INVALID_CREDENTIALS": "Ogiltig e-post eller lösenord.",
@@ -34,6 +35,8 @@
   "delivery_requires_zone_or_partner": "Aktivera minst en aktiv zon eller extern partnerlänk för det här uppfyllnadsläget.",
   "delivery_zone_priority_invalid": "Zonprioritet måste vara 1 eller högre.",
   "delivery_zone_priority_duplicate": "Två aktiva zoner delar samma prioritet. Ge varje zon en unik prioritet.",
+  "delivery_zone_removed": "En zon som du ändrade har tagits bort i ett annat fönster. Ta bort den här också eller ladda om sidan.",
+  "partner_links_too_many": "En partnerlänk har lagts till i ett annat fönster och högst 5 är tillåtna. Ta bort en här eller ladda om sidan.",
   "delivery_zone_estimated_time_invalid": "Zonens beräknade leveranstid måste vara större än noll.",
   "delivery_hours_invalid": "Leveranstider måste använda 24-timmarsformatet HH:MM.",
   "PAYMENT_FAILED": "Betalningen kunde inte slutföras. Försök igen.",
@@ -86,5 +89,10 @@
   "image_dimensions_too_large": "Bilden har för många pixlar. Använd en på högst {max_side} pixlar per sida och {max_megapixels} megapixlar.",
   "STAFF_ROLE_EXCEEDS_ACCESS": "Den här rollen har behörigheter som du inte har. Be ägaren att göra det.",
   "manager_required": "Be en chef att ta bort det här",
+  "online_checkout_in_progress": "En gäst betalar den här notan online just nu. Vänta på betalningen eller försök igen om några minuter. En USDC-betalning kan ta upp till en halvtimme.",
+  "delivery_moved": "Notan för den här leveransen flyttades till ett annat bord i samma ögonblick. Inget ändrades. Försök igen.",
+  "pin_not_set": "Välj din egen PIN-kod först",
+  "owner_required": "Bara ägaren kan göra detta",
+  "own_request": "Ägaren eller en annan chef måste godkänna detta",
   "order_bill_not_open": "Notan är redan betald eller stängd. Avbryt beställningen och lägg in den på en ny nota."
 }

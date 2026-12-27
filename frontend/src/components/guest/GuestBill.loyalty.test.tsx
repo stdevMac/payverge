@@ -185,6 +185,13 @@ describe("GuestBill loyalty-redemption card", () => {
       ),
     ).toBeInTheDocument();
 
+    // On a phone the button goes under the text instead of squeezing it to one
+    // letter a line.
+    const redeem = screen.getByRole("button", { name: /Use 500 pts/ });
+    expect(redeem.parentElement).toHaveClass("flex-wrap");
+    expect(redeem).toHaveClass("w-full", "whitespace-normal");
+    expect(redeem).not.toHaveClass("flex-shrink-0");
+
     // No literal placeholders or hardcoded dollar discount survive.
     expect(screen.queryByText(/\{points\}|\{discount\}|\{count\}|\{amount\}/)).toBeNull();
     expect(screen.queryByText(/\$5\.00/)).toBeNull();
@@ -302,16 +309,12 @@ describe("GuestBill loyalty-redemption card", () => {
     ).toBeInTheDocument();
     expect(screen.queryByText(/Use 500 pts/)).toBeNull();
 
-    window.sessionStorage.setItem(
-      `payverge_crypto_refused_quotes:${tryGuestBillRef(smallBill.bill)}`,
-      "[9]",
-    );
     fireEvent.click(screen.getByText(redeemButtonMatcher));
 
     // The request sends the clamped points, so the backend never deducts the
-    // surplus 300 points. It also names the USDC quote the guest turned down.
+    // surplus 300 points.
     await waitFor(() => {
-      expect(redeemPoints).toHaveBeenCalledWith("T1", 200, "B42-small", [9]);
+      expect(redeemPoints).toHaveBeenCalledWith("T1", 200, "B42-small");
     });
   });
 

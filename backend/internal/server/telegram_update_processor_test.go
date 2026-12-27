@@ -75,6 +75,7 @@ func setupTelegramUpdateProcessorTestDB(t *testing.T) (*database.Business, strin
 }
 
 func TestTelegramUpdateProcessor_BindsValidStartToken(t *testing.T) {
+	t.Setenv("PRODUCT_NAME", "Casa & Co.")
 	business, rawToken := setupTelegramUpdateProcessorTestDB(t)
 	now := time.Date(2026, 5, 11, 12, 5, 0, 0, time.UTC)
 	replies := &recordingTelegramReplySender{}
@@ -98,7 +99,7 @@ func TestTelegramUpdateProcessor_BindsValidStartToken(t *testing.T) {
 
 	require.NoError(t, err)
 	require.Len(t, replies.messages, 1)
-	assert.Contains(t, replies.messages[0], "Connected to Payverge")
+	assert.Contains(t, replies.messages[0], "Connected to Casa & Co.")
 
 	config, err := database.GetBusinessPluginConfig(business.ID, "telegram")
 	require.NoError(t, err)

@@ -50,6 +50,9 @@ func keepRedeemedPointsTx(tx *gorm.DB, bill *Bill, points int, discount, total i
 	if redeemed <= 0 || customerID == nil {
 		return nil
 	}
+	// A refund in full may have given some or all of them back already.
+	returned := min(bill.LoyaltyPointsReturned, int64(points))
+	giveBack := int64(redeemed) - bill.LoyaltyPointsReturned - (int64(points) - returned)
 	left := customerID
 	if points == 0 {
 		left = nil
@@ -58,6 +61,7 @@ func keepRedeemedPointsTx(tx *gorm.DB, bill *Bill, points int, discount, total i
 		Where("id = ? AND loyalty_points_redeemed = ? AND loyalty_redeemed_by_customer_id = ?", bill.ID, redeemed, *customerID).
 		Updates(map[string]interface{}{
 			"loyalty_points_redeemed":         points,
+			"loyalty_points_returned":         returned,
 			"loyalty_redeemed_by_customer_id": left,
 			"loyalty_discount_cents":          discount,
 			"total_amount":                    total,
@@ -69,13 +73,14 @@ func keepRedeemedPointsTx(tx *gorm.DB, bill *Bill, points int, discount, total i
 		return nil
 	}
 	bill.LoyaltyPointsRedeemed, bill.LoyaltyRedeemedByCustomerID = points, left
+	bill.LoyaltyPointsReturned = returned
 	bill.LoyaltyDiscountCents, bill.TotalAmount = discount, total
-	if points == redeemed {
+	if giveBack <= 0 {
 		return nil
 	}
 	if err := tx.Model(&CustomerBusiness{}).
 		Where("customer_id = ? AND business_id = ? AND is_active = ?", *customerID, bill.BusinessID, true).
-		Update("loyalty_points", gorm.Expr("loyalty_points + ?", redeemed-points)).Error; err != nil {
+		Update("loyalty_points", gorm.Expr("loyalty_points + ?", giveBack)).Error; err != nil {
 		return fmt.Errorf("failed to return redeemed points: %w", err)
 	}
 	return nil

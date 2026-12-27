@@ -11,6 +11,7 @@ import {
   clampPartySize,
   reconcileTableForPartySize,
 } from "../reservationFormHelpers";
+import { WholeNumberInput } from "../WholeNumberInput";
 import { isValidPhone } from "@/lib/fieldValidation";
 import {
   ReservationTimeField,
@@ -251,21 +252,12 @@ export function ReservationFormFields({
             onModeChange={onTimeEntryModeChange}
             enforceTodayMin={enforceTodayMin}
           />
-          <Input
+          <WholeNumberInput
             label={labels.duration}
-            type="number"
-            value={String(formData.duration || defaultDuration)}
+            value={formData.duration || defaultDuration}
+            emptyValue={defaultDuration}
             onValueChange={(value) =>
-              patch({
-                duration:
-                  Math.max(
-                    Number.parseInt(
-                      value || String(defaultDuration),
-                      10,
-                    ) || defaultDuration,
-                    0,
-                  ) || defaultDuration,
-              })
+              patch({ duration: value || defaultDuration })
             }
             endContent={
               <span className="text-sm text-ink-500">{labels.minutes}</span>

@@ -6,6 +6,7 @@
   "AUTH_SESSION_UNKNOWN": "Diese Sitzung ist nicht mehr aktiv. Bitte melden Sie sich erneut an.",
   "AUTH_FORBIDDEN": "Sie haben keinen Zugriff auf diese Aktion.",
   "DEMO_MODE_FORBIDDEN": "Diese Aktion ist in der öffentlichen Demo deaktiviert. Installieren Sie Ihr eigenes Payverge, um sie zu nutzen; die Demo wird jede Nacht zurückgesetzt.",
+  "DEMO_MODE_RATE_LIMITED": "In der öffentlichen Demo kann ein Besucher nur eine begrenzte Zahl von Änderungen pro Minute vornehmen. Warten Sie eine Minute und versuchen Sie es erneut.",
   "AUTH_NOT_ADMIN": "Administratorzugriff ist erforderlich.",
   "AUTH_INSUFFICIENT_ROLE": "Ihre Rolle erlaubt diese Aktion nicht.",
   "AUTH_INVALID_CREDENTIALS": "Ungültige E-Mail oder Passwort.",
@@ -34,6 +35,8 @@
   "delivery_requires_zone_or_partner": "Aktivieren Sie mindestens eine aktive Zone oder einen externen Partnerlink für diesen Erfüllungsmodus.",
   "delivery_zone_priority_invalid": "Die Zonenpriorität muss 1 oder höher sein.",
   "delivery_zone_priority_duplicate": "Zwei aktive Zonen teilen sich dieselbe Priorität. Geben Sie jeder Zone eine eindeutige Priorität.",
+  "delivery_zone_removed": "Eine geänderte Zone wurde in einem anderen Fenster gelöscht. Entfernen Sie sie auch hier oder laden Sie die Seite neu.",
+  "partner_links_too_many": "In einem anderen Fenster wurde ein Partnerlink hinzugefügt, höchstens 5 sind möglich. Entfernen Sie hier einen oder laden Sie die Seite neu.",
   "delivery_zone_estimated_time_invalid": "Die geschätzte Lieferzeit der Zone muss größer als null sein.",
   "delivery_hours_invalid": "Lieferzeiten müssen das 24-Stunden-Format HH:MM verwenden.",
   "PAYMENT_FAILED": "Die Zahlung konnte nicht abgeschlossen werden. Bitte versuchen Sie es erneut.",
@@ -86,5 +89,10 @@
   "image_dimensions_too_large": "Dieses Bild hat zu viele Pixel. Verwenden Sie eines mit höchstens {max_side} Pixeln pro Seite und {max_megapixels} Megapixeln.",
   "STAFF_ROLE_EXCEEDS_ACCESS": "Diese Rolle enthält Berechtigungen, die Sie nicht haben. Bitten Sie den Inhaber, dies zu tun.",
   "manager_required": "Bitte einen Manager, das zu entfernen",
+  "online_checkout_in_progress": "Ein Gast bezahlt diese Rechnung gerade online. Warten Sie auf diese Zahlung oder versuchen Sie es in ein paar Minuten erneut. Eine USDC-Zahlung kann bis zu einer halben Stunde dauern.",
+  "delivery_moved": "Die Rechnung dieser Lieferung wurde im selben Moment auf einen anderen Tisch verschoben. Es wurde nichts geändert. Versuchen Sie es erneut.",
+  "pin_not_set": "Legen Sie zuerst Ihre eigene PIN fest",
+  "owner_required": "Das kann nur der Inhaber",
+  "own_request": "Das muss der Inhaber oder ein anderer Manager genehmigen",
   "order_bill_not_open": "Die Rechnung ist bereits bezahlt oder geschlossen. Stornieren Sie diese Bestellung und erfassen Sie sie auf einer neuen Rechnung."
 }

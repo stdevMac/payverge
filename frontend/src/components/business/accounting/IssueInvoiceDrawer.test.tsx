@@ -207,7 +207,7 @@ describe("IssueInvoiceDrawer", () => {
   it("issues a bill via the mutation after receiver confirm, then success banner and drops the row", async () => {
     mockIssueMutate.mockImplementation(
       (
-        _args: { billId: number },
+        _args: { bill: unknown },
         opts?: { onSuccess?: () => void },
       ) => {
         opts?.onSuccess?.();
@@ -227,7 +227,7 @@ describe("IssueInvoiceDrawer", () => {
     fireEvent.click(screen.getByTestId("issue-confirm"));
 
     expect(mockIssueMutate).toHaveBeenCalledWith(
-      expect.objectContaining({ billId: 101 }),
+      expect.objectContaining({ bill: 101 }),
       expect.objectContaining({ onSuccess: expect.any(Function) }),
     );
 
@@ -246,7 +246,7 @@ describe("IssueInvoiceDrawer", () => {
   it("is no longer dirty after a successful issuance", async () => {
     mockIssueMutate.mockImplementation(
       (
-        _args: { billId: number },
+        _args: { bill: unknown },
         opts?: { onSuccess?: () => void },
       ) => {
         opts?.onSuccess?.();
@@ -288,7 +288,7 @@ describe("IssueInvoiceDrawer", () => {
   ])("translates issue failure %s %s", async (status, code, expected) => {
     mockIssueMutate.mockImplementation(
       (
-        _args: { billId: number },
+        _args: { bill: unknown },
         opts?: { onError?: (err: Error) => void },
       ) => {
         opts?.onError?.(
@@ -344,7 +344,7 @@ describe("IssueInvoiceDrawer", () => {
   it("names the already-invoiced conflict when issuing by ID hits a live receipt", async () => {
     mockIssueMutate.mockImplementation(
       (
-        _args: { billId: number },
+        _args: { bill: unknown },
         opts?: { onError?: (err: unknown) => void },
       ) => {
         const err = new Error(
@@ -396,7 +396,7 @@ describe("IssueInvoiceDrawer", () => {
   ])("explains a %s %s refusal", async (status, code, message) => {
     mockIssueMutate.mockImplementation(
       (
-        _args: { billId: number },
+        _args: { bill: unknown },
         opts?: { onError?: (err: unknown) => void },
       ) => opts?.onError?.({ response: { status, data: { error: "x", code } } }),
     );
@@ -475,7 +475,7 @@ describe("IssueInvoiceDrawer", () => {
     );
     fireEvent.click(screen.getByTestId("issue-confirm"));
     expect(mockIssueMutate).toHaveBeenCalledWith(
-      expect.objectContaining({ billId: 201, reissueOf: 909 }),
+      expect.objectContaining({ bill: 201, reissueOf: 909 }),
       expect.any(Object),
     );
   });
@@ -569,7 +569,7 @@ describe("IssueInvoiceDrawer", () => {
   it("reveals collapsed issue-by-ID fallback and issues by numeric id", async () => {
     mockIssueMutate.mockImplementation(
       (
-        _args: { billId: number },
+        _args: { bill: unknown },
         opts?: { onSuccess?: () => void },
       ) => {
         opts?.onSuccess?.();
@@ -601,7 +601,7 @@ describe("IssueInvoiceDrawer", () => {
     fireEvent.click(screen.getByTestId("issue-confirm"));
 
     expect(mockIssueMutate).toHaveBeenCalledWith(
-      { billId: 777, receiver: undefined },
+      { bill: { displayNumber: 777 }, receiver: undefined },
       expect.objectContaining({ onSuccess: expect.any(Function) }),
     );
 

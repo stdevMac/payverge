@@ -84,7 +84,9 @@ export default function LogbookView({
         <LabelledSelect
           label={labels.categoryLabel}
           selectedKeys={[category]}
-          onChange={(e) => setCategory(e.target.value as ShiftNoteCategory)}
+          onChange={(e) =>
+              e.target.value && setCategory(e.target.value as ShiftNoteCategory)
+            }
           className="mb-3"
         >
           {CATEGORY_ORDER.map((key) => (

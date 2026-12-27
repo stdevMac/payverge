@@ -32,14 +32,23 @@
       "photo_weak": "Esta foto necesita una nueva toma — arreglala antes de publicar.",
       "needs_caption": "Agregá un texto antes de compartir o descargar.",
       "preview_rendering": "La vista previa todavía se está renderizando — intentalo en un momento.",
-      "caption_loading": "El texto todavía se está escribiendo — esperá antes de exportar."
+      "caption_loading": "El texto todavía se está escribiendo — esperá antes de exportar.",
+      "photo_broken": "Esta foto no cargó — arreglala antes de exportar.",
+      "caption_failed": "El texto falló — reintentalo antes de exportar."
     },
     "localExportHint": "Exportar y compartir quedan en este dispositivo — Payverge no publica por vos.",
     "photoLoadFailed": "Esta foto no cargó — reintentá la vista previa o abrí el editor para regenerar.",
     "tips": {
       "happyHour": "Publicá antes de {window} — tu franja más tranquila.",
-      "happyHourWithPct": "Publicá antes de {window} — {pct}% por debajo de tus ventas promedio."
-    }
+      "happyHourWithPct": "Publicá antes de {window} — {pct}% por debajo de tus ventas promedio.",
+      "happyHourOffer": "Combiná con tu oferta \"{offer}\" ({discount}) durante {window}.",
+      "winBack": "{count} invitados con opt-in no visitan hace 30+ días — combiná esta publicación con un mensaje en CRM.",
+      "winBackOne": "1 invitado con opt-in no visita hace 30+ días — combiná esta publicación con un mensaje en CRM."
+    },
+    "copyCaptionSuccess": "Texto copiado — pegalo al publicar.",
+    "winBackOutreachSuccess": "Mensaje copiado — pegalo en email o SMS.",
+    "shareSuccess": "Compartido — pegá el texto si la app no lo incluyó.",
+    "shareFallbackSuccess": "Descargado y texto copiado — pegalo al publicar."
   },
   "outcome": {
     "title": "¿Se publicó este post?",
@@ -237,7 +246,8 @@
     },
     "previewBrokenHint": "La vista previa falló — la foto puede estar bloqueada o dañada. Reintentá arriba, regenerá con IA o limpiá tu propia foto.",
     "previewBrokenNoGenerate": "Reintentá la vista previa o elegí otra foto de la galería o subiendo una.",
-    "cleanupHint": "Mejorá la luz y limpiá el fondo de tu propia foto. Sigue siendo tu plato."
+    "cleanupHint": "Mejorá la luz y limpiá el fondo de tu propia foto. Sigue siendo tu plato.",
+    "exportPreviewBroken": "Arreglá la vista previa antes de descargar: la exportación se bloquea mientras esté rota."
   },
   "discard": {
     "body": "Tenés cambios que se van a perder si cerrás esta publicación."
@@ -278,7 +288,11 @@
     "masterHint": "Desactivalas para dejar de generar nuevas ideas de post.",
     "descriptions": {
       "featured_dish": "Destacá tus platos más rentables y más vendidos.",
-      "offer": "Mostrá tus ofertas activas a los clientes mientras duren."
+      "offer": "Mostrá tus ofertas activas a los clientes mientras duren.",
+      "happy_hour": "Llená tus horarios más flojos con una oferta por tiempo limitado.",
+      "move_item": "Impulsá platos rentables que se venden poco.",
+      "win_back": "Llegá a clientes que dejaron de venir y aceptaron recibir novedades.",
+      "combo_deal": "Promocioná tus combos como pedidos fáciles de mayor valor."
     }
   },
   "settings": {
@@ -425,5 +439,10 @@
   },
   "guestLink": {
     "copySuccess": "Enlace de invitado copiado — compartilo o usalo en materiales impresos."
+  },
+  "why": {
+    "factors": {
+      "weak_signal_value": "Solo {count} pedidos — tomalo como una pista, no como una tendencia"
+    }
   }
 }

@@ -29,6 +29,7 @@ import {
   type NavTabDef,
   type RecordDef,
 } from "./commandRegistry";
+import { operatorBillDisplayNumber } from "@/lib/operatorBillNumber";
 
 /**
  * Canonical, ordered tab registry for the palette. Mirrors the sidebar's
@@ -273,9 +274,10 @@ export function CommandPaletteProvider({
             if (!bill?.id) continue;
             const tableBit =
               bill.table_name || bill.table?.name || bill.table?.table_code || "";
+            const number = operatorBillDisplayNumber(bill);
             const label = tableBit
-              ? `${t("commandPalette.bill")} #${bill.id} · ${tableBit}`
-              : `${t("commandPalette.bill")} #${bill.id}`;
+              ? `${t("commandPalette.bill")} #${number} · ${tableBit}`
+              : `${t("commandPalette.bill")} #${number}`;
             defs.push({
               id: `bill:${bill.id}`,
               tabKey: "bills",
@@ -283,7 +285,7 @@ export function CommandPaletteProvider({
               label,
               description: t("commandPalette.openBill"),
               keywords: [
-                String(bill.id),
+                number,
                 bill.bill_number || "",
                 bill.status || "",
                 bill.table_name || "",

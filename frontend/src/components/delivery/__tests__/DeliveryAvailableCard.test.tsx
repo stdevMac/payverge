@@ -292,7 +292,10 @@ describe("DeliveryAvailableCard", () => {
 
   it.each([
     { fees: [2500, 4000], shown: /^Starting at .?\$2,500\.00/ },
-    { fees: [0, 4000], shown: /^Starting at .?\$0\.00/ },
+    {
+      fees: [0, 5000, 4000],
+      shown: /^Free delivery in some areas, from .?\$4,000\.00.? in others$/,
+    },
     { fees: [0, 0], shown: /^Free delivery$/ },
   ])("takes the starting fee from the zones, not a zero flat fee: $fees", ({ fees, shown }) => {
     render(
@@ -620,6 +623,11 @@ describe("DeliveryAvailableCard address-specific quote and edit", () => {
     expect(screen.getByText(/7\.5/)).toBeInTheDocument();
     expect(screen.getByText(/About 35 minutes/i)).toBeInTheDocument();
     expect(screen.getByTestId("delivery-quote-meta")).toHaveTextContent(/Quoted for 9 Market St/i);
+    // The country by its name, not by the code the form keeps.
+    expect(screen.getByTestId("delivery-quote-meta")).toHaveTextContent(
+      "United Arab Emirates",
+    );
+    expect(screen.getByTestId("delivery-quote-meta")).not.toHaveTextContent(/\bAE\b/);
     expect(screen.getByTestId("delivery-quote-meta")).toHaveTextContent(/Recheck your address/i);
   });
 

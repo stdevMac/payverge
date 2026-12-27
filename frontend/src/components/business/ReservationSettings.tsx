@@ -9,7 +9,6 @@ import React, {
 import Link from "next/link";
 import toast from "react-hot-toast";
 import {
-  Input,
   Button,
   SelectItem,
 } from "@nextui-org/react";
@@ -28,7 +27,9 @@ import ExternalPartnerLinksEditor, {
   arePartnerLinksComplete,
   MAX_PARTNER_LINKS,
 } from "./ExternalPartnerLinksEditor";
-import { parseIntegerInput } from "./reservationSettingsParsers";
+import { WholeNumberInput } from "./WholeNumberInput";
+import { partnerLinksBase } from "@/lib/partnerLinksBase";
+import type { ExternalPartnerLink } from "@/api/delivery";
 import { reservationErrorMessage } from "./reservationFormHelpers";
 import { PremiumPanel } from "./premium";
 import SaveBar from "./SaveBar";
@@ -88,6 +89,8 @@ export default function ReservationSettings({
   const [baseline, setBaseline] = useState<string | null>(null);
   // Fields of a failed save, sent again with the next one.
   const resendRef = useRef<string[]>([]);
+  // The partner links of failed saves, which may have arrived.
+  const failedLinksRef = useRef<ExternalPartnerLink[] | null>(null);
   const settingsA11yId = useId();
 
   const hasChanges = useMemo(() => {
@@ -144,6 +147,7 @@ export default function ReservationSettings({
       setSettings(normalized);
       setBaseline(JSON.stringify(normalized));
       resendRef.current = [];
+      failedLinksRef.current = null;
     } catch (error) {
       console.error("[ReservationSettings] Failed to load settings:", error);
       // Surface a retryable error instead of an indefinite "Loading…" spinner.
@@ -182,14 +186,19 @@ export default function ReservationSettings({
     setSaving(true);
     // Never the whole form: another window may have changed the rest, or
     // switched reservations off.
-    const changed = changedFields(
-      settings,
-      JSON.parse(baseline) as ReservationSettingsType,
-      resendRef.current,
-    );
+    const loaded = JSON.parse(baseline) as ReservationSettingsType;
+    const changed: Parameters<typeof reservationAPI.updateSettings>[1] =
+      changedFields(settings, loaded, resendRef.current);
+    if (changed.external_partner_links) {
+      changed.external_partner_links_base = partnerLinksBase(
+        loaded.external_partner_links ?? [],
+        failedLinksRef.current,
+      );
+    }
     try {
       const savedSettings = await reservationAPI.updateSettings(businessId, changed);
       resendRef.current = [];
+      failedLinksRef.current = null;
       const normalized = {
         ...savedSettings,
         external_partner_links: savedSettings.external_partner_links || [],
@@ -204,9 +213,15 @@ export default function ReservationSettings({
     } catch (error) {
       console.error("Failed to save settings:", error);
       resendRef.current = Object.keys(changed);
+      if (changed.external_partner_links) {
+        failedLinksRef.current = [
+          ...(failedLinksRef.current ?? []),
+          ...changed.external_partner_links,
+        ];
+      }
       // Preserve the backend's reason (e.g. a validation detail) rather than a
       // generic "couldn't save" that hides why.
-      toast.error(reservationErrorMessage(error, t("saveError")));
+      toast.error(reservationErrorMessage(error, t("saveError"), currentLocale));
     } finally {
       setSaving(false);
     }
@@ -285,35 +300,29 @@ export default function ReservationSettings({
             {t("capacity")}
           </h4>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <Input
+            <WholeNumberInput
               label={t("minPartySize")}
-              type="number"
-              value={settings.min_party_size.toString()}
+              value={settings.min_party_size}
               onValueChange={(value) =>
                 setSettings({
                   ...settings,
-                  min_party_size: parseIntegerInput(value, settings.min_party_size),
+                  min_party_size: value,
                 })
               }
-              min={1}
-              max={settings.max_party_size}
               description={t("minPartySizeDesc")}
               classNames={{
                 ...reservationSettingsInputClassNames,
               }}
             />
-            <Input
+            <WholeNumberInput
               label={t("maxPartySize")}
-              type="number"
-              value={settings.max_party_size.toString()}
+              value={settings.max_party_size}
               onValueChange={(value) =>
                 setSettings({
                   ...settings,
-                  max_party_size: parseIntegerInput(value, settings.max_party_size),
+                  max_party_size: value,
                 })
               }
-              min={settings.min_party_size}
-              max={100}
               description={t("maxPartySizeDesc")}
               classNames={{
                 ...reservationSettingsInputClassNames,
@@ -328,18 +337,15 @@ export default function ReservationSettings({
             {t("bookingWindow")}
           </h4>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <Input
+            <WholeNumberInput
               label={t("maxAdvanceDays")}
-              type="number"
-              value={settings.max_advance_days.toString()}
+              value={settings.max_advance_days}
               onValueChange={(value) =>
                 setSettings({
                   ...settings,
-                  max_advance_days: parseIntegerInput(value, settings.max_advance_days),
+                  max_advance_days: value,
                 })
               }
-              min={1}
-              max={365}
               endContent={
                 <span className={reservationSettingsUnitClass}>
                   {t("days")}
@@ -350,18 +356,15 @@ export default function ReservationSettings({
                 ...reservationSettingsInputClassNames,
               }}
             />
-            <Input
+            <WholeNumberInput
               label={t("defaultDuration")}
-              type="number"
-              value={settings.default_duration.toString()}
+              value={settings.default_duration}
               onValueChange={(value) =>
                 setSettings({
                   ...settings,
-                  default_duration: parseIntegerInput(value, settings.default_duration),
+                  default_duration: value,
                 })
               }
-              min={30}
-              max={480}
               endContent={
                 <span className={reservationSettingsUnitClass}>
                   {t("minutes")}
@@ -380,59 +383,51 @@ export default function ReservationSettings({
             {t("slotCadenceHeader")}
           </h4>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <Input
+            <WholeNumberInput
               label={t("minAdvanceNotice")}
-              type="number"
-              value={settings.min_advance_minutes.toString()}
+              value={settings.min_advance_minutes}
               onValueChange={(value) =>
                 setSettings({
                   ...settings,
-                  min_advance_minutes: parseIntegerInput(value, settings.min_advance_minutes),
+                  min_advance_minutes: value,
                 })
               }
-              min={0}
               endContent={<span className={reservationSettingsUnitClass}>{t("minutesUnit")}</span>}
               classNames={reservationSettingsInputClassNames}
             />
-            <Input
+            <WholeNumberInput
               label={t("slotInterval")}
-              type="number"
-              value={settings.slot_interval_minutes.toString()}
+              value={settings.slot_interval_minutes}
               onValueChange={(value) =>
                 setSettings({
                   ...settings,
-                  slot_interval_minutes: parseIntegerInput(value, settings.slot_interval_minutes),
+                  slot_interval_minutes: value,
                 })
               }
-              min={5}
               endContent={<span className={reservationSettingsUnitClass}>{t("minutesUnit")}</span>}
               classNames={reservationSettingsInputClassNames}
             />
-            <Input
+            <WholeNumberInput
               label={t("serviceBuffer")}
-              type="number"
-              value={settings.service_buffer_minutes.toString()}
+              value={settings.service_buffer_minutes}
               onValueChange={(value) =>
                 setSettings({
                   ...settings,
-                  service_buffer_minutes: parseIntegerInput(value, settings.service_buffer_minutes),
+                  service_buffer_minutes: value,
                 })
               }
-              min={0}
               endContent={<span className={reservationSettingsUnitClass}>{t("minutesUnit")}</span>}
               classNames={reservationSettingsInputClassNames}
             />
-            <Input
+            <WholeNumberInput
               label={t("maxCoversPerSlot")}
-              type="number"
-              value={settings.max_covers_per_slot.toString()}
+              value={settings.max_covers_per_slot}
               onValueChange={(value) =>
                 setSettings({
                   ...settings,
-                  max_covers_per_slot: parseIntegerInput(value, settings.max_covers_per_slot),
+                  max_covers_per_slot: value,
                 })
               }
-              min={0}
               description={t("maxCoversPerSlotDesc")}
               classNames={reservationSettingsInputClassNames}
             />
@@ -520,7 +515,6 @@ export default function ReservationSettings({
                     : t("approvalModeAuto")
                 }
                 descriptionId={`${settingsA11yId}-approval-desc`}
-                disallowEmptySelection
                 selectedKeys={[settings.approval_mode]}
                 onChange={(e) => {
                   // Guard the empty-deselection event NextUI can still emit:
@@ -569,18 +563,15 @@ export default function ReservationSettings({
               />
             </div>
             {settings.allow_cancellation && (
-              <Input
+              <WholeNumberInput
                 label={t("cancellationDeadline")}
-                type="number"
-                value={settings.cancellation_deadline.toString()}
+                value={settings.cancellation_deadline}
                 onValueChange={(value) =>
                   setSettings({
                     ...settings,
-                    cancellation_deadline: parseIntegerInput(value, settings.cancellation_deadline),
+                    cancellation_deadline: value,
                   })
                 }
-                min={1}
-                max={168}
                 endContent={
                   <span className={reservationSettingsUnitClass}>
                     {t("hours")}
@@ -590,17 +581,15 @@ export default function ReservationSettings({
                 classNames={reservationSettingsInputClassNames}
               />
             )}
-            <Input
+            <WholeNumberInput
               label={t("noShowGracePeriod")}
-              type="number"
-              value={settings.no_show_grace_minutes.toString()}
+              value={settings.no_show_grace_minutes}
               onValueChange={(value) =>
                 setSettings({
                   ...settings,
-                  no_show_grace_minutes: parseIntegerInput(value, settings.no_show_grace_minutes),
+                  no_show_grace_minutes: value,
                 })
               }
-              min={0}
               endContent={<span className={reservationSettingsUnitClass}>{t("minutesUnit")}</span>}
               classNames={reservationSettingsInputClassNames}
             />
@@ -669,18 +658,15 @@ export default function ReservationSettings({
               />
             </div>
             {settings.send_reminder_email && (
-              <Input
+              <WholeNumberInput
                 label={t("reminderHoursBefore")}
-                type="number"
-                value={settings.reminder_hours_before.toString()}
+                value={settings.reminder_hours_before}
                 onValueChange={(value) =>
                   setSettings({
                     ...settings,
-                    reminder_hours_before: parseIntegerInput(value, settings.reminder_hours_before),
+                    reminder_hours_before: value,
                   })
                 }
-                min={1}
-                max={168}
                 endContent={
                   <span className={reservationSettingsUnitClass}>
                     {t("hours")}

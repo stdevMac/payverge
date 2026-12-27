@@ -24,7 +24,21 @@ afterEach(() => {
   mockFetchDemoTables.mockReset();
 });
 
+let mockPath = "/dashboard";
+jest.mock("next/navigation", () => ({ usePathname: () => mockPath }));
+
 describe("DemoBanner", () => {
+  it("follows the guest's language on diner pages and not on the dashboard", () => {
+    setInstanceForTests(instance({ enabled: true, mode: true, reset_utc: "03:00" }));
+    mockPath = "/t/ABC123";
+    const guest = render(<DemoBanner requestLocale="es" />);
+    expect(screen.getByRole("region")).toHaveTextContent(/demo pública/i);
+    guest.unmount();
+    mockPath = "/dashboard";
+    render(<DemoBanner requestLocale="es" />);
+    expect(screen.getByRole("region", { name: "Public demo notice" })).toBeInTheDocument();
+  });
+
   it("renders nothing on a normal install", () => {
     setInstanceForTests(instance({ enabled: true, mode: false }));
     const { container } = render(<DemoBanner />);

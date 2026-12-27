@@ -31,6 +31,7 @@ import (
 // IMP-15 actions in the timeline alongside item voids and bill closures.
 const (
 	BillHistoryEventBillVoided      = "bill.voided"
+	BillHistoryEventCryptoPaused    = "bill.crypto_paused"
 	BillHistoryEventPaymentRecorded = "payment.recorded"
 	BillHistoryEventPaymentRefunded = "payment.refunded"
 )
@@ -61,6 +62,12 @@ const PaymentRefundStaleAfter = 5 * time.Minute
 // against (#704 — same class as the merged-away bill 1132, different door).
 // The same rule CloseBillWithHistory and ClearTable apply on their doors.
 var ErrBillVoidLiveKitchenTickets = errors.New("bill still has live kitchen tickets; bump or cancel them before voiding")
+
+// ErrBillVoidPaymentOnItsWay is returned while a guest is paying the bill with
+// USDC. The transfer cannot be stopped, so it would reach a voided bill and
+// staff would have to send it back by hand. The bill takes no new USDC payment
+// after this refusal, so the void goes through within CryptoQuotePauseDuration.
+var ErrBillVoidPaymentOnItsWay = errors.New("a guest is paying this bill with USDC right now")
 
 // MarkPaymentRefundPending atomically claims a confirmed payment for an
 // external provider refund. The PSP call happens outside this transaction, but
@@ -174,7 +181,8 @@ func ListUnreportedInterruptedRefunds(ctx context.Context, cutoff time.Time, lim
 
 // VoidBill marks an unpaid bill as voided and appends a history event. It
 // refuses to operate on bills with confirmed payments — those must go through
-// RefundBillPayment first (one call per payment row).
+// RefundBillPayment first (one call per payment row). A delivery on the bill that
+// has not left yet is called off with it.
 func VoidBill(billID uint, actor, reason string) (*Bill, error) {
 	trimmedReason := strings.TrimSpace(reason)
 	if trimmedReason == "" {
@@ -182,6 +190,7 @@ func VoidBill(billID uint, actor, reason string) (*Bill, error) {
 	}
 
 	var result *Bill
+	var calledOff []DeliveryOrder
 	err := db.Transaction(func(tx *gorm.DB) error {
 		var bill Bill
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&bill, billID).Error; err != nil {
@@ -218,8 +227,16 @@ func VoidBill(billID uint, actor, reason string) (*Bill, error) {
 			return ErrBillVoidLiveKitchenTickets
 		}
 
-		beforeStatus := bill.Status
 		now := time.Now()
+		reserved, err := billReservationsTx(tx, &bill, reservationsBeside{}, now)
+		if err != nil {
+			return err
+		}
+		if reserved.anyOpened() {
+			return ErrBillVoidPaymentOnItsWay
+		}
+
+		beforeStatus := bill.Status
 		updates := map[string]interface{}{
 			"status":     BillStatusVoided,
 			"closed_at":  &now,
@@ -228,16 +245,19 @@ func VoidBill(billID uint, actor, reason string) (*Bill, error) {
 		if err := updateBillLifecycleTx(tx, bill.ID, updates); err != nil {
 			return fmt.Errorf("failed to mark bill voided: %w", err)
 		}
+		// B-7: voiding the bill orphans its pending orders and its delivery the
+		// same way a close does — call them off in the same transaction.
+		if calledOff, err = cancelPendingOrdersForClosedBillTx(tx, &bill, actor, true); err != nil {
+			return err
+		}
+		// Nobody can pay a voided bill any more.
+		if err := releaseBillReservationsTx(tx, bill.ID, now); err != nil {
+			return err
+		}
 
 		// The bill is unpaid (VoidBill refuses bills with captured money), so any
 		// points the guest redeemed on it come back.
 		if err := ReturnRedeemedPointsTx(tx, &bill); err != nil {
-			return err
-		}
-
-		// B-7: voiding the bill orphans its pending orders the same way a
-		// close does — cancel them in the same transaction.
-		if err := cancelPendingOrdersForClosedBillTx(tx, &bill, actor); err != nil {
 			return err
 		}
 
@@ -266,6 +286,12 @@ func VoidBill(billID uint, actor, reason string) (*Bill, error) {
 		result = &refreshed
 		return nil
 	})
+	if errors.Is(err, ErrBillVoidPaymentOnItsWay) {
+		pauseCryptoQuotes(billID, nil, actor)
+	}
+	if err == nil {
+		notifyDeliveriesCalledOff(calledOff)
+	}
 	return result, err
 }
 
@@ -651,10 +677,10 @@ func ListCompVoidAuditForBill(billID uint, limit int) ([]CompVoidAudit, error) {
 }
 
 // SettledBillRefundCents returns how much of a paid or closed bill went back to
-// the guests, or 0. It reads payments only when less than the total is left on
-// the bill, so an ordinary paid bill costs no query. A bill that was closed
-// before it was paid in full lacks money too, so no more counts than the
-// refunded payments held.
+// the guests, by a refund or a dispute, or 0. It reads payments only when less
+// than the total is left on the bill, so an ordinary paid bill costs no query. A
+// bill that was closed before it was paid in full lacks money too, so no more
+// counts than the refunded payments held.
 func SettledBillRefundCents(db *gorm.DB, bill *Bill) (int64, error) {
 	if bill.Status != BillStatusPaid && bill.Status != BillStatusClosed {
 		return 0, nil
@@ -663,15 +689,19 @@ func SettledBillRefundCents(db *gorm.DB, bill *Bill) (int64, error) {
 	if missing <= billPaymentAmountTolerance {
 		return 0, nil
 	}
-	// A payment refunded in steps has its amount lowered to what is left, and
-	// the steps added up in provider_refunded_cents.
+	// Refunds in steps and disputes lower the amount of a payment and add up in
+	// their own columns. A refund by staff or a full reversal leaves on the
+	// payment the amount it took. The bill never counted a double payment.
 	var refunded int64
 	err := db.Raw(`SELECT CAST(COALESCE((
-			SELECT SUM(CASE WHEN status = ? AND amount > provider_refunded_cents THEN amount ELSE provider_refunded_cents END)
-			FROM payments WHERE bill_id = ? AND (status = ? OR provider_refunded_cents > 0)
+			SELECT SUM(provider_refunded_cents + provider_disputed_cents + CASE WHEN status IN ? THEN amount ELSE 0 END)
+			FROM payments WHERE bill_id = ? AND NOT EXISTS (
+				SELECT 1 FROM alternative_payments trackers
+				WHERE trackers.bill_id = payments.bill_id AND trackers.resolution_reason = ?
+					AND payments.tx_hash = 'plugin_' || trackers.participant_addr)
 		), 0) + COALESCE((
 			SELECT SUM(amount) FROM alternative_payments WHERE bill_id = ? AND status = ?
-		), 0) AS BIGINT)`, PaymentStatusRefunded, bill.ID, PaymentStatusRefunded, bill.ID, AltPaymentStatusRefunded).Scan(&refunded).Error
+		), 0) AS BIGINT)`, ReversedOrRefundedPaymentStatuses, bill.ID, SplitShareDoublePaidReason, bill.ID, AltPaymentStatusRefunded).Scan(&refunded).Error
 	if err != nil {
 		return 0, err
 	}

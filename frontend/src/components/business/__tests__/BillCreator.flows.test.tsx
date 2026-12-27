@@ -864,6 +864,37 @@ describe("BillCreator authoritative quote gate", () => {
   });
 });
 
+describe("BillCreator new bill in one request", () => {
+  it("creates the bill and its order together", async () => {
+    primeHappyLoad([]);
+    mockCreateBill.mockResolvedValue({ bill: { id: 99 }, order: { id: 5 } });
+    const onBillCreated = jest.fn();
+    render(
+      <BillCreator
+        isOpen
+        onClose={jest.fn()}
+        businessId={1}
+        onBillCreated={onBillCreated}
+        initialTableId={8}
+      />,
+    );
+    fireEvent.click(await screen.findByText("Burger"));
+    fireEvent.click(await screen.findByText(/billCreator\.buttons\.createBill/));
+    await screen.findByTestId("bill-creator-success");
+    expect(
+      screen.getByText("billCreator.success.sentToKitchen"),
+    ).toBeInTheDocument();
+    expect(mockCreateBill.mock.calls[0][1]).toMatchObject({
+      table_id: 8,
+      send_to_kitchen: true,
+      items: [{ menu_item_id: "item-1", special_requests: "" }],
+    });
+    expect(mockCreateOrder).not.toHaveBeenCalled();
+    expect(onBillCreated).toHaveBeenCalled();
+  });
+});
+
+// A server from before send_to_kitchen answers without an order.
 describe("BillCreator kitchen resend", () => {
   async function createWithFailedOrder(onClose = jest.fn()) {
     primeHappyLoad([]);

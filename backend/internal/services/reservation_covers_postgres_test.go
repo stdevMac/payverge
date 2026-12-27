@@ -382,8 +382,10 @@ func TestReservationConcurrentGuestRetriesSaveOneBooking(t *testing.T) {
 // reservationCreateRefusedForCapacity matches every wording the service uses
 // to refuse a booking or edit for lack of room: the locked recheck ("no longer
 // available"), the create pre-check ("no availability") and the update
-// pre-check ("no tables are available"). The HTTP layer turns them into the
-// reservation_slot_unavailable and reservation_no_tables codes.
+// pre-check ("no tables are available", or the covers limit when that is what
+// stands in the way). The HTTP layer turns them into the
+// reservation_slot_unavailable, reservation_no_tables and
+// reservation_covers_limit codes.
 func reservationCreateRefusedForCapacity(err error) bool {
 	if err == nil {
 		return false
@@ -391,7 +393,8 @@ func reservationCreateRefusedForCapacity(err error) bool {
 	msg := err.Error()
 	return strings.Contains(msg, "no longer available") ||
 		strings.Contains(msg, "no availability") ||
-		strings.Contains(msg, "no tables are available")
+		strings.Contains(msg, "no tables are available") ||
+		msg == humanizeReservationReason("covers_limit")
 }
 
 // TestReservationConcurrentBookingsUseEveryFreeTable: bookings made at the same

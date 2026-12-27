@@ -24,7 +24,6 @@ import {
 import { Business } from "../../api/business";
 import { Order, OrderItem, getGuestOrdersByBillNumber, guestCancelOrder, parseOrderItems } from "../../api/orders";
 import { usePolling } from "../../hooks/usePolling";
-import { useInstance } from "@/hooks/useInstance";
 import { useGuestItemTranslations } from "@/hooks/useGuestItemTranslations";
 import AskForBill from "./AskForBill";
 import PaymentSection from "./PaymentSection";
@@ -42,7 +41,6 @@ import CurrencyConverter, { CurrencyPrice } from "../common/CurrencyConverter";
 import { useCustomerAuth } from "../../contexts/CustomerAuthContext";
 import { crmAPI, CustomerBusiness } from "../../api/crm";
 import { redeemPoints, undoRedemption, getLoyaltyRate } from "../../api/loyalty";
-import { readRefusedCryptoQuotes } from "../../lib/cryptoPaymentResume";
 import { checkInCustomerToTable } from "../../api/customerTable";
 import {
   chargesWholeUnits,
@@ -107,10 +105,9 @@ const GuestBill: React.FC<GuestBillProps> = ({
 
   const { t, currentLanguage } = useGuestTranslation();
   const moneyLocale = normalizeGuestLocale(currentLanguage);
-  // The "≈ USDC" estimate advertises a crypto tender. The server reports
-  // crypto off when no settlement RPC is wired and on the public demo, which
-  // refuses every crypto payment route, so the estimate goes with it.
-  const cryptoOff = useInstance().isOff("crypto_payments");
+  // The "≈ USDC" estimate advertises a crypto tender, so it shows only once the
+  // payment options below say that this venue takes USDC.
+  const [usdcOffered, setUsdcOffered] = useState(false);
   // W2T9b: unguessable public_token for /guest/bill/:id capability routes.
   // Never fall back to bill_number (weakens the capability boundary).
   // tryGuestBillRef avoids a render throw when the open-bill projection
@@ -453,7 +450,10 @@ const GuestBill: React.FC<GuestBillProps> = ({
         const key = guestCancelConflictFromError(error);
         // Mark before refresh so a pending→cancelled snap does not also toast
         // "staff cancelled" on a guest-initiated conflict.
-        if (key !== "orders.cancelFailed") {
+        if (
+          key !== "orders.cancelFailed" &&
+          key !== "payment.errors.usdcPaymentInProgress"
+        ) {
           guestCancelledIdsRef.current.add(orderId);
         }
         await Promise.allSettled([loadPendingOrders(), loadBillData()]);
@@ -564,7 +564,6 @@ const GuestBill: React.FC<GuestBillProps> = ({
         tableCode,
         pointsToRedeem,
         bill.bill.bill_number,
-        billRef ? readRefusedCryptoQuotes(billRef) : [],
       );
       setRedemptionApplied({
         points: result.points_deducted,
@@ -1112,9 +1111,11 @@ const GuestBill: React.FC<GuestBillProps> = ({
           {bill.bill.tax_amount > 0 && (
             <div className="flex justify-between">
               <dt className="text-ink-600">
-                {t("bill.tax", {
-                  rate: formatGuestRate(business.tax_rate, moneyLocale),
-                })}
+                {bill.bill.tax_rate
+                  ? t("bill.tax", {
+                      rate: formatGuestRate(bill.bill.tax_rate, moneyLocale),
+                    })
+                  : t("receipt.tax")}
               </dt>
               <dd className="font-mono tabular-nums text-ink-900">
                 <CurrencyPrice
@@ -1130,9 +1131,14 @@ const GuestBill: React.FC<GuestBillProps> = ({
           {bill.bill.service_fee_amount > 0 && (
             <div className="flex justify-between">
               <dt className="text-ink-600">
-                {t("bill.serviceFee", {
-                  rate: formatGuestRate(business.service_fee_rate, moneyLocale),
-                })}
+                {bill.bill.service_fee_rate
+                  ? t("bill.serviceFee", {
+                      rate: formatGuestRate(
+                        bill.bill.service_fee_rate,
+                        moneyLocale,
+                      ),
+                    })
+                  : t("receipt.serviceFee")}
               </dt>
               <dd className="font-mono tabular-nums text-ink-900">
                 <CurrencyPrice
@@ -1151,13 +1157,15 @@ const GuestBill: React.FC<GuestBillProps> = ({
                 {t("bill.loyaltyDiscount")}
               </dt>
               <dd className="font-mono tabular-nums text-emerald-700">
-                {"-"}
-                <CurrencyPrice
-                  amount={bill.bill.loyalty_discount ?? 0}
-                  fromCurrency={defaultCurrency}
-                  displayCurrency={displayCurrency}
-                locale={moneyLocale}
+                <bdi dir="ltr">
+                  {"-"}
+                  <CurrencyPrice
+                    amount={bill.bill.loyalty_discount ?? 0}
+                    fromCurrency={defaultCurrency}
+                    displayCurrency={displayCurrency}
+                    locale={moneyLocale}
                   />
+                </bdi>
               </dd>
             </div>
           )}
@@ -1171,7 +1179,7 @@ const GuestBill: React.FC<GuestBillProps> = ({
                 amount={bill.bill.total_amount}
                 fromCurrency={defaultCurrency}
                 displayCurrency={displayCurrency}
-                showUSDCConversion={!cryptoOff}
+                showUSDCConversion={usdcOffered}
                 // PG-8 / PG-20: same locale as line items so guest bill does
                 // not mix en-US ($67.27) with es (68,00 US$) formats.
                 locale={moneyLocale}
@@ -1256,11 +1264,11 @@ const GuestBill: React.FC<GuestBillProps> = ({
         }
         return (
           <div className="overflow-hidden rounded-2xl border border-amber-200 bg-amber-50/60">
-            <div className="flex items-center gap-3 px-5 py-4">
+            <div className="flex flex-wrap items-center gap-3 px-5 py-4">
               <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg bg-amber-100">
                 <Gift className="h-4 w-4 text-amber-700" strokeWidth={1.75} />
               </div>
-              <div className="min-w-0 flex-1">
+              <div className="min-w-0 flex-1 basis-48">
                 <p className="text-sm font-semibold text-amber-900">
                   {t("bill.loyaltyPoints", { count: loyaltyPoints })}
                 </p>
@@ -1287,7 +1295,7 @@ const GuestBill: React.FC<GuestBillProps> = ({
                 size="sm"
                 isLoading={isRedeeming}
                 onPress={handleRedeemPoints}
-                className="flex-shrink-0 rounded-lg bg-amber-700 text-xs font-semibold text-white hover:bg-amber-800"
+                className="h-auto min-h-11 w-full whitespace-normal rounded-lg bg-amber-700 py-2 sm:min-h-8 sm:w-auto text-xs font-semibold text-white hover:bg-amber-800"
               >
                 {(() => {
                   const sentence = t("bill.redeemPoints", {
@@ -1378,6 +1386,7 @@ const GuestBill: React.FC<GuestBillProps> = ({
           defaultCurrency={defaultCurrency}
           displayCurrency={displayCurrency}
           tipBaseAmount={fullBillTipBaseAmount}
+          onUSDCOfferedChange={setUsdcOffered}
           onPaymentComplete={(paymentDetails: {
             totalPaid: number;
             tipAmount: number;

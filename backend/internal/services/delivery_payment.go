@@ -39,7 +39,7 @@ func (s *DeliveryService) HandleDeliveryBillPaid(billID uint) error {
 
 func (s *DeliveryService) handlePaidDelivery(deliveryID uint) error {
 	var delivery database.DeliveryOrder
-	var refundReviewBill *database.Bill
+	calledOff := false
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
 			First(&delivery, deliveryID).Error; err != nil {
@@ -54,16 +54,7 @@ func (s *DeliveryService) handlePaidDelivery(deliveryID uint) error {
 		// operator must be told to review a refund. Delivered is normal
 		// settlement, not refund review.
 		if delivery.Status == database.DeliveryStatusCancelled || delivery.Status == database.DeliveryStatusFailed {
-			var bill database.Bill
-			if err := tx.Select("id", "bill_number", "business_id", "table_id", "counter_id", "status", "paid_amount", "total_amount").
-				First(&bill, delivery.BillID).Error; err != nil {
-				return err
-			}
-			// A table's check no longer charges the delivery, so paying it is
-			// normal unless more came in than it asks for.
-			if bill.PaidAmount > 0 && (!bill.AtTableOrCounter() || bill.PaidAmount > bill.TotalAmount) {
-				refundReviewBill = &bill
-			}
+			calledOff = true
 			return errDeliveryPaymentNoop
 		}
 		if delivery.Status != database.DeliveryStatusConfirmed {
@@ -89,11 +80,8 @@ func (s *DeliveryService) handlePaidDelivery(deliveryID uint) error {
 		}).Error
 	})
 	if errors.Is(err, errDeliveryPaymentNoop) {
-		if refundReviewBill != nil {
-			s.raiseDeliveryRefundReviewAlert(&delivery, refundReviewBill, string(delivery.Status))
-			if err := database.SettleBillAfterCancel(refundReviewBill.ID); err != nil {
-				log.Printf("delivery payment: bill settle failed (delivery=%d bill=%d): %v", delivery.ID, refundReviewBill.ID, err)
-			}
+		if calledOff {
+			return s.reviewPaidCalledOffDelivery(&delivery)
 		}
 		return nil
 	}
@@ -107,6 +95,46 @@ func (s *DeliveryService) handlePaidDelivery(deliveryID uint) error {
 	}
 	s.emitDeliveryUpdated(&delivery)
 	s.notifyDeliveryPaymentReceived(&delivery)
+	return nil
+}
+
+// reviewPaidCalledOffDelivery asks staff to refund what is collected on the bill of
+// a delivery that was called off.
+func (s *DeliveryService) reviewPaidCalledOffDelivery(delivery *database.DeliveryOrder) error {
+	review := false
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		// Under the lock, because what was paid a moment ago can be refunded already.
+		var bill database.Bill
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&bill, delivery.BillID).Error; err != nil {
+			return err
+		}
+		// A table's check no longer charges the delivery, so paying it is
+		// normal unless more came in than it asks for.
+		review = bill.PaidAmount > 0 && (!bill.AtTableOrCounter() || bill.PaidAmount > bill.TotalAmount)
+		if review && !bill.AtTableOrCounter() && bill.Status != database.BillStatusAbandoned && bill.Status != database.BillStatusVoided {
+			// So is paying the other orders of a bill that outlived its delivery.
+			goesOn, err := database.BillGoesOnWithoutDeliveryTx(tx, &bill, delivery)
+			if err != nil {
+				return err
+			}
+			if goesOn {
+				due, err := database.BillRefundDueCents(tx, &bill)
+				if err != nil {
+					return err
+				}
+				review = due > 0
+			}
+		}
+		if !review {
+			return nil
+		}
+		return askDeliveryRefundTx(tx, delivery, &bill, string(delivery.Status))
+	}); err != nil || !review {
+		return err
+	}
+	if err := database.SettleBillAfterCancel(delivery.BillID); err != nil {
+		log.Printf("delivery payment: bill settle failed (delivery=%d bill=%d): %v", delivery.ID, delivery.BillID, err)
+	}
 	return nil
 }
 
@@ -240,7 +268,7 @@ func (s *DeliveryService) ExpireUnpaidDeliveries() error {
 			}
 			continue
 		}
-		if err := s.cancelDeliveryLinked(candidate.ID, "payment window expired", "system:expiry", "expired", database.DeliveryStatusCancelled); err != nil {
+		if err := s.cancelDeliveryLinked(candidate.ID, deliveryReasonExpired, "system:expiry", "expired", database.DeliveryStatusCancelled); err != nil {
 			if errors.Is(err, errExpiredButPaid) {
 				// Payment committed between the sweep's pre-check and the cancel tx —
 				// reconcile: advance delivery confirmed→preparing instead of cancelling.

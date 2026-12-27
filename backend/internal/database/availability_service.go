@@ -304,6 +304,9 @@ func (d *DB) DecideTimeOff(businessID, reqID, byStaffID uint, approve bool, reas
 		return nil, err
 	}
 
+	if approve && byStaffID != 0 && existing.StaffID == byStaffID {
+		return nil, ErrOwnRequest
+	}
 	if InstantElapsed(existing.EndsAt, time.Now().UTC()) {
 		return nil, ErrTimeOffExpired
 	}

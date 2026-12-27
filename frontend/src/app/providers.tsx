@@ -12,9 +12,10 @@ import {
 } from "@/providers/PwaInstallProvider";
 import PwaInstallSurface from "@/components/pwa/PwaInstallSurface";
 import { usePathname } from "next/navigation";
-import { useChromeLocale } from "@/i18n/useChromeLocale";
+import { usePageChromeLocale } from "@/i18n/useChromeLocale";
 import { toReactAriaLocale } from "@/components/ui/modalCloseLabel";
 import { ModalCloseAriaLocalizer } from "@/components/ui/ModalCloseAriaLocalizer";
+import { DialogFocusGuard } from "@/components/ui/DialogFocusGuard";
 import { SelectOpeningPressGuard } from "@/components/ui/SelectOpeningPressGuard";
 
 // ThemeTransitionEnhancer (a MutationObserver on <html class>) was removed:
@@ -51,17 +52,30 @@ function PwaInstallSurfaceForRoute() {
  * switch, not only on /es URL prefixes. Must sit under
  * SimpleTranslationProvider (root layout).
  */
-function NextUIWithLocale({ children }: { children: React.ReactNode }) {
-  const locale = useChromeLocale();
+function NextUIWithLocale({
+  children,
+  requestLocale,
+}: {
+  children: React.ReactNode;
+  requestLocale?: string | null;
+}) {
+  const locale = usePageChromeLocale(requestLocale);
   return (
     <NextUIProvider locale={toReactAriaLocale(locale)}>{children}</NextUIProvider>
   );
 }
 
-export function Providers({ children }: { children: React.ReactNode }) {
+export function Providers({
+  children,
+  requestLocale,
+}: {
+  children: React.ReactNode;
+  /** The language the server resolved for this request. */
+  requestLocale?: string | null;
+}) {
   return (
     <ThemeProvider>
-      <NextUIWithLocale>
+      <NextUIWithLocale requestLocale={requestLocale}>
         {/* Single root-level HybridAuthProvider mount: session-info is
             fetched once, cache fingerprint is set once, and AuthGate
             handles the render-gate for all route groups. CustomerAuthProvider
@@ -71,9 +85,10 @@ export function Providers({ children }: { children: React.ReactNode }) {
         <HybridAuthProvider>
           <PwaInstallProvider>
             <ToastProvider>
-              {/* F4: rewrite NextUI's hardcoded Close aria-label under es. */}
-              <ModalCloseAriaLocalizer />
+              {/* F4: rewrite NextUI's hardcoded Close aria-label. */}
+              <ModalCloseAriaLocalizer requestLocale={requestLocale} />
               <SelectOpeningPressGuard />
+              <DialogFocusGuard />
               <AuthGate>{children}</AuthGate>
               <PwaInstallSurfaceForRoute />
             </ToastProvider>

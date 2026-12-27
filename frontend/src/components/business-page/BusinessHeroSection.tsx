@@ -16,6 +16,7 @@ import {
   getRadiusClass,
   getShadowClass,
   getHeroTreatment,
+  heroLayoutOf,
   type HeroLayout,
 } from "./designClasses";
 import { Z_DROPDOWN, zStyle } from "./designLayers";
@@ -160,7 +161,7 @@ export default function BusinessHeroSection({
 
   const radiusClass = getRadiusClass(designSettings.corner_radius);
   const shadowClass = getShadowClass(designSettings.shadow_intensity);
-  const heroLayout: HeroLayout = designSettings.hero_layout || "centered";
+  const heroLayout = heroLayoutOf(designSettings.hero_layout);
   const treatment = getHeroTreatment(designSettings.header_style);
   const safePrimaryColor = sanitizeCssColor(designSettings.primary_color);
   const safeSecondaryColor = sanitizeCssColor(designSettings.secondary_color);
@@ -348,8 +349,8 @@ export default function BusinessHeroSection({
             <div
               className={`absolute inset-y-0 w-full md:w-1/2 from-black/55 to-transparent ${
                 heroLayout === "split-right"
-                  ? "right-0 bg-gradient-to-l"
-                  : "left-0 bg-gradient-to-r"
+                  ? "end-0 bg-gradient-to-l rtl:bg-gradient-to-r"
+                  : "start-0 bg-gradient-to-r rtl:bg-gradient-to-l"
               }`}
             />
           )}
@@ -388,61 +389,64 @@ export default function BusinessHeroSection({
       )}
 
       {/* Indicator dots — clickable, aria-labelled, hidden under reduced
-          motion (static first image) and for single/failed carousels. */}
+          motion (static first image) and for single/failed carousels. They share
+          a row with the pause button: a long label moves the dots aside
+          instead of covering them. */}
       {!prefersReducedMotion && loadableIndices.length > 1 && (
         <div
-          data-testid="hero-banner-dots"
-          className="absolute bottom-4 left-1/2 -translate-x-1/2 flex items-center gap-2"
+          data-testid="hero-banner-controls"
+          className="pointer-events-none absolute inset-x-4 bottom-4 grid grid-cols-[1fr_auto_1fr] items-center gap-4"
           style={zStyle(Z_DROPDOWN)}
         >
-          {loadableIndices.map((bannerIdx, dotIdx) => {
-            const isActive = bannerIdx === currentBannerIndex;
-            return (
-              <button
-                key={bannerIdx}
-                type="button"
-                aria-label={
-                  t("businessPage.hero.slideIndicator", {
-                    index: dotIdx + 1,
-                    total: loadableIndices.length,
-                  }) ||
-                  `Go to slide ${dotIdx + 1} of ${loadableIndices.length}`
-                }
-                aria-current={isActive}
-                onClick={() => setCurrentBannerIndex(bannerIdx)}
-                className={`w-2.5 h-2.5 rounded-full transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${
-                  isActive ? "bg-white" : "bg-white/40 hover:bg-white/70"
-                }`}
-              />
-            );
-          })}
+          <div
+            data-testid="hero-banner-dots"
+            className="pointer-events-auto col-start-2 flex items-center gap-2"
+          >
+            {loadableIndices.map((bannerIdx, dotIdx) => {
+              const isActive = bannerIdx === currentBannerIndex;
+              return (
+                <button
+                  key={bannerIdx}
+                  type="button"
+                  aria-label={
+                    t("businessPage.hero.slideIndicator", {
+                      index: dotIdx + 1,
+                      total: loadableIndices.length,
+                    }) ||
+                    `Go to slide ${dotIdx + 1} of ${loadableIndices.length}`
+                  }
+                  aria-current={isActive}
+                  onClick={() => setCurrentBannerIndex(bannerIdx)}
+                  className={`w-2.5 h-2.5 rounded-full transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${
+                    isActive ? "bg-white" : "bg-white/40 hover:bg-white/70"
+                  }`}
+                />
+              );
+            })}
+          </div>
+          <button
+            type="button"
+            data-testid="hero-motion-toggle"
+            onClick={() => setBannerPaused((prev) => !prev)}
+            className={`pointer-events-auto col-start-3 justify-self-end whitespace-nowrap inline-flex items-center gap-2 px-3 py-2 text-sm font-semibold rounded-md bg-white/90 text-ink-900 border border-warm-200 hover:bg-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 ${radiusClass}`}
+            aria-label={
+              bannerPaused
+                ? t("businessPage.hero.playBanner") || "Play banner"
+                : t("businessPage.hero.pauseBanner") || "Pause banner"
+            }
+          >
+            {bannerPaused ? (
+              <Play className="w-4 h-4" aria-hidden />
+            ) : (
+              <Pause className="w-4 h-4" aria-hidden />
+            )}
+            <span>
+              {bannerPaused
+                ? t("businessPage.hero.playBanner") || "Play banner"
+                : t("businessPage.hero.pauseBanner") || "Pause banner"}
+            </span>
+          </button>
         </div>
-      )}
-
-      {!prefersReducedMotion && loadableBanners.length > 1 && (
-        <button
-          type="button"
-          data-testid="hero-motion-toggle"
-          onClick={() => setBannerPaused((prev) => !prev)}
-          className={`absolute bottom-4 right-4 inline-flex items-center gap-2 px-3 py-2 text-sm font-semibold rounded-md bg-white/90 text-ink-900 border border-warm-200 hover:bg-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 ${radiusClass}`}
-          style={zStyle(Z_DROPDOWN)}
-          aria-label={
-            bannerPaused
-              ? t("businessPage.hero.playBanner") || "Play banner"
-              : t("businessPage.hero.pauseBanner") || "Pause banner"
-          }
-        >
-          {bannerPaused ? (
-            <Play className="w-4 h-4" aria-hidden />
-          ) : (
-            <Pause className="w-4 h-4" aria-hidden />
-          )}
-          <span>
-            {bannerPaused
-              ? t("businessPage.hero.playBanner") || "Play banner"
-              : t("businessPage.hero.pauseBanner") || "Pause banner"}
-          </span>
-        </button>
       )}
 
       {/* Content */}

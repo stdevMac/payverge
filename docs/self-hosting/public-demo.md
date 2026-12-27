@@ -84,7 +84,7 @@ honest:
 | AI images | AI image generation and enhancement |
 | Integrations | Every `/plugins/` write: payment provider credentials, Stripe and MercadoPago OAuth, Telegram. Also WhatsApp and Google Business connections |
 | Payments | Online card checkout, card terminals, QR charges, crypto payments and on-chain refunds. Paying at the counter works: the guest asks to pay, and the owner confirms it as cash or card on the bill's payments page. The waiter and kitchen roles cannot list pending counter requests. No money moves. Every showroom venue boots with its cash drawer open, so guests can pay before anyone has opened Caja |
-| Outbound | Emailed receipts, the manual onboarding form, push, printers and test prints, fiscal (ARCA) e-invoicing, inbound provider webhooks |
+| Outbound | Emailed receipts, the manual onboarding form, push, printers, their print language and test prints, fiscal (ARCA) e-invoicing, inbound provider webhooks |
 | Uploads | Every upload and attachment. The message says that uploads are off in the public demo |
 | Size | Any write body over 256 KB, which bounds JSON blobs such as menus, settings and layouts |
 

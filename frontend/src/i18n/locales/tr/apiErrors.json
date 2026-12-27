@@ -6,6 +6,7 @@
   "AUTH_SESSION_UNKNOWN": "Bu oturum artık etkin değil. Lütfen yeniden oturum açın.",
   "AUTH_FORBIDDEN": "Bu işlem için erişiminiz yok.",
   "DEMO_MODE_FORBIDDEN": "Bu işlem herkese açık demoda devre dışıdır. Kullanmak için kendi Payverge kurulumunuzu yapın; demo her gece sıfırlanır.",
+  "DEMO_MODE_RATE_LIMITED": "Herkese açık demo, bir ziyaretçinin ne kadar hızlı değişiklik yapabileceğini sınırlar. Bir dakika bekleyip tekrar deneyin.",
   "AUTH_NOT_ADMIN": "Yönetici erişimi gerekir.",
   "AUTH_INSUFFICIENT_ROLE": "Rolünüz bu işleme izin vermiyor.",
   "AUTH_INVALID_CREDENTIALS": "Geçersiz e-posta veya parola.",
@@ -34,6 +35,8 @@
   "delivery_requires_zone_or_partner": "Bu yerine getirme modu için en az bir etkin bölge veya harici partner bağlantısı etkinleştirin.",
   "delivery_zone_priority_invalid": "Bölge önceliği 1 veya daha yüksek olmalıdır.",
   "delivery_zone_priority_duplicate": "İki etkin bölge aynı önceliği paylaşıyor. Her bölgeye benzersiz bir öncelik verin.",
+  "delivery_zone_removed": "Değiştirdiğiniz bir bölge başka bir pencerede silindi. Burada da kaldırın veya sayfayı yenileyin.",
+  "partner_links_too_many": "Başka bir pencerede bir iş ortağı bağlantısı eklendi ve en fazla 5 olabilir. Burada birini kaldırın veya sayfayı yenileyin.",
   "delivery_zone_estimated_time_invalid": "Bölgenin tahmini teslimat süresi sıfırdan büyük olmalıdır.",
   "delivery_hours_invalid": "Teslimat saatleri 24 saatlik HH:MM biçimini kullanmalıdır.",
   "PAYMENT_FAILED": "Ödeme tamamlanamadı. Lütfen tekrar deneyin.",
@@ -86,5 +89,10 @@
   "image_dimensions_too_large": "Bu görselde çok fazla piksel var. Kenar başına en fazla {max_side} piksel ve {max_megapixels} megapiksel olan bir görsel kullanın.",
   "STAFF_ROLE_EXCEEDS_ACCESS": "Bu rol sizde olmayan izinler içeriyor. Bunu işletme sahibinden isteyin.",
   "manager_required": "Bunu kaldırması için bir yöneticiye başvurun",
+  "online_checkout_in_progress": "Bir misafir şu anda bu hesabı çevrimiçi ödüyor. O ödemeyi bekleyin veya birkaç dakika sonra tekrar deneyin. USDC ödemesi yarım saate kadar sürebilir.",
+  "delivery_moved": "Bu teslimatın hesabı aynı anda başka bir masaya taşındı. Hiçbir şey değiştirilmedi. Tekrar deneyin.",
+  "pin_not_set": "Önce kendi PIN'inizi belirleyin",
+  "owner_required": "Bunu yalnızca işletme sahibi yapabilir",
+  "own_request": "Bunu işletme sahibi veya başka bir yönetici onaylamalı",
   "order_bill_not_open": "Hesap zaten ödendi veya kapatıldı. Bu siparişi iptal edip yeni bir hesaba girin."
 }

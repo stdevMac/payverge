@@ -44,7 +44,7 @@ type CreateTableRequest struct {
 // names because it knows the operator's language ("Table 1", "Mesa 1").
 type CreateTablesBulkRequest struct {
 	Names    []string `json:"names" binding:"required,min=1,max=100,dive,max=64"`
-	Capacity int      `json:"capacity" binding:"min=0,max=99"`
+	Capacity int      `json:"capacity" binding:"min=0,max=999"`
 }
 
 // Table update request

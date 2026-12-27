@@ -176,3 +176,21 @@ it("tells a waiter to ask a manager when the delivery was already accepted", asy
     expect.stringContaining("dispatch.toasts.managerNeeded"),
   );
 });
+
+it.each([
+  ["online_checkout_in_progress", "paying this bill online"],
+  ["delivery_moved", "Nothing was changed. Try again"],
+])("says why a delivery was not cancelled: %s", async (code, text) => {
+  mockDeliveryApi.updateDeliveryOrderStatus.mockRejectedValue({
+    response: { status: 409, data: { code } },
+  });
+  render(<DispatchConsole businessId={1} />);
+  await waitFor(() => expect(capturedRowProps.length).toBeGreaterThan(0));
+  await capturedRowProps[capturedRowProps.length - 1].onAdvance(7, "failed");
+  const toast = jest.requireMock("@/contexts/ToastContext") as {
+    __toastFns: { showError: jest.Mock };
+  };
+  expect(toast.__toastFns.showError).toHaveBeenLastCalledWith(
+    expect.stringContaining(text),
+  );
+});

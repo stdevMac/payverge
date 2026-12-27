@@ -152,6 +152,20 @@ describe("TimesheetReview", () => {
     expect(document.body.textContent).not.toMatch(/\$\d/);
   });
 
+  it("says who approves a manager's own hours", async () => {
+    mockedTime.listForReviewPaged.mockResolvedValue(paged([pendingEntry]));
+    mockedTime.approve.mockRejectedValue({
+      response: { status: 403, data: { code: "own_request" } },
+    });
+    renderReview(false);
+    await userEvent.click(
+      await screen.findByRole("button", { name: /dashboardTimesheets\.approve/ }),
+    );
+    await waitFor(() =>
+      expect(mockShowError).toHaveBeenCalledWith("dashboardTimesheets.ownHours"),
+    );
+  });
+
   it("flags zero-minute and unlinked entries; clean entries carry no flag", async () => {
     mockedTime.listForReviewPaged.mockResolvedValue(
       paged([
@@ -174,6 +188,9 @@ describe("TimesheetReview", () => {
           .length,
       ).toBe(3),
     );
+    // Linked entries say so, without the id of the shift.
+    expect(screen.getAllByText(/dashboardTimesheets\.linkedShift/)).toHaveLength(2);
+    expect(document.body.textContent).not.toMatch(/#9/);
     // One flag per anomaly, each naming its specific reason.
     expect(
       screen.getByText("dashboardTimesheets.flagZeroWorked"),

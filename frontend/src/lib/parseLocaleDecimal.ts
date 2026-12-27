@@ -339,3 +339,11 @@ export function parseChargedAmount(
   }
   return tryParseLocaleDecimal(raw, { currency });
 }
+
+/**
+ * A count without decimals: loyalty points, minutes. "1.500" and "1,500" are
+ * both 1500 here; "12.5" is refused. Read like a currency without decimals.
+ */
+export function tryParseWholeNumber(raw: string): number | null {
+  return tryParseLocaleDecimal(raw, { currency: "JPY" });
+}

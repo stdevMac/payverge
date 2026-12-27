@@ -45,7 +45,7 @@ func savedOrderItems(t *testing.T, orderID uint) map[string]OrderItem {
 	return byName
 }
 
-func TestQuantityChangeReachesOnlyWaitingOrders(t *testing.T) {
+func TestQuantityChangeReachesTheOrderUntilItIsServed(t *testing.T) {
 	bill, order := waitingGuestOrder(t)
 	setQuantity := func(quantity int) {
 		_, _, err := AdjustBillItem(bill.ID, voidLineIDA, "staff", &quantity, false, "")
@@ -59,8 +59,21 @@ func TestQuantityChangeReachesOnlyWaitingOrders(t *testing.T) {
 	assert.Equal(t, 1, items["Dish B"].Quantity)
 
 	require.NoError(t, UpdateOrderStatus(order.ID, OrderStatusApproved, "staff", ""))
+	setQuantity(4)
+	items = savedOrderItems(t, order.ID)
+	assert.Equal(t, 4, items["Dish A"].Quantity, "the kitchen has to cook less")
+	assert.Equal(t, 40.0, items["Dish A"].Subtotal)
+	six := 6
+	_, _, err := AdjustBillItem(bill.ID, voidLineIDA, "staff", &six, false, "")
+	require.ErrorIs(t, err, ErrOrderAlreadySent, "more of a dish is a new order")
+	assert.Equal(t, 4, savedOrderItems(t, order.ID)["Dish A"].Quantity)
+	var charged Bill
+	require.NoError(t, db.First(&charged, bill.ID).Error)
+	assert.Equal(t, int64(5000), charged.TotalAmount, "nobody pays for what is not cooked")
+
+	require.NoError(t, db.Model(&Order{}).Where("id = ?", order.ID).Update("status", OrderStatusOrderDelivered).Error)
 	setQuantity(1)
-	assert.Equal(t, 5, savedOrderItems(t, order.ID)["Dish A"].Quantity, "the kitchen already has the ticket")
+	assert.Equal(t, 4, savedOrderItems(t, order.ID)["Dish A"].Quantity, "served food stays on its order")
 	var saved Bill
 	require.NoError(t, db.First(&saved, bill.ID).Error)
 	assert.Equal(t, int64(2000), saved.TotalAmount)
@@ -136,7 +149,7 @@ func TestCancelOrderOnPaidBillKeepsTheBill(t *testing.T) {
 func paidBillWithTwoOrders(t *testing.T, txHash string) (*Bill, *Order, *Order) {
 	t.Helper()
 	setupOrderTestDB(t)
-	require.NoError(t, db.AutoMigrate(&Payment{}, &BillSplitShare{}, &BusinessRevenueAggregate{}, &BusinessMilestoneEvent{}))
+	require.NoError(t, db.AutoMigrate(&Payment{}, &PaymentAdjustment{}, &BillSplitShare{}, &BusinessRevenueAggregate{}, &BusinessMilestoneEvent{}))
 	business := helperBusiness(t, 0, 0)
 	bill := helperBill(t, business, nil, 0)
 	first := helperOrder(t, business, bill, []OrderItem{{ID: voidLineIDA, MenuItemName: "Dish A", Price: 40, Quantity: 1, Subtotal: 40}})

@@ -34,6 +34,7 @@ func setupAnalyticsBenchmarkDB(b *testing.B, billCount int) (*database.DB, uint)
 		&database.Business{},
 		&database.Bill{},
 		&database.Payment{},
+		&database.PaymentAdjustment{},
 		&database.AlternativePayment{},
 	); err != nil {
 		b.Fatalf("migrate benchmark db: %v", err)
@@ -170,6 +171,7 @@ func setupPopularItemsBenchmarkDB(b *testing.B) (*database.DB, uint) {
 		&database.Business{},
 		&database.Bill{},
 		&database.Payment{},
+		&database.PaymentAdjustment{},
 		&database.AlternativePayment{},
 	); err != nil {
 		b.Fatalf("migrate: %v", err)
@@ -187,6 +189,7 @@ func setupPopularItemsBenchmarkDB(b *testing.B) (*database.DB, uint) {
 			bundle_id INTEGER,
 			parent_bundle_id INTEGER,
 			source_offer_id INTEGER,
+			discount_terms TEXT,
 			order_id INTEGER,
 			subtotal REAL NOT NULL,
 			created_at DATETIME
@@ -387,5 +390,19 @@ func BenchmarkGetPopularItemsWindow(b *testing.B) {
 				}
 			}
 		})
+	}
+}
+
+func BenchmarkClosedBillCount(b *testing.B) {
+	db, businessID := setupAnalyticsBenchmarkDB(b, 2500)
+	service := NewAnalyticsService(db)
+	start := time.Date(2026, 5, 4, 0, 0, 0, 0, time.UTC)
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := service.ClosedBillCount(businessID, start, start.AddDate(0, 0, 1)); err != nil {
+			b.Fatal(err)
+		}
 	}
 }

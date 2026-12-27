@@ -9,6 +9,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/services"
 )
 
@@ -48,6 +49,31 @@ func TestMapDeliveryActionError(t *testing.T) {
 		}
 		if msg == "" {
 			t.Fatalf("expected a generic client message, got empty string")
+		}
+	})
+
+	t.Run("a delivery whose bill moved can be cancelled right after", func(t *testing.T) {
+		status, code, msg := MapDeliveryActionError(services.ErrDeliveryMoved)
+		if status != http.StatusConflict || code != ErrCodeDeliveryMoved || !strings.Contains(msg, "try again") {
+			t.Fatalf("got %d %s %q, want a conflict that says to try again", status, code, msg)
+		}
+	})
+
+	t.Run("a bill that takes no more dishes", func(t *testing.T) {
+		status, code, msg := MapDeliveryActionError(fmt.Errorf("charge order: %w", database.ErrBillNotOpenForOrder))
+		if status != http.StatusConflict || code != ErrCodeOrderBillNotOpen || !strings.Contains(msg, "new bill") {
+			t.Fatalf("got %d %s %q, want a conflict that says what to do", status, code, msg)
+		}
+	})
+
+	t.Run("an order that somebody moved first is a conflict", func(t *testing.T) {
+		status, code, msg := MapDeliveryActionError(fmt.Errorf("approve order: %w",
+			database.ValidateTransition(database.OrderStatusOrderCancelled, database.OrderStatusApproved)))
+		if status != http.StatusConflict || code != ErrCodeConflict {
+			t.Fatalf("got %d %s, want a conflict", status, code)
+		}
+		if msg == "" || strings.Contains(msg, "transition") {
+			t.Fatalf("unhelpful message %q", msg)
 		}
 	})
 

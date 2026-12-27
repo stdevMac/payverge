@@ -66,6 +66,16 @@ describe("mergeTimeseriesByCurrency", () => {
     expect(merged[1].points).toEqual([{ date: "2026-08-01", value: 100 }]);
   });
 
+  it("plots a day that only had refunds", () => {
+    const [{ points }] = mergeTimeseriesByCurrency([
+      {
+        currency: "USD",
+        series: series([{ date: "2026-08-01", revenue: -30, transactions: 0 }]),
+      },
+    ]);
+    expect(points).toEqual([{ date: "2026-08-01", value: -30 }]);
+  });
+
   it("treats idle days as gaps instead of plotted zeros", () => {
     const merged = mergeTimeseriesByCurrency([
       {

@@ -6,6 +6,7 @@
   "AUTH_SESSION_UNKNOWN": "Cette session n'est plus active. Veuillez vous reconnecter.",
   "AUTH_FORBIDDEN": "Vous n'avez pas accès à cette action.",
   "DEMO_MODE_FORBIDDEN": "Cette action est désactivée dans la démo publique. Installez votre propre Payverge pour l’utiliser ; la démo est réinitialisée chaque nuit.",
+  "DEMO_MODE_RATE_LIMITED": "La démo publique limite la vitesse à laquelle un visiteur peut faire des modifications. Attendez une minute et réessayez.",
   "AUTH_NOT_ADMIN": "Un accès administrateur est requis.",
   "AUTH_INSUFFICIENT_ROLE": "Votre rôle ne permet pas cette action.",
   "AUTH_INVALID_CREDENTIALS": "E-mail ou mot de passe incorrect.",
@@ -34,6 +35,8 @@
   "delivery_requires_zone_or_partner": "Activez au moins une zone active ou un lien partenaire externe pour ce mode de livraison.",
   "delivery_zone_priority_invalid": "La priorité de la zone doit être de 1 ou plus.",
   "delivery_zone_priority_duplicate": "Deux zones actives partagent la même priorité. Donnez une priorité unique à chaque zone.",
+  "delivery_zone_removed": "Une zone que vous avez modifiée a été supprimée dans une autre fenêtre. Retirez-la aussi ici ou rechargez la page.",
+  "partner_links_too_many": "Un lien partenaire a été ajouté dans une autre fenêtre et le maximum est de 5. Retirez-en un ici ou rechargez la page.",
   "delivery_zone_estimated_time_invalid": "Le délai de livraison estimé de la zone doit être supérieur à zéro.",
   "delivery_hours_invalid": "Les horaires de livraison doivent utiliser le format 24 h HH:MM.",
   "PAYMENT_FAILED": "Le paiement n'a pas pu être effectué. Veuillez réessayer.",
@@ -86,5 +89,10 @@
   "image_dimensions_too_large": "Cette image contient trop de pixels. Utilisez une image de {max_side} pixels maximum par côté et {max_megapixels} mégapixels maximum.",
   "STAFF_ROLE_EXCEEDS_ACCESS": "Ce rôle comprend des autorisations que vous n'avez pas. Demandez au propriétaire de le faire.",
   "manager_required": "Demandez à un responsable de le retirer",
+  "online_checkout_in_progress": "Un client est en train de payer cette addition en ligne. Attendez ce paiement ou réessayez dans quelques minutes. Un paiement en USDC peut prendre jusqu'à une demi-heure.",
+  "delivery_moved": "L'addition de cette livraison a été déplacée vers une autre table au même moment. Rien n'a été modifié. Réessayez.",
+  "pin_not_set": "Choisissez d'abord votre propre code PIN",
+  "owner_required": "Seul le propriétaire peut faire cela",
+  "own_request": "Le propriétaire ou un autre responsable doit approuver ceci",
   "order_bill_not_open": "L'addition est déjà payée ou fermée. Annulez cette commande et saisissez-la sur une nouvelle addition."
 }

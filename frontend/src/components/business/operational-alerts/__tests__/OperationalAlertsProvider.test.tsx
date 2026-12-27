@@ -906,6 +906,20 @@ describe("OperationalAlertsProvider", () => {
       expect(screen.queryByText("New order, Table 1")).toBeNull();
     });
 
+    it("leaves out the order of a bill that is still being saved here", async () => {
+      await ready();
+      noteOwnAction("bill", "the-key");
+      createOrder({
+        order_number: "A-3",
+        bill_id: 15,
+        table_name: "Table 1",
+        client_key: "the-key",
+      });
+      createOrder({ order_number: "A-4", bill_id: 16, table_name: "Table 2" });
+      expect(await screen.findByText("New order, Table 2")).toBeInTheDocument();
+      expect(screen.queryByText("New order, Table 1")).toBeNull();
+    });
+
     it("announces an approved order calmly, and not to who approved it", async () => {
       await ready();
       const approved = (orderId: number) =>

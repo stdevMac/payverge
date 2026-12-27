@@ -9,11 +9,12 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
 
 const quoteTestWallet = "0x1111111111111111111111111111111111111111"
 
-func setupCryptoQuoteTestDB(t *testing.T) *DB {
+func setupCryptoQuoteTestDB(t testing.TB) *DB {
 	t.Helper()
 	wrapper := setupBillSplitTestDB(t, nil)
 	require.NoError(t, wrapper.GetGorm().AutoMigrate(&CryptoPaymentQuote{}))
@@ -132,11 +133,16 @@ func TestIssueCryptoPaymentQuote_RetriesWhenARacingIssuerTakesTheAmount(t *testi
 	prev := CryptoQuoteOffsetSource
 	t.Cleanup(func() { CryptoQuoteOffsetSource = prev })
 	raced := false
+	// SQLite has one connection here, so the rival writes on the issuer's own.
+	var conn *gorm.DB
+	require.NoError(t, db.GetGorm().Callback().Query().After("gorm:query").Register("test:quote_conn", func(tx *gorm.DB) {
+		conn = tx.Session(&gorm.Session{NewDB: true})
+	}))
 	CryptoQuoteOffsetSource = func(int) int {
 		if !raced {
 			raced = true
 			// The rival commits offset 1 after our taken-amount read.
-			require.NoError(t, db.GetGorm().Create(&CryptoPaymentQuote{
+			require.NoError(t, conn.Create(&CryptoPaymentQuote{
 				BillID: rival.ID, BusinessID: rival.BusinessID, ChainID: 8453,
 				SettlementAddress: NormalizeCryptoQuoteAddress(quoteTestWallet), PaymentMethod: "usdc_payment",
 				BaseMicrounits: 10_000_000, OffsetMicrounits: 1, ExactMicrounits: 10_000_001,

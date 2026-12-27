@@ -196,8 +196,9 @@ export default function OverviewTab({
         </p>
       ) : null}
 
-      {/* 4 KPI tiles — Bill income · Other income · Expenses · Payroll */}
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,11rem),1fr))] gap-3">
+      {/* 4 KPI tiles — Bill income · Other income · Expenses · Payroll. Two in a
+          row until there is room for millions with their cents on one line. */}
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,16rem),1fr))] gap-3 xl:grid-cols-4">
         <OverviewKpiTile
           label={t("overview.kpi.billIncome")}
           value={summary?.auto_income_total}
@@ -415,7 +416,7 @@ export default function OverviewTab({
         <p className="mb-3 text-xs text-ink-500">
           {t("overview.reconciliation.pnlHint")}
         </p>
-        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,11rem),1fr))] gap-3">
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] gap-3 xl:grid-cols-3">
           <div className="rounded-2xl border border-warm-200/80 bg-warm-50/70 p-4">
             <p className="text-xs font-semibold uppercase tracking-[0.16em] text-ink-500">
               {t("overview.reconciliation.revenue")}

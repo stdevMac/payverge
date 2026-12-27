@@ -6,6 +6,7 @@
   "AUTH_SESSION_UNKNOWN": "此会话已失效。请重新登录。",
   "AUTH_FORBIDDEN": "您无权执行此操作。",
   "DEMO_MODE_FORBIDDEN": "此操作在公开演示中已停用。请安装您自己的 Payverge 以使用该功能；演示每晚都会重置。",
+  "DEMO_MODE_RATE_LIMITED": "公开演示限制了每位访客进行更改的速度。请等待一分钟后重试。",
   "AUTH_NOT_ADMIN": "需要管理员权限。",
   "AUTH_INSUFFICIENT_ROLE": "您的角色不允许此操作。",
   "AUTH_INVALID_CREDENTIALS": "邮箱或密码无效。",
@@ -34,6 +35,8 @@
   "delivery_requires_zone_or_partner": "请为此履约模式启用至少一个有效区域或外部合作伙伴链接。",
   "delivery_zone_priority_invalid": "区域优先级必须为 1 或更高。",
   "delivery_zone_priority_duplicate": "两个有效区域共享相同优先级。请为每个区域设置唯一优先级。",
+  "delivery_zone_removed": "您更改的区域已在另一个窗口中删除。请在此处也将其移除，或重新加载页面。",
+  "partner_links_too_many": "另一个窗口中添加了合作伙伴链接，最多只能有 5 个。请在此处移除一个，或重新加载页面。",
   "delivery_zone_estimated_time_invalid": "区域预计送达时间必须大于零。",
   "delivery_hours_invalid": "配送时间必须使用 24 小时 HH:MM 格式。",
   "PAYMENT_FAILED": "无法完成付款。请重试。",
@@ -86,5 +89,10 @@
   "image_dimensions_too_large": "这张图片的像素过多。请使用每边不超过 {max_side} 像素、总像素不超过 {max_megapixels} 百万的图片。",
   "STAFF_ROLE_EXCEEDS_ACCESS": "此角色包含您没有的权限。请让所有者来操作。",
   "manager_required": "请让经理来移除",
+  "online_checkout_in_progress": "有顾客正在在线支付这张账单。请等待该付款完成，或几分钟后重试。USDC付款最多可能需要半小时。",
+  "delivery_moved": "此配送的账单在同一时刻被移到了另一张餐桌。未做任何更改。请重试。",
+  "pin_not_set": "请先设置您自己的 PIN 码",
+  "owner_required": "只有店主可以执行此操作",
+  "own_request": "需要店主或其他经理批准",
   "order_bill_not_open": "账单已付款或已关闭。请取消此订单，并录入到新账单中。"
 }

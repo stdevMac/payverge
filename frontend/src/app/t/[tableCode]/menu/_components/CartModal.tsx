@@ -527,13 +527,15 @@ export default function CartModal({
                     <div className="flex justify-between text-emerald-700">
                       <dt>{t("menu.summary.autoDiscounts")}</dt>
                       <dd className="font-mono tabular-nums">
-                        −
-                        <CurrencyPrice
-                          amount={promotionPreview.autoDiscountTotal}
-                          fromCurrency={businessCurrencies.default_currency}
-                          displayCurrency={businessCurrencies.display_currency}
-                          locale={moneyLocale}
-                        />
+                        <bdi dir="ltr">
+                          −
+                          <CurrencyPrice
+                            amount={promotionPreview.autoDiscountTotal}
+                            fromCurrency={businessCurrencies.default_currency}
+                            displayCurrency={businessCurrencies.display_currency}
+                            locale={moneyLocale}
+                          />
+                        </bdi>
                       </dd>
                     </div>
                   )}
@@ -541,13 +543,15 @@ export default function CartModal({
                     <div className="flex justify-between text-emerald-700">
                       <dt>{t("bill.discount")}</dt>
                       <dd className="font-mono tabular-nums">
-                        −
-                        <CurrencyPrice
-                          amount={promotionPreview.promoDiscount}
-                          fromCurrency={businessCurrencies.default_currency}
-                          displayCurrency={businessCurrencies.display_currency}
-                          locale={moneyLocale}
-                        />
+                        <bdi dir="ltr">
+                          −
+                          <CurrencyPrice
+                            amount={promotionPreview.promoDiscount}
+                            fromCurrency={businessCurrencies.default_currency}
+                            displayCurrency={businessCurrencies.display_currency}
+                            locale={moneyLocale}
+                          />
+                        </bdi>
                       </dd>
                     </div>
                   )}
@@ -556,19 +560,21 @@ export default function CartModal({
                       {promotionPreview.applied.map((entry) => (
                         <li
                           key={entry.offer.id ?? entry.offer.name}
-                          className="flex justify-between text-xs text-emerald-800"
+                          className="flex justify-between gap-3 text-xs text-emerald-800"
                         >
-                          <span>{entry.offer.name}</span>
+                          <bdi className="min-w-0">{entry.offer.name}</bdi>
                           <span className="font-mono tabular-nums">
-                            −
-                            <CurrencyPrice
-                              amount={entry.amount}
-                              fromCurrency={businessCurrencies.default_currency}
-                              displayCurrency={
-                                businessCurrencies.display_currency
-                              }
-                              locale={moneyLocale}
-                            />
+                            <bdi dir="ltr">
+                              −
+                              <CurrencyPrice
+                                amount={entry.amount}
+                                fromCurrency={businessCurrencies.default_currency}
+                                displayCurrency={
+                                  businessCurrencies.display_currency
+                                }
+                                locale={moneyLocale}
+                              />
+                            </bdi>
                           </span>
                         </li>
                       ))}

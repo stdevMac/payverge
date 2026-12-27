@@ -4,7 +4,6 @@ import { getSafeApiErrorMessage } from "@/utils/apiError";
 import { useDiscardGuard } from "@/components/business/modals/useDiscardGuard";
 import { useSimpleLocale } from "@/i18n/SimpleTranslationProvider";
 import { formatUnit } from "@/utils/formatUnit";
-import { numberForInput } from "@/lib/amountForInput";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Button, Chip, Drawer, DrawerBody, DrawerContent, DrawerFooter, DrawerHeader, Textarea } from "@nextui-org/react";
@@ -18,7 +17,9 @@ import {
 } from "@/api/inventory";
 import { randomUUID } from "@/lib/randomUUID";
 import {
+  ambiguousQuantityChoices,
   INVENTORY_FRACTION_DIGITS,
+  inventoryCostText,
   parseInventoryDecimal,
 } from "./inventoryDecimal";
 import { DecimalInput } from "@/components/ui/DecimalInput";
@@ -40,7 +41,7 @@ interface QuickAdjustDrawerProps {
   }) => void | Promise<void>;
   /** Decides the decimal sign of a filled quantity in Spanish. */
   currency?: string;
-  t: (key: string) => string;
+  t: (key: string, params?: Record<string, string>) => string;
 }
 
 const WASTE_REASONS = [
@@ -88,7 +89,7 @@ export default function QuickAdjustDrawer({
       // A count is never negative, so an oversold item starts blank.
       const onHand =
         item && item.current_quantity >= 0
-          ? numberForInput(
+          ? inventoryCostText(
               item.current_quantity,
               numberStyle.current.locale,
               numberStyle.current.currency,
@@ -158,12 +159,16 @@ export default function QuickAdjustDrawer({
     parsedQty === null;
   const countedUnparseable =
     verb === "count" && counted.trim() !== "" && parsedQty === null;
+  const choices = ambiguousQuantityChoices(verb === "count" ? counted : quantity);
+  const unparseableError = choices
+    ? t("errors.ambiguousQuantity", choices)
+    : t("quickAdjust.quantityInvalid") || t("quickAdjust.quantityRequired");
   const quantityError = overWaste
     ? t("quickAdjust.overWaste").replace("{current}", String(current))
     : quantityEmpty && quantity.trim() === ""
       ? t("quickAdjust.quantityRequired")
       : quantityUnparseable || countedUnparseable
-        ? t("quickAdjust.quantityInvalid") || t("quickAdjust.quantityRequired")
+        ? unparseableError
         : quantityEmpty
           ? t("quickAdjust.quantityRequired")
           : !canSave && !saving && verb !== "count"
@@ -294,13 +299,11 @@ export default function QuickAdjustDrawer({
                     onValueChange={setCounted}
                     min={0}
                     maxFractionDigits={INVENTORY_FRACTION_DIGITS}
+                    currency=""
                     data-testid="quick-adjust-counted"
                     isInvalid={countedUnparseable}
                     errorMessage={
-                      countedUnparseable
-                        ? t("quickAdjust.quantityInvalid") ||
-                          t("quickAdjust.quantityRequired")
-                        : undefined
+                      countedUnparseable ? unparseableError : undefined
                     }
                   />
                   {target !== undefined && (
@@ -318,6 +321,7 @@ export default function QuickAdjustDrawer({
                   onValueChange={setQuantity}
                   min={0}
                   maxFractionDigits={INVENTORY_FRACTION_DIGITS}
+                  currency=""
                   data-testid="quick-adjust-quantity"
                   isInvalid={!!quantityError}
                   errorMessage={quantityError}

@@ -48,7 +48,7 @@ export async function loadReservationsToday(args: {
   try {
     const [stats, upcoming, pendingList] = await Promise.all([
       deps.getStats(businessId, today, today, signal),
-      deps.getUpcomingReservations(businessId, 5, signal),
+      deps.getUpcomingReservations(businessId, 50, signal),
       deps.getReservations(businessId, undefined, undefined, "pending", {
         pageSize: 1,
         signal,

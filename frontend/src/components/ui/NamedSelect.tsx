@@ -2,6 +2,7 @@
 
 import React, { useLayoutEffect, useRef } from "react";
 import { Select, type SelectProps } from "@nextui-org/react";
+import { keepSelection } from "./keepSelection";
 import { applyNamedControl, formatControlName } from "./namedControl";
 
 /**
@@ -59,7 +60,7 @@ export function NamedSelect({
 
   return (
     <div ref={rootRef}>
-      <Select {...props} aria-label={composed}>
+      <Select {...keepSelection(props)} aria-label={composed}>
         {children}
       </Select>
     </div>

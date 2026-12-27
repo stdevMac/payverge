@@ -286,6 +286,10 @@ func (b Bill) MarshalJSON() ([]byte, error) {
 	dst = appendJSONUintPtrOrNullField(dst, &first, "counter_id", b.CounterID)
 	dst = appendJSONStringFieldOmitEmpty(dst, &first, "counter_name", b.CounterName)
 	dst = appendJSONStringField(dst, &first, "bill_number", b.BillNumber)
+	if b.DisplayNumber != nil {
+		dst = appendJSONFieldPrefix(dst, &first, "display_number")
+		dst = strconv.AppendInt(dst, *b.DisplayNumber, 10)
+	}
 	dst = appendJSONStringFieldOmitEmpty(dst, &first, "public_token", b.PublicToken)
 	dst = appendJSONStringField(dst, &first, "notes", b.Notes)
 	dst = appendJSONStringField(dst, &first, "currency", currency)
@@ -299,6 +303,14 @@ func (b Bill) MarshalJSON() ([]byte, error) {
 	dst = appendJSONFloatField(dst, &first, "subtotal", centsToDollars(b.Subtotal))
 	dst = appendJSONFloatField(dst, &first, "tax_amount", centsToDollars(b.TaxAmount))
 	dst = appendJSONFloatField(dst, &first, "service_fee_amount", centsToDollars(b.ServiceFeeAmount))
+	// Percentages (21 = 21%). Absent when the bill has none stored: a client must
+	// then show no percentage, because the venue's may have changed since.
+	if b.TaxRate != nil {
+		dst = appendJSONFloatField(dst, &first, "tax_rate", *b.TaxRate)
+	}
+	if b.ServiceFeeRate != nil {
+		dst = appendJSONFloatField(dst, &first, "service_fee_rate", *b.ServiceFeeRate)
+	}
 	dst = appendJSONFloatField(dst, &first, "total_amount", centsToDollars(b.TotalAmount))
 	dst = appendJSONFloatField(dst, &first, "paid_amount", centsToDollars(b.PaidAmount))
 	dst = appendJSONFloatField(dst, &first, "remaining", centsToDollars(b.RemainingCents()))

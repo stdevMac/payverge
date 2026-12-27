@@ -32,7 +32,7 @@ it.each([
   [false, /profileSet/],
   [true, /profileChange/],
 ])("with has_pin %s offers the matching action", async (hasPin, name) => {
-  mockStatus.mockResolvedValue(hasPin);
+  mockStatus.mockResolvedValue({ hasPin, missing: false });
   renderSection();
   await waitFor(() =>
     expect(screen.getByRole("button", { name })).toBeEnabled(),
@@ -43,7 +43,7 @@ it.each([
 
 it("offers a retry when the PIN status cannot be read", async () => {
   mockStatus.mockRejectedValueOnce(new Error("offline"));
-  mockStatus.mockResolvedValue(true);
+  mockStatus.mockResolvedValue({ hasPin: true, missing: false });
   renderSection();
   fireEvent.click(
     await screen.findByRole("button", { name: /loadError\.retry/ }),
@@ -51,4 +51,10 @@ it("offers a retry when the PIN status cannot be read", async () => {
   expect(
     await screen.findByRole("button", { name: /profileChange/ }),
   ).toBeInTheDocument();
+});
+
+it("says that a manager without a PIN needs one", async () => {
+  mockStatus.mockResolvedValue({ hasPin: false, missing: true });
+  renderSection();
+  expect(await screen.findByText(/set\.missing/)).toBeInTheDocument();
 });

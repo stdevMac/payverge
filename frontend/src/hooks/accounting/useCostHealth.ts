@@ -73,6 +73,7 @@ export function toCostHealthView(
   const status: CostHealthStatus = report.status ?? inferLegacyStatus(report);
   const recipeCoveragePct = report.recipe_coverage_pct ?? null;
   const lowCoverage = isLowRecipeCoverage(recipeCoveragePct);
+  const hasFoodCost = report.has_food_cost !== false;
 
   if (status === "insufficient_data") {
     return {
@@ -92,7 +93,10 @@ export function toCostHealthView(
     return {
       status,
       reason: report.reason,
-      foodPct: Number.isFinite(report.food_cost_pct) ? report.food_cost_pct : null,
+      foodPct:
+        hasFoodCost && Number.isFinite(report.food_cost_pct)
+          ? report.food_cost_pct
+          : null,
       laborPct: Number.isFinite(report.labor_cost_pct)
         ? report.labor_cost_pct
         : null,
@@ -110,7 +114,7 @@ export function toCostHealthView(
     status,
     reason: report.reason,
     foodPct:
-      hasSales && Number.isFinite(report.food_cost_pct)
+      hasFoodCost && hasSales && Number.isFinite(report.food_cost_pct)
         ? report.food_cost_pct
         : null,
     laborPct:
@@ -118,6 +122,8 @@ export function toCostHealthView(
         ? report.labor_cost_pct
         : null,
     primePct:
+      hasFoodCost &&
+      hasLabor &&
       hasSales &&
       report.prime_cost_pct != null &&
       Number.isFinite(report.prime_cost_pct)

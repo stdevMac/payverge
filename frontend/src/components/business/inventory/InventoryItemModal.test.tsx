@@ -207,7 +207,8 @@ describe("InventoryItemModal – precision, oversold stock and clearing", () => 
     fireEvent.blur(screen.getByTestId("inventory-cost-per-unit"));
     expect(screen.getByTestId("inventory-cost-per-unit")).toHaveValue("0.0035");
     for (const [id, value] of [
-      ["inventory-current-quantity", "1,375"],
+      // "1,375" itself has two readings and is refused.
+      ["inventory-current-quantity", "1,3750"],
       ["inventory-reorder-threshold", "0.125"],
       ["inventory-cost-per-unit", "0.0045"],
     ]) {

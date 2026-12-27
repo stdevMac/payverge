@@ -27,6 +27,7 @@ const mockTier = {
   error: null,
   refetch: jest.fn(),
 };
+let mockRealDirtyForm = false;
 const mockDirtyForm = {
   dirty: true,
   markClean: jest.fn(),
@@ -52,10 +53,16 @@ jest.mock("@/hooks/useBusinessAccess", () => ({
   useBusinessAccess: () => mockTier,
 }));
 
-jest.mock("@/hooks/useDirtyForm", () => ({
-  ...jest.requireActual("@/hooks/useDirtyForm"),
-  useDirtyForm: () => mockDirtyForm,
-}));
+jest.mock("@/hooks/useDirtyForm", () => {
+  const actual = jest.requireActual("@/hooks/useDirtyForm");
+  return {
+    ...actual,
+    useDirtyForm: (...args: unknown[]) => {
+      const real = actual.useDirtyForm(...args);
+      return mockRealDirtyForm ? real : mockDirtyForm;
+    },
+  };
+});
 
 jest.mock("@/hooks/useUnsavedChangesGuard", () => ({
   useUnsavedChangesGuard: () => {},
@@ -124,8 +131,25 @@ const save = () =>
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockRealDirtyForm = false;
   mockGetDeliverySettings.mockResolvedValue(settings);
   mockUpdateDeliverySettings.mockResolvedValue(settings);
+});
+
+it("saves typed postal codes with one press, without leaving the field first", async () => {
+  mockRealDirtyForm = true;
+  render(<DeliverySettings businessId={1} />);
+  fireEvent.click(await screen.findByRole("button", { expanded: false }));
+  const input = await screen.findByTestId("zone-postal-codes");
+  fireEvent.change(input, { target: { value: "1425, 1414" } });
+  expect(input).toHaveValue("1425, 1414");
+  save();
+  await waitFor(() => expect(mockUpdateDeliverySettings).toHaveBeenCalled());
+  expect(mockUpdateDeliverySettings.mock.calls[0][1].zones).toEqual([
+    expect.objectContaining({
+      boundaries: expect.objectContaining({ postal_codes: ["1425", "1414"] }),
+    }),
+  ]);
 });
 
 it("refuses to save an ambiguous delivery fee", async () => {

@@ -15,6 +15,18 @@ export interface CombinedCurrencySeries {
   points: { date: string; value: number | null }[];
 }
 
+/**
+ * What a day shows in the trend: null, a gap in the line, when nothing
+ * happened. A refund is not a transaction, so a day with only refunds has
+ * negative revenue and none of them.
+ */
+export function trendValue(day: {
+  revenue: number;
+  transactions?: number;
+}): number | null {
+  return (day.transactions ?? 0) > 0 || day.revenue !== 0 ? day.revenue : null;
+}
+
 export function mergeTimeseriesByCurrency(
   entries: readonly TimeseriesEntry[],
 ): CombinedCurrencySeries[] {
@@ -44,8 +56,7 @@ export function mergeTimeseriesByCurrency(
       .sort(([left], [right]) => left.localeCompare(right))
       .map(([date, agg]) => ({
         date,
-        // Null out idle days so the line breaks instead of plotting $0.
-        value: agg.transactions > 0 ? agg.revenue : null,
+        value: trendValue(agg),
       }));
     result.push({ currency, points });
   }

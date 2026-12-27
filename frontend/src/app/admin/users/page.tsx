@@ -418,6 +418,7 @@ function UserDetailModal({
                     activeBusinessId ? [String(activeBusinessId)] : []
                   }
                   onChange={(e) =>
+                    e.target.value &&
                     handleBusinessChange(Number(e.target.value))
                   }
                 >
@@ -627,7 +628,9 @@ export default function AdminUsersPage() {
               label="Status"
               size="sm"
               selectedKeys={[statusFilter || "all"]}
-              onChange={(e) => handleStatusFilter(e.target.value)}
+              onChange={(e) =>
+                e.target.value && handleStatusFilter(e.target.value)
+              }
             >
               {ADMIN_LIFECYCLE_STATUS_FILTER_OPTIONS.map((opt) => (
                 <SelectItem key={opt.key || "all"} textValue={opt.label}>

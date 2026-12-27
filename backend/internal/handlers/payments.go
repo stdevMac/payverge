@@ -136,14 +136,14 @@ func createPaymentRefundReviewOperationalAlert(ctx context.Context, bill *databa
 		metadata = map[string]any{}
 	}
 	metadata["transaction_hash"] = strings.TrimSpace(txHash)
-	resourceID := bill.ID
+	var paymentID uint
 	if payment, err := database.GetPaymentByTxHash(txHash); err != nil {
 		log.Printf("failed to load payment for refund-review alert: business_id=%d bill_id=%d tx_hash=%s error=%v", bill.BusinessID, bill.ID, txHash, err)
 	} else if payment != nil {
 		metadata["payment_id"] = payment.ID
-		resourceID = payment.ID
+		paymentID = payment.ID
 	}
-	if err := operational_alerts.NewService(database.GetDB()).CreatePaymentRefundReviewAlert(ctx, *bill, resourceID, metadata); err != nil {
+	if err := operational_alerts.NewService(database.GetDB()).CreatePaymentRefundReviewAlert(ctx, *bill, paymentID, metadata); err != nil {
 		log.Printf("failed to create refund-review operational alert: business_id=%d bill_id=%d tx_hash=%s error=%v", bill.BusinessID, bill.ID, txHash, err)
 	}
 }
@@ -152,15 +152,23 @@ func resolvePaidBillOperationalAlert(ctx context.Context, bill *database.Bill, r
 	if bill == nil || bill.Status != database.BillStatusPaid {
 		return
 	}
-	if err := operational_alerts.NewService(database.GetDB()).ResolveAlertForResource(
+	if err := operational_alerts.NewService(database.GetDB()).ResolveAlertsOfPaidBill(
 		ctx,
 		bill.BusinessID,
-		database.OperationalAlertResourceTypeBill,
 		bill.ID,
 		operational_alerts.Actor{Name: "payment"},
 		reason,
 	); err != nil {
 		log.Printf("failed to resolve bill operational alert after payment: business_id=%d bill_id=%d error=%v", bill.BusinessID, bill.ID, err)
+	}
+}
+
+// resolveSettledTransferAlert ends the alert that an earlier try to record this
+// transfer raised. A guest whose first answer got lost repeats a settled payment,
+// so it also runs when nothing new was applied.
+func resolveSettledTransferAlert(ctx context.Context, bill *database.Bill, txHash string) {
+	if err := operational_alerts.NewService(database.GetDB()).ResolveCryptoSettlementReview(ctx, *bill, txHash); err != nil {
+		log.Printf("failed to resolve crypto settlement alert: business_id=%d bill_id=%d tx_hash=%s error=%v", bill.BusinessID, bill.ID, txHash, err)
 	}
 }
 
@@ -647,7 +655,7 @@ func paymentWriteErrorCode(err error) string {
 		errors.Is(err, database.ErrSplitShareAlreadyFinal):
 		return "split_share_conflict"
 	case errors.Is(err, database.ErrOnlineCheckoutInProgress):
-		return "online_checkout_in_progress"
+		return server.ErrCodeOnlineCheckoutInProgress
 	case errors.Is(err, database.ErrPaymentExceedsRemaining),
 		errors.Is(err, database.ErrPaymentTxHashConflict),
 		errors.Is(err, database.ErrBillNotPayable):
@@ -724,10 +732,11 @@ func publishStaffPaymentSSE(bill *database.Bill, requestID uint, amountCents, ti
 		return
 	}
 	received := gin.H{
-		"bill_id":    bill.ID,
-		"amount":     centsToDollars(amountCents),
-		"tip_amount": centsToDollars(tipCents),
-		"method":     method,
+		"bill_id":        bill.ID,
+		"display_number": bill.DisplayNumber,
+		"amount":         centsToDollars(amountCents),
+		"tip_amount":     centsToDollars(tipCents),
+		"method":         method,
 	}
 	if requestID != 0 {
 		received["request_id"] = requestID
@@ -858,7 +867,11 @@ func (h *PaymentHandler) MarkAlternativePayment(c *gin.Context) {
 	closingStaffID := server.ExtractStaffIDFromContext(c)
 
 	if req.RequestID != nil {
-		altPayment, updatedBill, err := database.ConfirmPendingAlternativePayment(uint(billID), *req.RequestID, confirmedBy, closingStaffID)
+		confirm := database.ConfirmPendingAlternativePayment
+		if req.ReleaseHeldShares {
+			confirm = database.ConfirmPendingAlternativePaymentReleasingHolds
+		}
+		altPayment, updatedBill, err := confirm(uint(billID), *req.RequestID, confirmedBy, closingStaffID)
 		if err != nil {
 			metrics.RecordAlternativePaymentRequestOutcome(metrics.AlternativePaymentRequestRejected)
 			switch {
@@ -1147,25 +1160,14 @@ func (h *PaymentHandler) RequestAlternativePayment(c *gin.Context) {
 	// cannot turn a saved cashier request into a generic guest failure.
 	storedPayment, replayed, err := h.db.AlternativePaymentService.CreatePendingRequest(altPayment, time.Now().UTC(), splitGuestSessionID, splitGuestPaymentHoldTTL, nil)
 	if err != nil {
+		if respondGuestPaymentRefused(c, err) {
+			metrics.RecordAlternativePaymentRequestOutcome(metrics.AlternativePaymentRequestRejected)
+			return
+		}
 		switch {
 		case errors.Is(err, database.ErrAlternativePaymentRequestConflict):
 			metrics.RecordAlternativePaymentRequestOutcome(metrics.AlternativePaymentRequestConflict)
 			server.RespondWithError(c, http.StatusConflict, "idempotency_conflict", "Idempotency key was already used for a different payment request")
-		case errors.Is(err, database.ErrPaymentRequestAlreadyPending):
-			metrics.RecordAlternativePaymentRequestOutcome(metrics.AlternativePaymentRequestRejected)
-			// A repeat "pay at the counter" tap: staff already have a request
-			// covering this balance, so tell the guest to wait, not that the
-			// bill changed.
-			server.RespondWithError(c, http.StatusConflict, "payment_request_pending", "A payment request for this bill is already waiting for staff")
-		case errors.Is(err, database.ErrOnlineCheckoutInProgress):
-			metrics.RecordAlternativePaymentRequestOutcome(metrics.AlternativePaymentRequestRejected)
-			server.RespondWithError(c, http.StatusConflict, "online_checkout_in_progress", "Another guest is paying this bill online")
-		case errors.Is(err, database.ErrPaymentExceedsRemaining), errors.Is(err, database.ErrBillNotPayable):
-			metrics.RecordAlternativePaymentRequestOutcome(metrics.AlternativePaymentRequestRejected)
-			// Distinct from generic CONFLICT so guests on partial/paid bills get
-			// actionable copy ("balance changed / already paid") rather than a
-			// vague retry message.
-			server.RespondWithError(c, http.StatusConflict, "bill_not_payable", "Payment request exceeds the bill's outstanding balance")
 		case errors.Is(err, database.ErrSplitHoldExpired), errors.Is(err, database.ErrSplitShareAlreadyFinal), errors.Is(err, database.ErrSplitAmountUnavailable):
 			metrics.RecordAlternativePaymentRequestOutcome(metrics.AlternativePaymentRequestRejected)
 			server.RespondWithError(c, http.StatusConflict, "split_share_conflict", "Split share is no longer available")
@@ -1444,7 +1446,7 @@ func (h *PaymentHandler) getBillPaymentBreakdown(billID uint) (*database.Payment
 func (h *PaymentHandler) getBillPaymentSummaryByID(billID uint) (*database.Bill, error) {
 	var bill database.Bill
 	if err := h.db.GetGorm().
-		Select("id", "business_id", "bill_number", "total_amount", "paid_amount", "status").
+		Select("id", "business_id", "bill_number", "display_number", "total_amount", "paid_amount", "status").
 		First(&bill, billID).Error; err != nil {
 		return nil, err
 	}
@@ -1639,7 +1641,7 @@ func firstNonEmptyString(values ...string) string {
 var errInvalidBillIdentifier = errors.New("invalid bill identifier")
 
 func (h *PaymentHandler) resolveBillPaymentSummary(c *gin.Context, fallback string) (*database.Bill, error) {
-	query := h.db.GetGorm().Select("id", "business_id", "bill_number", "total_amount", "paid_amount", "status", "settled_at", "closed_at")
+	query := h.db.GetGorm().Select("id", "business_id", "bill_number", "display_number", "total_amount", "paid_amount", "status", "settled_at", "closed_at")
 	var bill database.Bill
 	// Public guest routes bind :bill_token (public_token capability only).
 	if token := strings.TrimSpace(c.Param("bill_token")); token != "" {
@@ -1735,6 +1737,7 @@ func (h *PaymentHandler) getGuestBillByToken(c *gin.Context) (*database.Bill, er
 			"table_id",
 			"counter_id",
 			"bill_number",
+			"display_number",
 			"total_amount",
 			"paid_amount",
 			"status",
@@ -1986,28 +1989,24 @@ func reserveGuestCryptoSettlementShare(c *gin.Context, bill *database.Bill, spli
 	return reserveGuestPaymentSplitShare(c, bill, splitShareID)
 }
 
-// guardCryptoPaymentAmountWithinRemaining rejects an amount that exceeds the
-// cashier remaining: total − paid − pending payments of others − held split
-// shares (same definition as CreatePendingRequest). reservedByThisQuote
-// is the guest's already-held split share and is not reserved twice. Tips are
-// not charged against remaining (same rule as applyBillPaymentAmounts).
-// Settlement paths re-check inside ApplyConfirmedPayment (after tx-hash
-// idempotency) so guest retries of a partial payment are not 409'd incorrectly.
-// Returns false after writing the error response when the amount is too high.
-func guardCryptoPaymentAmountWithinRemaining(c *gin.Context, bill *database.Bill, amountCents, reservedByThisQuote int64) bool {
-	if bill == nil {
-		server.RespondWithError(c, http.StatusConflict, "payment_failed",
-			"Payment exceeds remaining bill balance")
-		return false
-	}
-	exceeds, err := database.CryptoQuoteExceedsRemaining(*bill, amountCents, reservedByThisQuote, guestPayerSession(c), time.Now().UTC())
-	if err != nil {
-		server.RespondWithError(c, http.StatusInternalServerError, "", "Failed to check remaining bill balance")
-		return false
-	}
-	if exceeds {
-		server.RespondWithError(c, http.StatusConflict, "payment_failed",
-			"Payment exceeds remaining bill balance")
+// respondGuestPaymentRefused answers a guest who wants to start a payment that
+// does not fit beside what others reserved or are paying, or whose bill takes no
+// more payments. It reports whether err was one of those.
+func respondGuestPaymentRefused(c *gin.Context, err error) bool {
+	switch {
+	case errors.Is(err, database.ErrPaymentRequestAlreadyPending):
+		// A repeat "pay at the counter" tap: staff already have a request
+		// covering this balance, so tell the guest to wait, not that the
+		// bill changed.
+		server.RespondWithError(c, http.StatusConflict, "payment_request_pending", "A payment request for this bill is already waiting for staff")
+	case errors.Is(err, database.ErrOnlineCheckoutInProgress):
+		server.RespondOnlinePaymentInProgress(c, err, "Another guest is paying this bill online")
+	case errors.Is(err, database.ErrPaymentExceedsRemaining), errors.Is(err, database.ErrBillNotPayable):
+		// Distinct from generic CONFLICT so guests on partial/paid bills get
+		// actionable copy ("balance changed / already paid") rather than a
+		// vague retry message.
+		server.RespondWithError(c, http.StatusConflict, "bill_not_payable", "Payment exceeds the bill's outstanding balance")
+	default:
 		return false
 	}
 	return true
@@ -2043,8 +2042,7 @@ func guardCryptoTip(c *gin.Context, bill *database.Bill, tipCents int64) bool {
 func (h *PaymentHandler) guardCryptoQuoteBillPayable(c *gin.Context, bill *database.Bill) bool {
 	switch bill.Status {
 	case database.BillStatusPaid, database.BillStatusClosed, database.BillStatusVoided:
-		server.RespondWithError(c, http.StatusConflict, "payment_failed",
-			"This bill is no longer accepting payments")
+		respondGuestBillNotPayable(c)
 		return false
 	}
 	if bill.AtTableOrCounter() {
@@ -2154,20 +2152,12 @@ func (h *PaymentHandler) IssueCryptoQuote(c *gin.Context) {
 		return
 	}
 
-	var reservedByThisQuote int64
+	var splitShareID uint
 	if share, ok := reserveGuestPaymentSplitShare(c, bill, req.SplitShareID); !ok {
 		return
 	} else if share != nil {
 		amountCents = share.AmountCents
-		reservedByThisQuote = share.AmountCents
-	}
-
-	// Cap principal (not tip) to remaining balance before minting a signed
-	// quote. Without this, a guest can lock usd_amount far above what
-	// ApplyConfirmedPayment will accept, send irreversible USDC against that
-	// quote, then fail at ledger with ErrPaymentExceedsRemaining.
-	if !guardCryptoPaymentAmountWithinRemaining(c, bill, amountCents, reservedByThisQuote) {
-		return
+		splitShareID = share.ID
 	}
 
 	if !guardCryptoTip(c, bill, tipCents) {
@@ -2203,7 +2193,7 @@ func (h *PaymentHandler) IssueCryptoQuote(c *gin.Context) {
 	// Reserve this quote's exact amount: the converted amount plus a unique
 	// sub-cent offset no other live quote for this wallet holds. The persisted
 	// row (not the token) is what settlement checks and consumes.
-	quote, ok := issueGuestCryptoQuote(c, bill, settlement, usdMicrounits, time.Now(), guestCryptoQuoteClientKey(h.quoteSecret, c.ClientIP()))
+	quote, ok := issueGuestCryptoQuote(c, bill, settlement, splitShareID, amountCents, usdMicrounits, time.Now(), guestCryptoQuoteClientKey(h.quoteSecret, c.ClientIP()))
 	if !ok {
 		return
 	}
@@ -2458,6 +2448,7 @@ func (h *PaymentHandler) ProcessCryptoPayment(c *gin.Context) {
 		server.RespondWithError(c, status, paymentWriteErrorCode(err), message)
 		return
 	}
+	resolveSettledTransferAlert(c.Request.Context(), bill, req.TransactionHash)
 
 	// Only fire downstream side effects for newly applied payments.
 	if applied && bill.Status == database.BillStatusPaid {
@@ -2504,6 +2495,7 @@ func (h *PaymentHandler) ProcessCryptoPayment(c *gin.Context) {
 		"success":          true,
 		"message":          map[bool]string{true: "Payment processed successfully", false: "Payment already processed"}[applied],
 		"bill_number":      bill.BillNumber,
+		"display_number":   bill.DisplayNumber,
 		"transaction_hash": req.TransactionHash,
 		"amount_paid":      centsToDollars(amountCents),
 		"tip_amount":       req.TipAmount,
@@ -2719,6 +2711,8 @@ func (h *PaymentHandler) ProcessCrossChainPayment(c *gin.Context) {
 			LifiRouteID:       req.LifiRouteId,
 			RefundDestination: refundDestination,
 			PayerGuestSession: guestPayerSession(c),
+			// The transfer names no quote, so the guest's own opened one gives way.
+			CheckoutGuestSession: guestPayerSession(c),
 		}, closingStaffID)
 	}
 	if err != nil {
@@ -2738,6 +2732,7 @@ func (h *PaymentHandler) ProcessCrossChainPayment(c *gin.Context) {
 		server.RespondWithError(c, status, paymentWriteErrorCode(err), message)
 		return
 	}
+	resolveSettledTransferAlert(c.Request.Context(), bill, req.TransactionHash)
 
 	// Only fire downstream side effects for newly applied payments.
 	if applied && bill.Status == database.BillStatusPaid {
@@ -2783,6 +2778,7 @@ func (h *PaymentHandler) ProcessCrossChainPayment(c *gin.Context) {
 		"success":          true,
 		"message":          map[bool]string{true: "Cross-chain payment processed successfully", false: "Cross-chain payment already processed"}[applied],
 		"bill_number":      bill.BillNumber,
+		"display_number":   bill.DisplayNumber,
 		"transaction_hash": req.TransactionHash,
 		"amount_paid":      centsToDollars(amountCents),
 		"tip_amount":       req.TipAmount,
@@ -2858,8 +2854,8 @@ func enqueueFiscalJobForPaidBillWithAlternativePayment(bill *database.Bill, paym
 			Priority:     database.OperationalAlertPriorityHigh,
 			Title:        "Fiscal receipt was not queued",
 			Body: fmt.Sprintf("Bill %s is paid but its fiscal receipt could not be queued: %v. Issue it manually from the bill.",
-				bill.BillNumber, err),
-			Metadata: map[string]any{"error": err.Error(), "bill_id": bill.ID, "bill_number": bill.BillNumber},
+				bill.Label(), err),
+			Metadata: map[string]any{"error": err.Error(), "bill_id": bill.ID, "bill_number": bill.BillNumber, "display_number": bill.DisplayNumber},
 		}); alertErr != nil {
 			log.Printf("failed to raise fiscal-enqueue alert for bill %d: %v", bill.ID, alertErr)
 		}
@@ -2927,6 +2923,8 @@ func (h *PaymentHandler) sendPaymentCompletionEmails(bill *database.Bill, custom
 
 	// Build structured items for the receipt template (engine escapes each field).
 	receiptRows, receiptTotal := receiptEmailRows(h.db.GetGorm(), bill, items, currency)
+
+	paymentMethod, transactionHash = receiptEmailMethod(h.db.GetGorm(), bill.ID, paymentMethod, transactionHash)
 
 	// Send payment receipt email
 	if err := emails.EmailServerInstance.ForReceipt(bill.BusinessID, bill.ID).SendPaymentReceiptEmail(

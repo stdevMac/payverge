@@ -150,11 +150,15 @@ func TestGetDailySeriesLeavesRefundedBillsOutOfTheTicket(t *testing.T) {
 	assert.InDelta(t, 110, series.Buckets[0].Revenue, 0.01)
 	assert.Equal(t, 2, series.Buckets[0].Bills)
 	assert.InDelta(t, 55, series.Buckets[0].AverageTicket, 0.01)
-	assert.Equal(t, 4, series.Buckets[0].Transactions, "every payment and refund is an event")
+	assert.Equal(t, 3, series.Buckets[0].Transactions, "a refund is not one more payment")
 	assert.InDelta(t, -60, series.Buckets[1].Revenue, 0.01)
 	assert.Equal(t, 0, series.Buckets[1].Bills)
 	assert.Zero(t, series.Buckets[1].AverageTicket)
-	assert.Equal(t, 1, series.Buckets[1].Transactions)
+	assert.Equal(t, 0, series.Buckets[1].Transactions)
+
+	total, err := NewAnalyticsService(db).GetPaymentWindowSummary(business.ID, day.Add(-12*time.Hour), day.Add(36*time.Hour))
+	require.NoError(t, err)
+	assert.Equal(t, total.TransactionCount, series.Buckets[0].Transactions+series.Buckets[1].Transactions)
 }
 
 func mkPaidBill(t *testing.T, db *database.DB, businessID uint, billNo string, amountCents, tipCents int64, at time.Time) {

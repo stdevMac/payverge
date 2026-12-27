@@ -26,4 +26,9 @@ describe("reservationSettingsParsers", () => {
   it("trims surrounding whitespace before deciding emptiness", () => {
     expect(parseIntegerInput("   ", 9)).toBe(9);
   });
+
+  it("reads the thousands sign the page prints", () => {
+    expect(parseIntegerInput("1.440", 0)).toBe(1440);
+    expect(parseIntegerInput("1,440", 0)).toBe(1440);
+  });
 });

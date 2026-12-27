@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import React from "react";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import StaffSearchFilter from "./StaffSearchFilter";
 import en from "@/i18n/messages/en/businessDashboard.json";
@@ -21,16 +21,18 @@ it("keeps the role filter when the shown role is picked again", async () => {
       clearSearch={jest.fn()}
     />,
   );
-  await userEvent.click(
-    screen.getByRole("button", { name: /search\.filterByRole/ }),
-  );
+  const trigger = screen.getByRole("button", { name: /search\.filterByRole/ });
+  await userEvent.click(trigger);
   await userEvent.click(
     within(await screen.findByRole("listbox")).getByRole("option", {
       name: "search.allRoles",
     }),
   );
   // An empty selection used to ask for the label of the role "undefined".
-  expect(setRoleFilter).not.toHaveBeenCalledWith(undefined);
+  expect(setRoleFilter).not.toHaveBeenCalled();
+  await waitFor(() =>
+    expect(trigger).toHaveAttribute("aria-expanded", "false"),
+  );
 });
 
 it("has its own copy for the clear button in both operator languages", () => {

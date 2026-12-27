@@ -375,7 +375,7 @@ func CreateInventoryItem(item *InventoryItem, actor string) error {
 		}
 		if initialQuantity != 0 {
 			if err := applyInventoryMovementTx(tx, item, initialQuantity, inventoryMovementMetadata{
-				MovementType: InventoryMovementTypeCorrection,
+				MovementType: InventoryMovementTypeOpening,
 				Reason:       "Initial stock level",
 				Actor:        actor,
 			}); err != nil {
@@ -400,6 +400,13 @@ func UpdateInventoryItem(item *InventoryItem, previous InventoryItem, actor stri
 		return err
 	}
 	return db.Transaction(func(tx *gorm.DB) error {
+		// Recipes before items, the order in which an approved order takes them.
+		if previous.IsActive && !item.IsActive {
+			if err := deleteInventoryRecipesTx(tx, "business_id = ? AND inventory_item_id = ?", item.BusinessID, item.ID); err != nil {
+				return fmt.Errorf("failed to remove inventory recipes: %w", err)
+			}
+		}
+
 		// Lock and re-read the row so the operator's quantity change is applied as
 		// a delta against the LIVE quantity, not their stale (unlocked) snapshot.
 		// Otherwise a concurrent deduction/adjustment committed between the
@@ -447,19 +454,29 @@ func UpdateInventoryItem(item *InventoryItem, previous InventoryItem, actor stri
 			}
 		}
 
-		if previous.IsActive && !item.IsActive {
-			if err := tx.Where("business_id = ? AND inventory_item_id = ?", item.BusinessID, item.ID).
-				Delete(&InventoryRecipe{}).Error; err != nil {
-				return fmt.Errorf("failed to remove inventory recipes: %w", err)
-			}
-		}
-
 		return advanceGuestOrderabilityRevisionTx(tx, item.BusinessID)
 	})
 }
 
+// deleteInventoryRecipesTx deletes the recipes that match, locked by ascending
+// id as every order does.
+func deleteInventoryRecipesTx(tx *gorm.DB, query string, args ...any) error {
+	var ids []uint
+	if err := tx.Model(&InventoryRecipe{}).Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where(query, args...).Order("id").Pluck("id", &ids).Error; err != nil {
+		return err
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	return tx.Where("id IN ?", ids).Delete(&InventoryRecipe{}).Error
+}
+
 func DeactivateInventoryItem(businessID, itemID uint) error {
 	return db.Transaction(func(tx *gorm.DB) error {
+		if err := deleteInventoryRecipesTx(tx, "business_id = ? AND inventory_item_id = ?", businessID, itemID); err != nil {
+			return fmt.Errorf("failed to remove inventory recipes: %w", err)
+		}
 		if err := tx.Model(&InventoryItem{}).
 			Where("business_id = ? AND id = ?", businessID, itemID).
 			Updates(map[string]interface{}{
@@ -467,11 +484,6 @@ func DeactivateInventoryItem(businessID, itemID uint) error {
 				"updated_at": time.Now(),
 			}).Error; err != nil {
 			return fmt.Errorf("failed to deactivate inventory item: %w", err)
-		}
-
-		if err := tx.Where("business_id = ? AND inventory_item_id = ?", businessID, itemID).
-			Delete(&InventoryRecipe{}).Error; err != nil {
-			return fmt.Errorf("failed to remove inventory recipes: %w", err)
 		}
 
 		return advanceGuestOrderabilityRevisionTx(tx, businessID)
@@ -556,8 +568,7 @@ func ReplaceInventoryRecipeForMenuItem(businessID uint, menuItemID, menuItemName
 			}
 		}
 
-		if err := tx.Where("business_id = ? AND menu_item_id = ?", businessID, menuItemID).
-			Delete(&InventoryRecipe{}).Error; err != nil {
+		if err := deleteInventoryRecipesTx(tx, "business_id = ? AND menu_item_id = ?", businessID, menuItemID); err != nil {
 			return fmt.Errorf("failed to replace inventory recipe: %w", err)
 		}
 
@@ -890,7 +901,14 @@ func reconcileInventoryRecipeMenuItems(tx *gorm.DB, recipes []InventoryRecipe, b
 	for i := range recipes {
 		occupied[inventoryRecipeOwnerKey(recipes[i].MenuItemID, recipes[i].InventoryItemID)] = recipes[i].ID
 	}
-	for i := range recipes {
+	// Always the same order, or two orders at the same moment that both correct
+	// these rows would wait for each other.
+	byRowID := make([]int, len(recipes))
+	for i := range byRowID {
+		byRowID[i] = i
+	}
+	sort.Slice(byRowID, func(a, b int) bool { return recipes[byRowID[a]].ID < recipes[byRowID[b]].ID })
+	for _, i := range byRowID {
 		recipe := &recipes[i]
 		if inventoryRecipeMenuItemConflicted(*recipe, byID, byName) {
 			continue
@@ -1703,6 +1721,40 @@ func lockInventoryItemsTx(tx *gorm.DB, businessID uint, ids []uint) (map[uint]*I
 	return inventoryItemsByID(inventoryItems), nil
 }
 
+// lockStockOfOrdersTx locks everything the orders took from stock, for a caller
+// that puts back more than one line. Line by line the stock would be locked in
+// the order of the lines, and the venue's row before the stock of the next one.
+// The caller must hold the row locks of the orders.
+func lockStockOfOrdersTx(tx *gorm.DB, businessID uint, orderIDs ...uint) error {
+	if len(orderIDs) == 0 {
+		return nil
+	}
+	var ids []uint
+	if err := tx.Model(&InventoryMovement{}).Distinct().
+		Where("business_id = ? AND reference_order_id IN ? AND movement_type = ?", businessID, orderIDs, InventoryMovementTypeOrderConsumption).
+		Pluck("inventory_item_id", &ids).Error; err != nil {
+		return fmt.Errorf("failed to load consumed stock of orders: %w", err)
+	}
+	_, err := lockInventoryItemsTx(tx, businessID, ids)
+	return err
+}
+
+// stockOfOrderReturnedTx marks the menu as changed after stock went back. The
+// guest whose redeemed points the smaller bill may return comes first: whoever
+// locks both takes the guest before the venue.
+func stockOfOrderReturnedTx(tx *gorm.DB, order *Order) error {
+	if tx.Name() == "postgres" && order.BillID != 0 {
+		var guests []uint
+		if err := tx.Raw(`SELECT customer_businesses.id FROM customer_businesses
+			JOIN bills ON bills.loyalty_redeemed_by_customer_id = customer_businesses.customer_id
+				AND bills.business_id = customer_businesses.business_id
+			WHERE bills.id = ? FOR UPDATE OF customer_businesses`, order.BillID).Scan(&guests).Error; err != nil {
+			return fmt.Errorf("failed to lock the guest who redeemed points: %w", err)
+		}
+	}
+	return advanceGuestOrderabilityRevisionTx(tx, order.BusinessID)
+}
+
 // RestoreOrderLineInventoryTx puts back stock for one voided order line.
 // Each recipe restores quantity_required * quantity, capped at the net still
 // consumed for that order, inventory item, and menu item.
@@ -1733,9 +1785,18 @@ func RestoreOrderLineInventoryTx(tx *gorm.DB, order *Order, menuItemID string, q
 		return recipes[i].ID < recipes[j].ID
 	})
 
+	// The order's own rows say which stock can go back, so nothing else is locked.
+	movements, err := loadOrderInventoryMovementsTx(tx, order)
+	if err != nil {
+		return err
+	}
+	netByItem := make(map[uint]float64)
+	for _, line := range positiveOrderInventoryNets(movements, menuItemID) {
+		netByItem[line.inventoryItemID] = line.net
+	}
 	inventoryItemIDs := make([]uint, 0, len(recipes))
 	for _, recipe := range recipes {
-		if recipe.QuantityRequired <= 0 {
+		if recipe.QuantityRequired <= 0 || netByItem[recipe.InventoryItemID] <= 0 {
 			continue
 		}
 		inventoryItemIDs = append(inventoryItemIDs, recipe.InventoryItemID)
@@ -1746,15 +1807,6 @@ func RestoreOrderLineInventoryTx(tx *gorm.DB, order *Order, menuItemID string, q
 	}
 	if len(inventoryByID) == 0 {
 		return nil
-	}
-
-	movements, err := loadOrderInventoryMovementsTx(tx, order)
-	if err != nil {
-		return err
-	}
-	netByItem := make(map[uint]float64)
-	for _, line := range positiveOrderInventoryNets(movements, menuItemID) {
-		netByItem[line.inventoryItemID] = line.net
 	}
 
 	inventoryChanged := false
@@ -1792,7 +1844,7 @@ func RestoreOrderLineInventoryTx(tx *gorm.DB, order *Order, menuItemID string, q
 		inventoryChanged = true
 	}
 	if inventoryChanged {
-		return advanceGuestOrderabilityRevisionTx(tx, order.BusinessID)
+		return stockOfOrderReturnedTx(tx, order)
 	}
 	return nil
 }
@@ -1840,7 +1892,7 @@ func RestoreCancelledOrderInventoryTx(tx *gorm.DB, order *Order, actor string) e
 	}
 
 	if inventoryChanged {
-		return advanceGuestOrderabilityRevisionTx(tx, order.BusinessID)
+		return stockOfOrderReturnedTx(tx, order)
 	}
 	return nil
 }

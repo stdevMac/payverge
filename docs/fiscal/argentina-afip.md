@@ -105,7 +105,10 @@ Each stored invoice keeps the ones it was issued under.
 
 - **Sandbox to production**: save `production`, upload the production certificate
   (ARCA does not accept the sandbox one there), then *Validate* again. The change
-  applies at once, without a restart.
+  applies at once, without a restart. From 1.4.0 on, a bill that was invoiced only
+  in sandbox can get its real invoice. Sandbox invoices are then hidden from guests
+  and left off printed tickets. An older invoice whose environment is not known
+  still blocks a second one.
 - **Credit notes** are only issued for invoices of the current CUIT and
   environment. An older production invoice needs its earlier setup back, or a
   credit note made by hand at ARCA. A sandbox invoice needs none.

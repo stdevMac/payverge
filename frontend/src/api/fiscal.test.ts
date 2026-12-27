@@ -108,6 +108,13 @@ describe("fiscalApi", () => {
       "/inside/businesses/42/fiscal/receipts/issue",
       { bill_id: 24 },
     );
+
+    // The number a person read on the bill is not its id.
+    await issueReceipt(42, { displayNumber: 7 });
+    expect(axiosInstance.post).toHaveBeenLastCalledWith(
+      "/inside/businesses/42/fiscal/receipts/issue",
+      { bill_display_number: 7 },
+    );
   });
 
   it("keeps, removes or sets the customer name, and names the replaced invoice", async () => {

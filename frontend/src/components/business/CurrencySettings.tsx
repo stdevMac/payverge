@@ -926,7 +926,6 @@ const CurrencySettings = forwardRef<
                 className="w-full"
                 size="lg"
                 variant="bordered"
-                disallowEmptySelection
                 isDisabled={savingCurrency}
                 classNames={controlClassNames}
               >
@@ -970,7 +969,6 @@ const CurrencySettings = forwardRef<
                 className="w-full"
                 size="lg"
                 variant="bordered"
-                disallowEmptySelection
                 isDisabled={savingCurrency}
                 classNames={controlClassNames}
               >
@@ -1328,7 +1326,6 @@ const CurrencySettings = forwardRef<
                 }}
                 className="w-full md:max-w-sm"
                 variant="bordered"
-                disallowEmptySelection
                 isDisabled={savingLanguage}
                 classNames={controlClassNames}
               >

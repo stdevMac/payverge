@@ -11,7 +11,7 @@
   },
   "fields": {
     "amount": {
-      "label": "Amount (USD)",
+      "label": "Amount",
       "placeholder": "0.00"
     },
     "paymentMethod": {
@@ -36,7 +36,7 @@
   },
   "breakdown": {
     "total": "Total Bill",
-    "cryptoPaid": "Crypto Paid",
+    "cryptoPaid": "Paid Online",
     "alternativePaid": "Alternative Paid",
     "remaining": "Remaining"
   },

@@ -232,7 +232,17 @@ func (b *CallBudget) FinalizeRequest(ctx context.Context, reservationID string, 
 	})
 }
 
-// ReleaseRequest returns the reserved headroom after a provider failure.
+// ChargeUnanswered keeps the whole reservation as spent. It is for a request
+// that was sent and got no readable answer: the provider may bill it.
+func (b *CallBudget) ChargeUnanswered(ctx context.Context, reservationID string) error {
+	if b == nil || b.Store == nil || reservationID == "" {
+		return nil
+	}
+	return b.Store.ChargeHold(ctx, reservationID, time.Now().UTC())
+}
+
+// ReleaseRequest returns the reserved headroom after the provider refused the
+// request or never got it.
 func (b *CallBudget) ReleaseRequest(ctx context.Context, reservationID string) error {
 	if b == nil || b.Store == nil || reservationID == "" {
 		return nil

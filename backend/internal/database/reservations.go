@@ -666,14 +666,21 @@ func reservationHoldCutoff(businessID uint, now time.Time) time.Time {
 	return now.UTC().Add(-time.Duration(grace) * time.Minute)
 }
 
-// GetUpcomingReservations retrieves upcoming reservations for a business
-func GetUpcomingReservations(businessID uint, limit int) ([]TableReservation, error) {
+// GetUpcomingReservations retrieves upcoming reservations for a business.
+// excludeWaitlist leaves waitlisted guests out, so they cannot fill the limit
+// and hide the next arrival.
+func GetUpcomingReservations(businessID uint, limit int, excludeWaitlist bool) ([]TableReservation, error) {
 	var reservations []TableReservation
 	now := time.Now()
 	cutoff := reservationHoldCutoff(businessID, now)
 
+	statuses := []string{"pending", "confirmed"}
+	if !excludeWaitlist {
+		statuses = append(statuses, "waitlist")
+	}
+
 	query := db.Where("business_id = ? AND reservation_time >= ? AND status IN ?",
-		businessID, cutoff, []string{"pending", "confirmed", "waitlist"}).
+		businessID, cutoff, statuses).
 		Order("reservation_time ASC").
 		Scopes(preloadReservationTableSummary).
 		Limit(clampUpcomingReservationLimit(limit))

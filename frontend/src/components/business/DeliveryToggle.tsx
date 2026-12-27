@@ -180,19 +180,20 @@ export const DeliveryToggle: React.FC<DeliveryToggleProps> = ({
       const currentSettings =
         await deliveryApi.getDeliverySettings(businessId);
 
-      const updatedSettings = buildDeliveryToggleSettings(
+      const toggled = buildDeliveryToggleSettings(
         // DeliverySettingsDto has no index signature — bridge through unknown
         // for the generic Record constraint.
         currentSettings as unknown as Record<string, unknown>,
         newEnabled,
       );
 
-      await deliveryApi.updateDeliverySettings(
-        businessId,
-        updatedSettings as Parameters<
-          typeof deliveryApi.updateDeliverySettings
-        >[1],
-      );
+      // Only the switches: what is not sent stays as it is stored, and a
+      // partner link that is no longer accepted cannot keep delivery on.
+      await deliveryApi.updateDeliverySettings(businessId, {
+        delivery_enabled: toggled.delivery_enabled,
+        in_house_delivery_enabled: toggled.in_house_delivery_enabled,
+        third_party_enabled: toggled.third_party_enabled,
+      });
 
       setEnabled(newEnabled);
       onStatusChange?.(newEnabled);

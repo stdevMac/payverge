@@ -302,6 +302,8 @@
     "toasts": {
       "notesSaved": "Notes saved",
       "notesError": "Couldn't save notes. Please try again.",
+      "phoneSaved": "Phone saved",
+      "phoneError": "Couldn't save the phone. Please try again.",
       "allergiesSaved": "Allergies saved",
       "allergiesError": "Couldn't save allergies. Please try again.",
       "pointsAdjusted": "Loyalty points updated",
@@ -419,6 +421,9 @@
     "name": "Name",
     "email": "Email",
     "phone": "Phone",
+    "editPhone": "Edit phone",
+    "addPhone": "Add phone",
+    "phoneFromGuest": "From the guest: {phone}",
     "loyaltyPoints": "Loyalty Points",
     "totalSpent": "Total Spent",
     "visits": "Visits",
@@ -905,6 +910,13 @@
       "noShowManager": "Marked as no-show from reservation manager",
       "promotedFromManager": "Promoted from reservation manager",
       "statusChanged": "Status changed from {from} to {to}"
+    },
+    "actors": {
+      "customer": "Guest",
+      "owner": "Owner",
+      "staff": "Staff #{id}",
+      "system": "Automatic",
+      "demo": "Demo data"
     },
     "loadError": {
       "title": "Couldn't load reservations",
@@ -1658,7 +1670,10 @@
         "failed": "Failed",
         "refund_pending": "Refund not finished",
         "refunded": "Refunded",
-        "reversed": "Reversed"
+        "reversed": "Reversed",
+        "rejected": "Rejected",
+        "cancelled": "Cancelled",
+        "expired": "Expired"
       },
       "noPayments": "No payments found",
       "summary": {
@@ -1679,6 +1694,7 @@
         "pageOf": "Page {current} of {total}"
       },
       "tipSuffix": "+{amount} tip",
+      "refundedSuffix": "{amount} refunded",
       "notAvailable": "N/A",
       "viewOnExplorer": "View on block explorer",
       "loading": "Loading payment history...",
@@ -3086,7 +3102,9 @@
           "joined": "JOINED",
           "actions": "ACTIONS"
         },
-        "setPinNamed": "Set or reset the PIN for {name}"
+        "setPinNamed": "Set or reset the PIN for {name}",
+        "noPin": "No PIN",
+        "noPinHint": "Cannot void or refund until a PIN is set"
       },
       "invitations": {
         "title": "Waiting to join",
@@ -3147,7 +3165,7 @@
       "roles": {
         "manager": {
           "label": "Manager",
-          "description": "Runs the day to day: menu, tables, bills, cash drawer, schedule and team chat. Also settings, taxes and payment apps, but not payroll or payout wallets."
+          "description": "Runs the day to day: menu, tables, bills, cash drawer, schedule and team chat. Also settings and taxes, but not payroll, payment providers or payout wallets."
         },
         "server": {
           "label": "Server",
@@ -3271,7 +3289,7 @@
           "kitchen": "Can view orders and mark items as ready. Limited access to kitchen operations.",
           "host": "Can manage table seating and view basic information. Access to front-of-house operations.",
           "server": "Can take orders, manage bills, work the cash drawer, and handle customer service. Full service operations.",
-          "manager": "Runs the restaurant: menu, team, cash drawer, analytics, settings, taxes and payment apps. Cannot change payroll or payout wallets."
+          "manager": "Runs the restaurant: menu, team, cash drawer, analytics, settings and taxes. Cannot change payroll, payment providers or payout wallets."
         },
         "labels": {
           "currentRole": "Current Role:"
@@ -3476,7 +3494,7 @@
       },
       "modal": {
         "orderNumber": "Order #{orderNumber}",
-        "billId": "Bill ID",
+        "billId": "Bill number",
         "created": "Created",
         "orderNotes": "Order notes:",
         "itemsToPrepare": "Items to prepare:",
@@ -3892,7 +3910,7 @@
           "targetOccupied": "That table already has an open check — pick a free one or merge instead.",
           "noActiveBill": "This table has no open check to clear or move.",
           "mergePayments": "Can't merge checks that already have payments — settle them first.",
-          "mergePaymentInProgress": "A guest is paying this check with crypto right now. Wait for the payment, or try again in 5 minutes.",
+          "mergePaymentInProgress": "A guest is paying this check with crypto. No new crypto payment can start on it now. Try again in a few minutes; it can take up to 35.",
           "mergeLoyalty": "Both checks have a loyalty discount. Remove one of them before merging.",
           "reservationClaimed": "Another teammate is working this reservation.",
           "sameTable": "Pick a different table.",
@@ -4570,6 +4588,7 @@
         "error": "Couldn't reach the payment provider. Please try again."
       },
       "howToTurnOn": "How to turn it on",
+      "ownerOnly": "Only the owner can change this",
       "cardsNotOffered": "Card payments are not switched on for this server. You can take cash."
     }
   },
@@ -4655,6 +4674,7 @@
       "invalidCurrentQuantity": "Current quantity cannot be negative.",
       "invalidReorderThreshold": "Reorder threshold cannot be negative.",
       "ambiguousCostPerUnit": "This cost can be read two ways. Write {decimal} if it is a decimal or {thousands} if it is thousands.",
+      "ambiguousQuantity": "This quantity can be read two ways. Write {decimal} if it is a decimal or {thousands} if it is thousands.",
       "invalidCostPerUnit": "Enter a cost of 0 or more. Write it without a thousands separator, for example 1500, or 1500.50 if your currency has cents.",
       "saveItem": "Failed to save inventory item.",
       "deleteItem": "Failed to delete inventory item.",
@@ -4811,6 +4831,7 @@
         "waste": "waste",
         "restock": "restock",
         "correction": "correction",
+        "opening": "opening stock",
         "orderConsumption": "order consumption",
         "orderRestoration": "order restoration"
       },
@@ -5347,11 +5368,11 @@
       "totals": "Totals",
       "errors": {
         "periodInvalid": "End date must be on or after the start date.",
-        "linesRequired": "Add at least one line with a gross amount greater than zero.",
+        "linesRequired": "Add at least one line with a gross amount or a bonus.",
         "staffRequired": "Select a staff member or enter a contractor name for each line with pay.",
         "amountInvalid": "Enter a valid amount. Write it without a thousands separator, for example 1500, or 1500.50 if your currency has cents.",
         "periodOverlap": "A payroll run already covers some of these dates. Choose other dates or open the existing run.",
-        "grossRequired": "Enter a gross amount greater than zero."
+        "grossRequired": "Enter a gross amount or a bonus greater than zero."
       },
       "keepDraft": "Close and keep draft",
       "draftSaved": "The run is saved as a draft. Mark it paid again, or close and finish later."
@@ -5437,7 +5458,7 @@
         "unknown": "Unknown"
       },
       "csv": {
-        "billId": "Bill ID",
+        "billId": "Bill number",
         "receiptType": "Type",
         "receiptNumber": "Number",
         "amount": "Amount",
@@ -5514,7 +5535,7 @@
       "title": "Issue invoice",
       "searchPlaceholder": "Search paid bills by number, table, or guest…",
       "empty": "No recent paid bills found.",
-      "loadError": "Could not load paid bills. Try again or issue by bill ID.",
+      "loadError": "Could not load paid bills. Try again or issue by bill number.",
       "retryLoad": "Try again",
       "bill": "Bill",
       "closedAt": "Closed",
@@ -5523,9 +5544,9 @@
       "issuing": "Issuing…",
       "success": "Invoice issue queued.",
       "error": "Could not issue invoice.",
-      "issueById": "Issue by bill ID…",
-      "issueByIdHint": "Use when the bill is not listed. Enter the internal bill ID from the Bills tab.",
-      "billIdLabel": "Bill ID",
+      "issueById": "Issue by bill number…",
+      "issueByIdHint": "Use when the bill is not listed. Enter the bill number from the Bills tab.",
+      "billIdLabel": "Bill number",
       "billIdPlaceholder": "e.g. 1234",
       "issueByIdSubmit": "Issue",
       "letterPreview": "Letter preview",
@@ -5553,13 +5574,13 @@
           "exento": "Exento"
         }
       },
-      "emptyHint": "Try searching by table or guest name, or issue by bill ID below.",
+      "emptyHint": "Try searching by table or guest name, or issue by bill number below.",
       "alreadyIssued": "Already invoiced",
       "viewInvoice": "View invoice",
       "alreadyIssuedError": "This bill already has an invoice. Use View invoice on that bill instead of issuing a second one.",
       "notConfiguredError": "E-invoicing is not set up or is turned off. Set it up in E-invoicing on the Invoices tab, then issue the invoice.",
       "notPaidError": "This bill is not fully paid yet. Only fully paid bills can be invoiced.",
-      "billNotFound": "We couldn’t find a paid bill with that ID. Open the Bills tab to confirm the number.",
+      "billNotFound": "We couldn’t find a paid bill with that number. Check it in the Bills tab.",
       "receiverInvalid": "Check the customer’s document number for typing mistakes. A DNI has 7 or 8 digits, and a CUIT or CUIL has 11.",
       "receiverIdRequired": "This amount needs the customer’s DNI or CUIT. Add it and try again.",
       "billReceiverUsed": "The customer details saved on the bill will be used. Change a field below to replace them all.",

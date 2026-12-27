@@ -308,6 +308,7 @@
       "driverError": "Failed to assign driver",
       "cancelled": "Delivery cancelled",
       "cancelError": "Failed to cancel delivery",
+      "alreadyClosed": "This delivery was already delivered or closed.",
       "managerNeeded": "Ask a manager to cancel this delivery or mark it as failed.",
       "failed": "Delivery marked as failed"
     },

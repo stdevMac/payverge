@@ -146,7 +146,7 @@ export function ActionCard({
           href={action.href}
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex flex-col items-start justify-start rounded-medium bg-default/40 px-3 py-2 text-left text-tiny text-default-700 transition-colors hover:opacity-hover"
+          className="inline-flex flex-col items-start justify-start rounded-medium bg-default/40 px-3 py-2 text-start text-tiny text-default-700 transition-colors hover:opacity-hover"
         >
           {inner}
         </a>
@@ -163,7 +163,7 @@ export function ActionCard({
       <Button
         size="sm"
         variant="flat"
-        className="h-auto justify-start px-3 py-2 text-left"
+        className="h-auto justify-start px-3 py-2 text-start"
         isDisabled={action.disabled}
         onPress={() => onClick?.(action)}
       >
@@ -181,7 +181,7 @@ function TypingIndicator({ label }: { label: string }) {
       exit={{ opacity: 0, y: 4 }}
       className="flex justify-start"
     >
-      <div className="inline-flex items-center gap-1.5 rounded-2xl rounded-tl-sm border border-warm-200 bg-warm-50 px-4 py-3">
+      <div className="inline-flex items-center gap-1.5 rounded-2xl rounded-ss-sm border border-warm-200 bg-warm-50 px-4 py-3">
         <span className="sr-only">{label}</span>
         <span
           className="h-1.5 w-1.5 animate-bounce rounded-full bg-brand/70 [animation-delay:-0.3s]"
@@ -679,7 +679,7 @@ export default function ChatShell({
                           delay: reduceMotion ? 0 : 0.08 * (index + 1),
                           duration: 0.25,
                         }}
-                        className="rounded-full border border-warm-200 bg-white px-3 py-1.5 text-left text-xs text-ink-700 shadow-sm transition-colors hover:border-brand/30 hover:bg-brand/5 hover:text-brand"
+                        className="rounded-full border border-warm-200 bg-white px-3 py-1.5 text-start text-xs text-ink-700 shadow-sm transition-colors hover:border-brand/30 hover:bg-brand/5 hover:text-brand"
                         onClick={() => onSuggestionClick?.(suggestion)}
                       >
                         {suggestion}
@@ -704,7 +704,7 @@ export default function ChatShell({
                   ? "assistant-response-start"
                   : undefined
               }
-              className={message.role === "user" ? "text-right" : "text-left"}
+              className={message.role === "user" ? "text-end" : "text-start"}
             >
               <motion.div
                 initial={
@@ -714,7 +714,7 @@ export default function ChatShell({
                 transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
               >
                 {response ? (
-                  <div className="inline-block max-w-[90%] rounded-2xl rounded-tl-sm border border-warm-200/60 bg-warm-100 px-3 py-2 text-left text-sm text-ink-900 shadow-sm">
+                  <div className="inline-block max-w-[90%] rounded-2xl rounded-ss-sm border border-warm-200/60 bg-warm-100 px-3 py-2 text-start text-sm text-ink-900 shadow-sm">
                     <AssistantMessage
                       response={
                         index === latestAssistantIndex ||
@@ -754,7 +754,7 @@ export default function ChatShell({
                     />
                   </div>
                 ) : (
-                  <div className="inline-block max-w-[90%] whitespace-pre-wrap rounded-2xl rounded-tr-sm bg-brand px-3 py-2 text-sm text-white shadow-sm">
+                  <div className="inline-block max-w-[90%] whitespace-pre-wrap rounded-2xl rounded-se-sm bg-brand px-3 py-2 text-sm text-white shadow-sm">
                     {message.content}
                   </div>
                 )}
@@ -792,9 +792,9 @@ export default function ChatShell({
           {errorMessage ? (
             <div
               role="alert"
-              className="flex flex-col items-start gap-2 text-left"
+              className="flex flex-col items-start gap-2 text-start"
             >
-              <div className="inline-block max-w-[90%] rounded-2xl rounded-tl-sm border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800 shadow-sm">
+              <div className="inline-block max-w-[90%] rounded-2xl rounded-ss-sm border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800 shadow-sm">
                 {errorMessage}
               </div>
               {onRetry && retryLabel ? (

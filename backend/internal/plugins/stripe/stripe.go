@@ -618,6 +618,7 @@ func (s *StripePlugin) CreateBillPayment(businessID uint, billID uint, amount in
 		return nil, err
 	}
 
+	billLabel := plugins.CheckoutBillLabel(metadata, billID)
 	checkoutMetadata := buildStripeCheckoutMetadata(businessID, billID, metadata)
 
 	// Create Stripe Checkout Session request
@@ -628,8 +629,8 @@ func (s *StripePlugin) CreateBillPayment(businessID uint, billID uint, amount in
 				"price_data": map[string]interface{}{
 					"currency": strings.ToLower(currency),
 					"product_data": map[string]interface{}{
-						"name":        fmt.Sprintf("Bill #%d Payment", billID),
-						"description": fmt.Sprintf("Payment for Bill #%d - %s %s", billID, amountStr, currency),
+						"name":        fmt.Sprintf("Bill #%s Payment", billLabel),
+						"description": fmt.Sprintf("Payment for Bill #%s - %s %s", billLabel, amountStr, currency),
 					},
 					// Stripe expects the currency's smallest unit. That is NOT
 					// the stored ×100 "cents" for zero/three-decimal currencies

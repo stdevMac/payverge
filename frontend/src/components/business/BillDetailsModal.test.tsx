@@ -470,6 +470,9 @@ it("attributes duplicate discount lines to their source orders", () => {
     },
   ];
 
+  // The number the venue knows, not the id of the row.
+  (bill as any).order_numbers = { 101: "7", 102: "8" };
+
   renderWithClient(
     <ManagerPinProvider>
       <BillDetailsModal
@@ -488,8 +491,8 @@ it("attributes duplicate discount lines to their source orders", () => {
   );
 
   expect(screen.getAllByTestId("bill-discount-line")).toHaveLength(2);
-  expect(screen.getByText("From order #101")).toBeInTheDocument();
-  expect(screen.getByText("From order #102")).toBeInTheDocument();
+  expect(screen.getByText("From order #7")).toBeInTheDocument();
+  expect(screen.getByText("From order #8")).toBeInTheDocument();
   // Still excluded from the food list.
   expect(screen.getAllByText("Weekday Lunch 15% Off")).toHaveLength(2);
   expect(screen.getByText("Burger")).toBeInTheDocument();
@@ -1994,4 +1997,38 @@ describe("money and splits that change while the bill is open", () => {
     });
     expect(getSplitState).toHaveBeenCalledTimes(2);
   });
+});
+
+it("offers to send dishes without an order only to who may order", () => {
+  const bill = fakeBill();
+  (bill as any).items = [
+    { id: "a", menu_item_id: "burger", name: "Burger", price: 10, quantity: 1, subtotal: 10, options: [] },
+  ];
+  const modal = (
+    <ManagerPinProvider>
+      <BillDetailsModal
+        isOpen
+        onClose={jest.fn()}
+        bill={bill}
+        onCloseBill={jest.fn()}
+        onBillUpdated={jest.fn()}
+        businessId={42}
+        tString={(key) => key}
+        onAddDishes={jest.fn()}
+      />
+    </ManagerPinProvider>
+  );
+  try {
+    mockIsStaffUser = true;
+    mockStaffPermissions = ["bills:read"];
+    const { unmount } = renderWithClient(modal);
+    expect(screen.queryByTestId("bill-unsent-dishes")).toBeNull();
+    unmount();
+    mockStaffPermissions = ["bills:read", "orders:create"];
+    renderWithClient(modal);
+    expect(screen.getByTestId("bill-unsent-dishes")).toBeInTheDocument();
+  } finally {
+    mockIsStaffUser = false;
+    mockStaffPermissions = [];
+  }
 });

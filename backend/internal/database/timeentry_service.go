@@ -35,9 +35,12 @@ type TimeEntry struct {
 	Source            string     `gorm:"not null;default:'staff_punch'" json:"source"`                                       // staff_punch|manager_manual
 	Status            string     `gorm:"not null;default:'open';index:idx_time_entries_biz_status,priority:2" json:"status"` // open|pending_review|approved
 	ApprovedByStaffID *uint      `json:"approved_by_staff_id"`
-	Note              string     `json:"note"`
-	CreatedAt         time.Time  `json:"created_at"`
-	UpdatedAt         time.Time  `json:"updated_at"`
+	// PayRateCents is the hourly rate when the entry was approved. Nil without
+	// one: the current rate then applies. Owner-only, never serialized.
+	PayRateCents *int64    `json:"-"`
+	Note         string    `json:"note"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
 }
 
 func (TimeEntry) TableName() string { return "time_entries" }
@@ -183,8 +186,9 @@ func (d *DB) shiftForPunch(businessID, staffID uint, now time.Time) *uint {
 
 // ClockIn opens a fresh staff-punch entry for the caller's own staff_id. It
 // rejects with ErrAlreadyClockedIn if an open entry already exists. shiftID is
-// the optional shift the punch is associated with (stored as-is); without one the
-// punch is linked to the shift the person is on, if any. No money fields.
+// the optional shift the punch is associated with, which must be one of the
+// business (else ErrShiftNotFound); without one the punch is linked to the shift
+// the person is on, if any. No money fields.
 //
 // Atomicity: the genesis schema has a partial unique index
 // (business_id, staff_id) WHERE status='open'. Create maps unique-violation to
@@ -199,6 +203,9 @@ func (d *DB) ClockIn(businessID, staffID uint, shiftID *uint) (*TimeEntry, error
 	}
 	if open > 0 {
 		return nil, ErrAlreadyClockedIn
+	}
+	if err := d.assertShiftInBusiness(businessID, shiftID); err != nil {
+		return nil, err
 	}
 	now := time.Now().UTC()
 	if shiftID == nil {
@@ -309,7 +316,7 @@ func (d *DB) getTimeEntry(businessID, entryID uint) (*TimeEntry, error) {
 
 // timeEntryColumns is the explicit projection the timesheet/review reads use —
 // every display column, selected explicitly to keep the reads off SELECT *
-// (access-shape gate). No money columns exist on this row.
+// (access-shape gate). pay_rate_cents is left out: it is owner-only.
 var timeEntryColumns = []string{
 	"id", "business_id", "staff_id", "shift_id", "clock_in_at", "clock_out_at",
 	"break_minutes", "source", "status", "approved_by_staff_id", "note",
@@ -432,6 +439,17 @@ func (d *DB) ListEntriesForDay(businessID uint, dayStart, dayEnd time.Time) ([]T
 	return out, err
 }
 
+// timeEntryRateJoins and timeEntryRateSQL are the pay rate of a time entry (te) by
+// today's rates: see GetApprovedWorkedMinutes. The rate is 0 or NULL without one.
+const (
+	timeEntryRateJoins = "LEFT JOIN staff_positions sp ON sp.business_id = te.business_id AND sp.staff_id = te.staff_id AND sp.is_primary = ? " +
+		"LEFT JOIN shifts sh ON sh.id = te.shift_id AND sh.business_id = te.business_id " +
+		"LEFT JOIN staff_positions worked ON worked.business_id = te.business_id AND worked.staff_id = te.staff_id AND worked.position_id = sh.position_id " +
+		"LEFT JOIN staff s ON s.id = te.staff_id AND s.business_id = te.business_id"
+	timeEntryRateSQL = "COALESCE(NULLIF(worked.pay_rate_cents, 0), NULLIF(sp.pay_rate_cents, 0), " +
+		"CASE WHEN COALESCE(s.employment_type, '') <> 'salaried' THEN s.hourly_rate_cents END)"
+)
+
 // ApproveTimeEntry moves a pending_review entry to approved and records the
 // approver. A tenant-scoped existence check runs first (cross-tenant/unknown ->
 // ErrTimeEntryNotFound). The approval is a CAS guarded on status='pending_review'
@@ -444,6 +462,9 @@ func (d *DB) ApproveTimeEntry(businessID, entryID, byStaffID uint) (*TimeEntry, 
 	if err != nil {
 		return nil, err
 	}
+	if byStaffID != 0 && existing.StaffID == byStaffID {
+		return nil, ErrOwnRequest
+	}
 	now := time.Now().UTC()
 	err = d.GetGorm().Transaction(func(tx *gorm.DB) error {
 		res := tx.Model(&TimeEntry{}).
@@ -451,6 +472,9 @@ func (d *DB) ApproveTimeEntry(businessID, entryID, byStaffID uint) (*TimeEntry, 
 			Updates(map[string]interface{}{
 				"status":               TimeEntryStatusApproved,
 				"approved_by_staff_id": byStaffID,
+				// The rate of today, so that a later raise does not change what
+				// these hours cost.
+				"pay_rate_cents": gorm.Expr("(SELECT NULLIF("+timeEntryRateSQL+", 0) FROM time_entries te "+timeEntryRateJoins+" WHERE te.id = ?)", true, entryID),
 			})
 		if res.Error != nil {
 			return res.Error
@@ -547,6 +571,9 @@ func (d *DB) EditTimeEntry(businessID, entryID, byStaffID uint, clockIn time.Tim
 	existing, err := d.getTimeEntry(businessID, entryID)
 	if err != nil {
 		return nil, err
+	}
+	if byStaffID != 0 && existing.StaffID == byStaffID {
+		return nil, ErrOwnRequest
 	}
 	if existing.Status == TimeEntryStatusApproved {
 		return nil, ErrTimeEntryNotEditable
@@ -657,6 +684,9 @@ func (d *DB) CreateManualEntry(businessID, staffID uint, shiftID *uint, clockIn 
 	if err := d.assertActiveStaffInBusiness(businessID, staffID); err != nil {
 		return nil, err
 	}
+	if err := d.assertShiftInBusiness(businessID, shiftID); err != nil {
+		return nil, err
+	}
 	// Open punch blocks manual entry for the same staff (would leave a second
 	// labor window once both close/approve).
 	var open int64
@@ -709,7 +739,8 @@ type StaffWorkedMinutes struct {
 
 // GetApprovedWorkedMinutes sums APPROVED, clocked-out time-entry worked minutes
 // per staff and pay rate over [start,end) in ONE GROUP BY aggregate (not per-row
-// hydration in Go). An entry is paid at the person's rate for the position of its
+// hydration in Go). An entry keeps the rate it was approved at. One without a
+// stored rate is paid at the person's rate for the position of its
 // linked shift, like the scheduled preview; without a shift, or a rate for that
 // position, at their PRIMARY position's rate. The per-entry minute
 // expression mirrors the WorkedMinutes helper exactly:
@@ -730,11 +761,8 @@ func (d *DB) GetApprovedWorkedMinutes(businessID uint, start, end time.Time) ([]
 	var rows []StaffWorkedMinutes
 	err := d.GetGorm().
 		Table("time_entries AS te").
-		Select("te.staff_id AS staff_id, SUM("+minutesExpr+") - SUM(te.break_minutes) AS minutes, COALESCE(NULLIF(worked.pay_rate_cents, 0), NULLIF(sp.pay_rate_cents, 0), CASE WHEN COALESCE(s.employment_type, '') <> 'salaried' THEN s.hourly_rate_cents END, 0) AS rate_cents").
-		Joins("LEFT JOIN staff_positions sp ON sp.business_id = te.business_id AND sp.staff_id = te.staff_id AND sp.is_primary = ?", true).
-		Joins("LEFT JOIN shifts sh ON sh.id = te.shift_id AND sh.business_id = te.business_id").
-		Joins("LEFT JOIN staff_positions worked ON worked.business_id = te.business_id AND worked.staff_id = te.staff_id AND worked.position_id = sh.position_id").
-		Joins("LEFT JOIN staff s ON s.id = te.staff_id AND s.business_id = te.business_id").
+		Select("te.staff_id AS staff_id, SUM("+minutesExpr+") - SUM(te.break_minutes) AS minutes, COALESCE(te.pay_rate_cents, "+timeEntryRateSQL+", 0) AS rate_cents").
+		Joins(timeEntryRateJoins, true).
 		Where("te.business_id = ? AND te.status = ? AND te.clock_out_at IS NOT NULL AND te.clock_in_at >= ? AND te.clock_in_at < ?",
 			businessID, TimeEntryStatusApproved, start.UTC(), end.UTC()).
 		Group("te.staff_id, rate_cents").

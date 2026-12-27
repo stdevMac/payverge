@@ -537,6 +537,7 @@ func newSageOpsDB(t *testing.T) *database.DB {
 	db := newServiceTestDB(t)
 	require.NoError(t, db.GetGorm().AutoMigrate(
 		&database.Payment{},
+		&database.PaymentAdjustment{},
 		&database.Bill{},
 		&database.AlternativePayment{},
 		&database.Menu{},
@@ -560,6 +561,7 @@ func newSageOpsDB(t *testing.T) *database.DB {
 			bundle_id INTEGER,
 			parent_bundle_id INTEGER,
 			source_offer_id INTEGER,
+			discount_terms TEXT,
 			order_id INTEGER,
 			subtotal REAL NOT NULL,
 			created_at DATETIME

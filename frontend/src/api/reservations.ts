@@ -312,7 +312,10 @@ export const reservationAPI = {
 
   updateSettings: async (
     businessId: number,
-    settings: Partial<ReservationSettingsDto>
+    settings: Partial<ReservationSettingsDto> & {
+      /** The links this window loaded; the server merges against them. */
+      external_partner_links_base?: ReservationSettingsDto["external_partner_links"];
+    }
   ): Promise<ReservationSettingsDto> => {
     const response = await axiosInstance.put(
       `/inside/businesses/${businessId}/reservations/settings`,
@@ -490,13 +493,14 @@ export const reservationAPI = {
     );
   },
 
+  // For the next arrival: the waitlist stays out, or it could fill the limit.
   getUpcomingReservations: async (
     businessId: number,
     limit: number = 10,
     signal?: AbortSignal,
   ): Promise<{ reservations: Reservation[]; total: number }> => {
     const response = await axiosInstance.get(
-      `/inside/businesses/${businessId}/reservations/upcoming?limit=${limit}`,
+      `/inside/businesses/${businessId}/reservations/upcoming?limit=${limit}&exclude_waitlist=true`,
       signal ? { signal } : undefined,
     );
     return response.data;
@@ -562,11 +566,13 @@ export const guestReservationAPI = {
     return response.data;
   },
 
+  /** `lang` is the language of the page; without it the booking's is used. */
   getReservation: async (
-    confirmationCode: string
+    confirmationCode: string,
+    lang?: string,
   ): Promise<PublicReservationDetailsResponse> => {
     const response = await axiosInstance.get(
-      `/reservations/${confirmationCode}`
+      `/reservations/${confirmationCode}${lang ? `?lang=${encodeURIComponent(lang)}` : ""}`
     );
     return response.data;
   },

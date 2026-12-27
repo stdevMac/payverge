@@ -148,6 +148,7 @@ import DashboardPwaRecorder from "@/components/pwa/DashboardPwaRecorder";
 import { isOwnAction } from "@/lib/ownActions";
 import { showOrderToast } from "@/components/business/operational-alerts/showOrderAlertToast";
 import { orderLocationLabel } from "@/components/business/kitchenTicketIdentity";
+import { upsertReservation } from "./upsertReservation";
 import { orderNotice, readyTables } from "./orderNotice";
 import { useBrowserPrintStation } from "@/components/business/printers/useBrowserPrintStation";
 import { DashboardTabTransition } from "@/components/business/premium";
@@ -1155,6 +1156,7 @@ export default function BusinessDashboardPage({
           queryClient.invalidateQueries({ queryKey: queryKeys.payments.all });
           break;
         }
+        case "bill.abandoned":
         case "bill.closed": {
           const billData = data as { bill_id?: number };
           if (billData.bill_id) {
@@ -1255,7 +1257,7 @@ export default function BusinessDashboardPage({
         case "reservation.new": {
           if (!isValidReservation(data)) return;
           const reservation = data as unknown as Reservation;
-          setUpcomingReservations((prev) => [...prev, reservation]);
+          setUpcomingReservations((prev) => upsertReservation(prev, reservation));
           sseEventListenerRef.current?.(event);
           // Invalidate React Query caches
           queryClient.invalidateQueries({
@@ -1293,6 +1295,7 @@ export default function BusinessDashboardPage({
       newStatus: string,
       approvedBy = "staff",
       reason = "",
+      pin?: string,
     ) => {
       const nowIso = new Date().toISOString();
       const previous = Object.values(globalOrdersRef.current)
@@ -1325,11 +1328,16 @@ export default function BusinessDashboardPage({
 
       // 2. Fire the API call (SSE order.updated will confirm/correct)
       try {
-        return await updateOrderStatus(numericBusinessId, orderId, {
-          status: newStatus as Order["status"],
-          approved_by: approvedBy,
-          reason: reason.trim() || undefined,
-        });
+        return await updateOrderStatus(
+          numericBusinessId,
+          orderId,
+          {
+            status: newStatus as Order["status"],
+            approved_by: approvedBy,
+            reason: reason.trim() || undefined,
+          },
+          pin,
+        );
       } catch (error) {
         console.error("Error updating order status:", error);
         // The refresh below fails too while the device is offline.
@@ -2166,7 +2174,18 @@ export default function BusinessDashboardPage({
   return (
     <ToastProvider>
       <MoneyMomentsProvider currency={billingCurrency(finalBusiness) ?? "USD"}>
-        <ManagerPinProvider signedInAs={staffData?.name || undefined}>
+        <ManagerPinProvider
+          signedInAs={staffData?.name || undefined}
+          pinOwner={
+            isStaffUser && staffData?.id
+              ? {
+                  staffId: staffData.id,
+                  businessId: String(staffData.business_id),
+                  email: staffData.email,
+                }
+              : undefined
+          }
+        >
           <SSEToastBridge listenerRef={sseEventListenerRef} />
           <StaffPermissionsProvider
             businessId={staffPermsBusinessId || String(numericBusinessId || "")}

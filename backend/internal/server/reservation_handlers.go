@@ -297,7 +297,13 @@ func UpdateReservationSettings(c *gin.Context) {
 				RespondWithError(c, http.StatusInternalServerError, ErrCodeInternal, "Could not load reservation settings")
 				return
 			}
-			changed, cmpErr := ExternalPartnerLinksChanged(current.ExternalPartnerLinks, normalizedLinks, nil)
+			next := normalizedLinks
+			if input.ExternalPartnerLinksBase != nil {
+				if merged, mergeErr := services.MergeExternalPartnerLinks(*input.ExternalPartnerLinksBase, current.ExternalPartnerLinks, next); mergeErr == nil {
+					next = merged
+				}
+			}
+			changed, cmpErr := ExternalPartnerLinksChanged(current.ExternalPartnerLinks, next, nil)
 			if cmpErr != nil {
 				log.Printf("demo reservation partner link compare failed for business %d: %v", businessID, cmpErr)
 			}
@@ -313,6 +319,10 @@ func UpdateReservationSettings(c *gin.Context) {
 		var validationErr *services.ReservationSettingsValidationError
 		if errors.As(err, &validationErr) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": validationErr.Error()})
+			return
+		}
+		if errors.Is(err, services.ErrTooManyPartnerLinks) {
+			RespondWithError(c, http.StatusConflict, ErrCodePartnerLinksTooMany, "A partner link was added in another window, and there can be 5 at most. Remove one or reload the page.")
 			return
 		}
 		// Get/update/serialize failures are server faults. Log the driver text
@@ -990,7 +1000,8 @@ func PromoteWaitlistReservation(c *gin.Context) {
 	c.JSON(http.StatusOK, reservation)
 }
 
-// GetUpcomingReservations retrieves upcoming reservations
+// GetUpcomingReservations retrieves upcoming reservations; with
+// ?exclude_waitlist=true only pending and confirmed ones.
 func GetUpcomingReservations(c *gin.Context) {
 	businessID, ok := getReservationBusinessID(c)
 	if !ok {
@@ -1003,7 +1014,7 @@ func GetUpcomingReservations(c *gin.Context) {
 		limit = 10
 	}
 
-	reservations, err := database.GetUpcomingReservations(businessID, limit)
+	reservations, err := database.GetUpcomingReservations(businessID, limit, c.Query("exclude_waitlist") == "true")
 	if err != nil {
 		RespondWithError(c, http.StatusInternalServerError, ErrCodeInternal, "Could not load upcoming reservations")
 		return
@@ -1192,7 +1203,7 @@ func CreatePublicReservation(c *gin.Context) {
 		// senders drop it; the venue sees it on the dashboard.
 		guestMailer := emails.EmailServerInstance.ForReservationRequest(reservation.BusinessID, reservation.ID)
 		logger.SafeGo(func() {
-			businessAddress := services.FormatBusinessAddress(business)
+			businessAddress := services.FormatBusinessAddress(business, language)
 			var emailErr error
 			switch emailKind {
 			case "pending":
@@ -1257,7 +1268,7 @@ func respondGuestReservationCreated(c *gin.Context, reservation *database.TableR
 
 func GetPublicReservationByCode(c *gin.Context) {
 	confirmationCode := c.Param("confirmationCode")
-	details, err := getReservationService().GetPublicReservationDetailsByCode(confirmationCode)
+	details, err := getReservationService().GetPublicReservationDetailsByCode(confirmationCode, c.Query("lang"))
 	if err != nil {
 		if errors.Is(err, database.ErrReservationNotFound) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "Reservation not found"})

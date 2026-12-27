@@ -23,7 +23,7 @@ import (
 	"github.com/stdevmac/payverge/backend/internal/structs"
 )
 
-func setupStaffHandlerTestDB(t *testing.T) *gorm.DB {
+func setupStaffHandlerTestDB(t testing.TB) *gorm.DB {
 	t.Helper()
 
 	dsn := fmt.Sprintf("file:%s?mode=memory&cache=shared", t.Name())
@@ -37,6 +37,7 @@ func setupStaffHandlerTestDB(t *testing.T) *gorm.DB {
 	database.SetTestDB(gormDB)
 	structs.SecretKey = []byte("test-secret-key-for-testing-purposes")
 	require.NoError(t, gormDB.AutoMigrate(
+		&database.MenuImportReceipt{}, // the idempotency_keys table
 		&database.Shift{},
 		&database.Business{},
 		&database.Staff{},
@@ -195,6 +196,12 @@ func TestAcceptInvitation_ReturnsBusinessContextAndSetsCookie(t *testing.T) {
 		}
 	}
 	assert.True(t, foundStaffCookie)
+
+	// Accepting signs the person in, so the team page must count them as active.
+	var accepted database.Staff
+	require.NoError(t, database.GetDB().Where("email = ?", invitation.Email).First(&accepted).Error)
+	require.NotNil(t, accepted.LastLoginAt)
+	assert.WithinDuration(t, time.Now(), *accepted.LastLoginAt, time.Minute)
 }
 
 func TestGetStaffInvitationPreview_ReturnsBusinessContext(t *testing.T) {
@@ -1493,7 +1500,7 @@ func TestSetStaffPinRoute_OperationalGateCanResolveBusinessFromStaffID(t *testin
 
 	business := createOwnedBusiness(t, "0xOwnerPinRoute", "PIN Route Biz")
 	staff := createStaffMember(t, business.ID, "pin-route@example.com", "PIN Route Staff")
-	token := generateStaffTokenWithSession(t, staff)
+	token := staffSessionToken(t, staff, "staff_code", 0)
 
 	router := gin.New()
 	router.Use(HybridAuthenticationMiddleware())

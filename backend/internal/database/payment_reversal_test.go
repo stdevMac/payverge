@@ -33,6 +33,7 @@ func setupReversalTestDB(t *testing.T) {
 		&Business{},
 		&Bill{},
 		&Payment{},
+		&PaymentAdjustment{},
 		&AlternativePayment{},
 		&BillSplitShare{},
 		&BusinessMilestoneEvent{},
@@ -790,17 +791,18 @@ func TestReversePluginPayment_PartialReversal_BillRemainsPartial(t *testing.T) {
 	assert.Equal(t, BillStatusPartial, refreshedBill.Status)
 }
 
-// The table already has the bill of the next guests, so an undone payment cannot
-// open the old one again. The books must follow and staff must hear about it.
+// The table already has the bill of the next guests, so an undone payment opens
+// the old one without its table, and staff must hear where to collect.
 func TestUndoPluginPayment_TableTakenByANewBillTellsStaff(t *testing.T) {
 	setupReversalTestDB(t)
-	require.NoError(t, db.AutoMigrate(&Table{}, &OperationalAlert{}))
+	require.NoError(t, db.AutoMigrate(&Table{}, &Counter{}, &DeliveryOrder{}, &OperationalAlert{}))
+	require.NoError(t, createSQLiteBillSplitBillItemsTable(db))
 	biz := helperBusiness(t, 0, 0)
 	table := &Table{BusinessID: biz.ID, TableCode: "T-undo", Name: "Patio 1", IsActive: true}
 	require.NoError(t, db.Create(table).Error)
 	bill := helperBill(t, biz, nil, 100)
 	require.NoError(t, db.Model(bill).Updates(map[string]interface{}{
-		"table_id": table.ID, "paid_amount": 10000, "status": BillStatusPaid, "closed_at": time.Now(),
+		"table_id": table.ID, "paid_amount": 10000, "status": BillStatusPaid, "closed_at": time.Now(), "settled_at": time.Now(),
 	}).Error)
 	next := &Bill{BusinessID: biz.ID, TableID: table.ID, BillNumber: "B-next", Status: BillStatusOpen, Items: "[]"}
 	require.NoError(t, db.Create(next).Error)
@@ -813,8 +815,12 @@ func TestUndoPluginPayment_TableTakenByANewBillTellsStaff(t *testing.T) {
 	var got Bill
 	require.NoError(t, db.First(&got, bill.ID).Error)
 	require.Equal(t, int64(4000), got.PaidAmount)
-	require.Equal(t, BillStatusPaid, got.Status, "two open bills on one table would mix the guests")
-	require.NotNil(t, got.ClosedAt)
+	require.Equal(t, BillStatusPartial, got.Status)
+	require.Zero(t, got.TableID, "two open bills on one table would mix the guests")
+	require.Nil(t, got.CounterID)
+	require.Nil(t, got.ClosedAt)
+	LabelBillCounters(db, &got)
+	require.Equal(t, "Patio 1", got.CounterName)
 	require.NoError(t, db.First(undone, undone.ID).Error)
 	require.Equal(t, PaymentStatusReversed, undone.Status)
 	require.NoError(t, db.First(kept, kept.ID).Error)
@@ -828,20 +834,93 @@ func TestUndoPluginPayment_TableTakenByANewBillTellsStaff(t *testing.T) {
 	require.Len(t, alerts, 1)
 	require.Equal(t, OperationalAlertResourceTypeBill, alerts[0].ResourceType)
 	require.EqualValues(t, bill.ID, alerts[0].ResourceID)
-	for _, text := range []string{bill.BillNumber, "B-next", "6000¢"} {
+	for _, text := range []string{bill.BillNumber, "B-next", "Collect it on bill " + bill.BillNumber} {
 		require.Contains(t, alerts[0].Body, text)
 	}
 	var metadata map[string]interface{}
 	require.NoError(t, json.Unmarshal(alerts[0].Metadata, &metadata))
-	require.Equal(t, "undo_table_taken", metadata["reason"])
-	require.EqualValues(t, 6000, metadata["missing_cents"])
+	require.Equal(t, "undo_bill_reopened", metadata["reason"])
+	require.Equal(t, "Patio 1", metadata["former_place"])
 	require.Equal(t, "B-next", metadata["open_bill_number"])
+
+	list, err := GetBillListRowsByBusinessIDFilteredPaginated(biz.ID, BillListFilters{}, DefaultPagination())
+	require.NoError(t, err)
+	for _, row := range list.Data {
+		if row.ID == bill.ID {
+			require.Equal(t, "Patio 1", row.CounterName)
+		}
+	}
+
+	// It takes the rest of the money, and the next guests' bill stays as it is.
+	paid, applied, err := ApplyConfirmedPayment(ConfirmedPaymentInput{
+		BillID: bill.ID, PayerAddr: "guest", Amount: 6000, TxHash: "plugin_again", Status: PaymentStatusConfirmed, PaymentMethod: "plugin",
+	}, nil)
+	require.NoError(t, err)
+	require.True(t, applied)
+	require.Equal(t, BillStatusPaid, paid.Status)
+	require.NoError(t, db.First(next, next.ID).Error)
+	require.Equal(t, table.ID, next.TableID)
+	require.Equal(t, BillStatusOpen, next.Status)
+}
+
+// A counter holds one bill too, and points at it.
+func TestUndoPluginPayment_CounterTakenByANewBill(t *testing.T) {
+	setupReversalTestDB(t)
+	require.NoError(t, db.AutoMigrate(&Table{}, &Counter{}, &DeliveryOrder{}, &OperationalAlert{}))
+	biz := helperBusiness(t, 0, 0)
+	counter := &Counter{BusinessID: biz.ID, CounterNumber: 1, Name: "Bar", IsActive: true}
+	require.NoError(t, db.Create(counter).Error)
+	bill := helperBill(t, biz, nil, 100)
+	require.NoError(t, db.Model(bill).Updates(map[string]interface{}{
+		"counter_id": counter.ID, "paid_amount": 10000, "status": BillStatusPaid, "closed_at": time.Now(), "settled_at": time.Now(),
+	}).Error)
+	next := &Bill{BusinessID: biz.ID, CounterID: &counter.ID, BillNumber: "B-next", Status: BillStatusOpen, Items: "[]"}
+	require.NoError(t, db.Create(next).Error)
+	require.NoError(t, db.Model(counter).Update("current_bill_id", next.ID).Error)
+	undone := helperPayment(t, bill, 100, 0, "plugin_undone", PaymentStatusConfirmed)
+
+	require.NoError(t, UndoPluginPayment(undone.TxHash))
+
+	var got Bill
+	require.NoError(t, db.First(&got, bill.ID).Error)
+	require.Equal(t, BillStatusOpen, got.Status)
+	require.Nil(t, got.CounterID)
+	LabelBillCounters(db, &got)
+	require.Equal(t, "Bar", got.CounterName)
+	var atCounter Counter
+	require.NoError(t, db.First(&atCounter, counter.ID).Error)
+	require.NotNil(t, atCounter.CurrentBillID)
+	require.Equal(t, next.ID, *atCounter.CurrentBillID)
+}
+
+// Without its table, the delivery would decide what becomes of the bill.
+func TestUndoPluginPayment_TableTakenBillWithADeliveryStaysClosed(t *testing.T) {
+	setupReversalTestDB(t)
+	require.NoError(t, db.AutoMigrate(&Table{}, &Counter{}, &DeliveryOrder{}, &OperationalAlert{}))
+	biz := helperBusiness(t, 0, 0)
+	bill := helperBill(t, biz, nil, 100)
+	require.NoError(t, db.Model(bill).Updates(map[string]interface{}{"table_id": 7, "paid_amount": 10000, "status": BillStatusPaid}).Error)
+	require.NoError(t, db.Create(&Bill{BusinessID: biz.ID, TableID: 7, BillNumber: "B-next", Status: BillStatusOpen, Items: "[]"}).Error)
+	require.NoError(t, db.Create(&DeliveryOrder{BusinessID: biz.ID, BillID: bill.ID, DeliveryNumber: "D-1"}).Error)
+	undone := helperPayment(t, bill, 60, 0, "plugin_undone", PaymentStatusConfirmed)
+
+	require.NoError(t, UndoPluginPayment(undone.TxHash))
+
+	var got Bill
+	require.NoError(t, db.First(&got, bill.ID).Error)
+	require.Equal(t, BillStatusPaid, got.Status)
+	require.EqualValues(t, 7, got.TableID)
+	require.EqualValues(t, 4000, got.PaidAmount)
+	var alert OperationalAlert
+	require.NoError(t, db.First(&alert).Error)
+	require.Contains(t, alert.Body, "6000¢ is missing")
+	require.Contains(t, string(alert.Metadata), "undo_table_taken")
 }
 
 // The bill already had an alert. It has room for one, so both texts stay in it.
 func TestUndoPluginPayment_TableTakenKeepsTheEarlierAlert(t *testing.T) {
 	setupReversalTestDB(t)
-	require.NoError(t, db.AutoMigrate(&Table{}, &OperationalAlert{}))
+	require.NoError(t, db.AutoMigrate(&Table{}, &Counter{}, &DeliveryOrder{}, &OperationalAlert{}))
 	biz := helperBusiness(t, 0, 0)
 	bill := helperBill(t, biz, nil, 100)
 	require.NoError(t, db.Model(bill).Updates(map[string]interface{}{"table_id": 7, "paid_amount": 10000, "status": BillStatusPaid}).Error)
@@ -859,7 +938,7 @@ func TestUndoPluginPayment_TableTakenKeepsTheEarlierAlert(t *testing.T) {
 	require.NoError(t, db.Find(&alerts).Error)
 	require.Len(t, alerts, 1)
 	require.Equal(t, undoneBillAlertTitle, alerts[0].Title)
-	require.Contains(t, alerts[0].Body, "10000¢ is missing")
-	require.NotContains(t, alerts[0].Body, "4000¢")
+	require.Equal(t, 1, strings.Count(alerts[0].Body, "Collect it on bill"))
+	require.NotContains(t, alerts[0].Body, "¢", "the bill shows what is due, which changes with every payment")
 	require.Equal(t, 1, strings.Count(alerts[0].Body, "Check the transfer."))
 }

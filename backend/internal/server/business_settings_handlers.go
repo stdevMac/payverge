@@ -27,10 +27,11 @@ import (
 
 type PaymentHistoryItem struct {
 	// ID is only unique within Source: each kind of payment counts its own ids.
-	ID         uint   `json:"id"`
-	Source     string `json:"source"`
-	BillID     uint   `json:"bill_id"`
-	BillNumber string `json:"bill_number"`
+	ID            uint   `json:"id"`
+	Source        string `json:"source"`
+	BillID        uint   `json:"bill_id"`
+	BillNumber    string `json:"bill_number"`
+	DisplayNumber *int64 `json:"display_number,omitempty"`
 	// TableName is empty for counter and delivery bills; CounterName is set for
 	// the first.
 	TableName    string  `json:"table_name"`
@@ -45,9 +46,48 @@ type PaymentHistoryItem struct {
 	Status       string  `json:"status"`
 	// Method is the canonical payment-method vocabulary value
 	// (reporting.Method: crypto|cross_chain|card|cash|wallet|other).
-	Method    string    `json:"method,omitempty"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	Method string `json:"method,omitempty"`
+	// RefundedAmount is all that went back by a refund or a dispute, tip
+	// included. Amount is what is left; a payment refunded in full keeps it.
+	RefundedAmount float64   `json:"refunded_amount,omitempty"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
+}
+
+type paymentHistoryRow struct {
+	ID            uint
+	BillID        uint
+	BillNumber    string
+	DisplayNumber *int64
+	TableName     string
+	TableID       uint
+	CounterID     *uint
+	SettledAt     *time.Time
+	ClosedAt      *time.Time
+	PayerAddress  string
+	Amount        int64
+	TipAmount     int64
+	Currency      string
+	TxHash        string
+	Status        string
+	RawMethod     string
+	SourceTable   string
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
+
+	ProviderRefundedCents int64
+	ProviderDisputedCents int64
+}
+
+// refundedCents adds the refunds in steps and the disputes to what a refund in
+// full, by staff or at the provider, took and the row still shows.
+func (r paymentHistoryRow) refundedCents() int64 {
+	inSteps := r.ProviderRefundedCents + r.ProviderDisputedCents
+	switch r.Status {
+	case string(database.PaymentStatusRefunded), string(database.PaymentStatusReversed):
+		return inSteps + r.Amount + r.TipAmount
+	}
+	return inSteps
 }
 
 func parsePaymentHistoryDate(value string, location *time.Location) (time.Time, error) {
@@ -272,25 +312,6 @@ func escapePaymentHistoryLike(value string) string {
 // Reads from the payment_events view so crypto rows in
 // `payments` and cash/card rows in `alternative_payments` share one ledger.
 func loadPaymentHistoryItemsFiltered(businessID uint, startDate, endDate time.Time, filter PaymentHistoryFilter) ([]PaymentHistoryItem, int64, error) {
-	type paymentHistoryRow struct {
-		ID           uint
-		BillID       uint
-		BillNumber   string
-		TableName    string
-		TableID      uint
-		CounterID    *uint
-		PayerAddress string
-		Amount       int64
-		TipAmount    int64
-		Currency     string
-		TxHash       string
-		Status       string
-		RawMethod    string
-		SourceTable  string
-		CreatedAt    time.Time
-		UpdatedAt    time.Time
-	}
-
 	base := database.PaymentEventsQuery(nil).
 		Joins("JOIN bills ON payment_events.bill_id = bills.id").
 		Joins("JOIN businesses ON businesses.id = payment_events.business_id").
@@ -300,18 +321,28 @@ func loadPaymentHistoryItemsFiltered(businessID uint, startDate, endDate time.Ti
 	if method := strings.TrimSpace(filter.Method); method != "" {
 		base = applyCanonicalMethodFilter(base, method)
 	}
-	if status := strings.TrimSpace(filter.Status); status != "" {
+	if status := strings.TrimSpace(filter.Status); status == string(database.PaymentStatusRefunded) {
+		// One refunded or disputed in part at the provider keeps the status it had.
+		base = base.Where(`(payment_events.status = ? OR payment_events.provider_refunded_cents > 0 OR (
+			payment_events.source_table = 'payments' AND payment_events.status <> ? AND EXISTS (
+				SELECT 1 FROM payments disputes WHERE disputes.id = payment_events.id AND disputes.provider_disputed_cents > 0)))`,
+			status, database.PaymentStatusReversed)
+	} else if status != "" {
 		base = base.Where("payment_events.status = ?", status)
 	}
 	if search := strings.TrimSpace(filter.Search); search != "" {
 		like := "%" + escapePaymentHistoryLike(strings.ToLower(strings.TrimPrefix(search, "#"))) + "%"
+		number, err := strconv.ParseInt(strings.TrimPrefix(search, "#"), 10, 64)
+		if err != nil {
+			number = -1 // not a bill number
+		}
 		base = base.Where(
-			"(LOWER(COALESCE(bills.bill_number, '')) LIKE ? ESCAPE '\\' OR "+
+			"(bills.display_number = ? OR LOWER(COALESCE(bills.bill_number, '')) LIKE ? ESCAPE '\\' OR "+
 				"LOWER(COALESCE(tables.name, '')) LIKE ? ESCAPE '\\' OR "+
 				"LOWER(COALESCE(payment_events.method, '')) LIKE ? ESCAPE '\\' OR "+
 				"LOWER(COALESCE(payment_events.external_ref, '')) LIKE ? ESCAPE '\\' OR "+
 				"LOWER(COALESCE(payment_events.payer_ref, '')) LIKE ? ESCAPE '\\')",
-			like, like, like, like, like,
+			number, like, like, like, like, like,
 		)
 	}
 
@@ -329,9 +360,12 @@ func loadPaymentHistoryItemsFiltered(businessID uint, startDate, endDate time.Ti
 			payment_events.id,
 			payment_events.bill_id,
 			bills.bill_number,
+			bills.display_number,
 			COALESCE(tables.name, '') AS table_name,
 			COALESCE(bills.table_id, 0) AS table_id,
 			bills.counter_id,
+			bills.settled_at,
+			bills.closed_at,
 			payment_events.payer_ref AS payer_address,
 			payment_events.amount_cents AS amount,
 			payment_events.tip_cents AS tip_amount,
@@ -341,8 +375,12 @@ func loadPaymentHistoryItemsFiltered(businessID uint, startDate, endDate time.Ti
 			payment_events.method AS raw_method,
 			payment_events.source_table AS source_table,
 			payment_events.created_at,
-			payment_events.updated_at
+			payment_events.updated_at,
+			payment_events.provider_refunded_cents,
+			COALESCE(disputed.provider_disputed_cents, 0) AS provider_disputed_cents
 		`).
+		// The view has no disputed money, and few payments have any.
+		Joins("LEFT JOIN payments disputed ON payment_events.source_table = 'payments' AND disputed.id = payment_events.id").
 		// Newest first — without an explicit order the list surfaces in
 		// insertion order, which reads as randomly sorted on the dashboard.
 		Order("payment_events.created_at DESC, payment_events.id DESC")
@@ -364,36 +402,43 @@ func loadPaymentHistoryItemsFiltered(businessID uint, startDate, endDate time.Ti
 	}
 
 	paymentHistory := make([]PaymentHistoryItem, 0, len(rows))
-	var counterIDs []uint
+	var counterIDs, reopened []uint
 	for _, row := range rows {
+		if database.ReopenedWithoutPlace(row.TableID, row.CounterID, row.SettledAt, row.ClosedAt) {
+			reopened = append(reopened, row.BillID)
+		}
 		if row.CounterID != nil {
 			counterIDs = append(counterIDs, *row.CounterID)
 		}
 	}
 	counterNames := database.CounterNames(database.GetDB(), counterIDs)
+	formerPlaces := database.FormerPlaces(database.GetDB(), reopened)
 	for _, row := range rows {
-		counterName := ""
+		counterName := formerPlaces[row.BillID]
 		if row.CounterID != nil {
 			counterName = counterNames[*row.CounterID]
 		}
 		paymentHistory = append(paymentHistory, PaymentHistoryItem{
-			ID:           row.ID,
-			Source:       row.SourceTable,
-			BillID:       row.BillID,
-			BillNumber:   row.BillNumber,
-			TableName:    row.TableName,
-			TableID:      row.TableID,
-			CounterID:    row.CounterID,
-			CounterName:  counterName,
-			PayerAddress: row.PayerAddress,
-			Amount:       float64(row.Amount) / 100.0,
-			TipAmount:    float64(row.TipAmount) / 100.0,
-			Currency:     row.Currency,
-			TxHash:       row.TxHash,
-			Status:       row.Status,
-			Method:       string(reporting.Canonicalize(row.SourceTable, row.RawMethod)),
-			CreatedAt:    row.CreatedAt,
-			UpdatedAt:    row.UpdatedAt,
+			ID:            row.ID,
+			Source:        row.SourceTable,
+			BillID:        row.BillID,
+			BillNumber:    row.BillNumber,
+			DisplayNumber: row.DisplayNumber,
+			TableName:     row.TableName,
+			TableID:       row.TableID,
+			CounterID:     row.CounterID,
+			CounterName:   counterName,
+			PayerAddress:  row.PayerAddress,
+			Amount:        float64(row.Amount) / 100.0,
+			TipAmount:     float64(row.TipAmount) / 100.0,
+			Currency:      row.Currency,
+			TxHash:        row.TxHash,
+			Status:        row.Status,
+			Method:        string(reporting.Canonicalize(row.SourceTable, row.RawMethod)),
+			CreatedAt:     row.CreatedAt,
+			UpdatedAt:     row.UpdatedAt,
+
+			RefundedAmount: float64(row.refundedCents()) / 100.0,
 		})
 	}
 
@@ -420,12 +465,7 @@ var paymentHistoryLabels = map[string]map[string]string{
 	},
 }
 
-var (
-	onChainHashPattern      = regexp.MustCompile(`^0x[0-9a-fA-F]{64}$`)
-	opaqueBillNumberPattern = regexp.MustCompile(`(?i)^(B\d+-[0-9a-f-]{8,}|PENDING-.*)$`)
-	// Written where nobody named the payer; they mean nothing to a bookkeeper.
-	payerSentinelPattern = regexp.MustCompile(`(?i)^(0xguest|crypto_guest|cross_chain_guest|split_guest|staff_manual|counter|plugin|system|guest_split_share:.*)$`)
-)
+var onChainHashPattern = regexp.MustCompile(`^0x[0-9a-fA-F]{64}$`)
 
 // screenBillNumber is the number the dashboard shows for a bill
 // (operatorBillDisplayNumber in the frontend).
@@ -434,10 +474,7 @@ func screenBillNumber(item PaymentHistoryItem) string {
 	if len(number) >= 5 && strings.EqualFold(number[:5], "DEMO-") {
 		number = number[5:]
 	}
-	if number == "" || len(number) > 18 || opaqueBillNumberPattern.MatchString(number) {
-		return strconv.FormatUint(uint64(item.BillID), 10)
-	}
-	return number
+	return database.BillLabel(item.DisplayNumber, number)
 }
 
 func paymentHistoryPlace(item PaymentHistoryItem, labels map[string]string) string {
@@ -455,7 +492,9 @@ func paymentHistoryPlace(item PaymentHistoryItem, labels map[string]string) stri
 	}
 }
 
-func exportPaymentHistoryCSV(items []PaymentHistoryItem, lang string) ([]byte, error) {
+// exportPaymentHistoryCSV writes the payments with times in the venue's
+// timezone, which the last column names.
+func exportPaymentHistoryCSV(items []PaymentHistoryItem, lang string, loc *time.Location) ([]byte, error) {
 	var buffer bytes.Buffer
 	writer := csv.NewWriter(&buffer)
 
@@ -472,6 +511,8 @@ func exportPaymentHistoryCSV(items []PaymentHistoryItem, lang string) ([]byte, e
 		// Later columns go to the end, so a saved import keeps working.
 		"Method",
 		"Bill On Screen",
+		"Refunded Amount",
+		"Timezone",
 	}
 	labels := paymentHistoryLabels["en"]
 	if utils.NormalizeOperatorLang(lang) == "es" {
@@ -488,6 +529,8 @@ func exportPaymentHistoryCSV(items []PaymentHistoryItem, lang string) ([]byte, e
 			"Hash de transacción",
 			"Método",
 			"Cuenta en pantalla",
+			"Monto reembolsado",
+			"Zona horaria",
 		}
 	}
 	if err := writer.Write(headers); err != nil {
@@ -497,7 +540,8 @@ func exportPaymentHistoryCSV(items []PaymentHistoryItem, lang string) ([]byte, e
 	for _, item := range items {
 		status := cmp.Or(labels[item.Status], item.Status)
 		payer := item.PayerAddress
-		if payerSentinelPattern.MatchString(payer) || payer == item.BillNumber {
+		// A placeholder means nothing to a bookkeeper.
+		if database.IsPlaceholderPayer(payer) || payer == item.BillNumber {
 			payer = ""
 		}
 		// The column also holds request keys of cash and card payments. An online
@@ -513,7 +557,7 @@ func exportPaymentHistoryCSV(items []PaymentHistoryItem, lang string) ([]byte, e
 		// injection (CWE-1236) so a crafted value can't run as a formula in the
 		// owner's spreadsheet. Generated/enum/hex fields are left as-is.
 		if err := writer.Write([]string{
-			item.CreatedAt.Format(time.RFC3339),
+			item.CreatedAt.In(loc).Format(time.RFC3339),
 			item.BillNumber,
 			utils.SanitizeCSVField(paymentHistoryPlace(item, labels)),
 			fmt.Sprintf("%.2f", item.Amount),
@@ -524,6 +568,8 @@ func exportPaymentHistoryCSV(items []PaymentHistoryItem, lang string) ([]byte, e
 			hash,
 			cmp.Or(labels[item.Method], item.Method),
 			utils.SanitizeCSVField(screenBillNumber(item)),
+			fmt.Sprintf("%.2f", item.RefundedAmount),
+			loc.String(),
 		}); err != nil {
 			return nil, err
 		}
@@ -1107,7 +1153,7 @@ func ExportPaymentHistory(c *gin.Context) {
 
 	switch format {
 	case "csv":
-		content, err = exportPaymentHistoryCSV(items, lang)
+		content, err = exportPaymentHistoryCSV(items, lang, database.ResolveBusinessLocation(business))
 		contentType = "text/csv"
 	case "json":
 		content, err = json.Marshal(items)
@@ -1140,21 +1186,33 @@ func UpdateBusinessDesignSettings(c *gin.Context) {
 		return
 	}
 
-	var updateData database.BusinessDesignSettings
-	if err := c.ShouldBindJSON(&updateData); err != nil {
+	raw, err := c.GetRawData()
+	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request data"})
 		return
 	}
 
-	applyDesignSettingsDefaults(&updateData)
-	if err := validateBusinessDesignSettings(&updateData); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	// Fields that were not sent keep the value stored now, which another
+	// window may have changed.
+	var unreadable, invalid error
+	err = database.ChangeBusinessDesign(business.ID, func(design *database.BusinessDesignSettings) error {
+		healStoredDesignSettings(design)
+		if unreadable = json.Unmarshal(raw, design); unreadable != nil {
+			return unreadable
+		}
+		applyDesignSettingsDefaults(design)
+		invalid = validateBusinessDesignSettings(design)
+		return invalid
+	})
+	if unreadable != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request data"})
 		return
 	}
-
-	// Update design settings
-	business.DesignSettings = updateData
-	if err := database.UpdateBusinessDesignOnly(business); err != nil {
+	if invalid != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": invalid.Error()})
+		return
+	}
+	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update design settings"})
 		return
 	}
@@ -1238,8 +1296,8 @@ func UpdateBusinessGalleryImages(c *gin.Context) {
 		return
 	}
 
-	var images []database.BusinessGalleryImage
-	if err := c.ShouldBindJSON(&images); err != nil {
+	body, err := bindListChanges[database.BusinessGalleryImage, uint](c)
+	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request data"})
 		return
 	}
@@ -1248,7 +1306,13 @@ func UpdateBusinessGalleryImages(c *gin.Context) {
 	// translations stay valid. Skip the translation fan-out when no caption
 	// text changed (typo-free reorder / enable flips must not re-translate
 	// into up to 21 locales).
-	result, err := database.UpdateBusinessGalleryImages(business.ID, images)
+	var ids []uint
+	var result database.GalleryUpdateResult
+	if body.partial {
+		ids, result, err = database.ChangeBusinessGalleryImages(business.ID, body.Changes, body.Removed)
+	} else {
+		result, err = database.UpdateBusinessGalleryImages(business.ID, body.Changes)
+	}
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update gallery images"})
 		return
@@ -1282,7 +1346,7 @@ func UpdateBusinessGalleryImages(c *gin.Context) {
 		})
 	}
 
-	c.JSON(http.StatusOK, gin.H{"message": "Gallery images updated successfully"})
+	c.JSON(http.StatusOK, gin.H{"message": "Gallery images updated successfully", "ids": ids})
 }
 
 // GetBusinessOperatingHours retrieves operating hours for a business
@@ -1309,18 +1373,23 @@ func UpdateBusinessOperatingHours(c *gin.Context) {
 		return
 	}
 
-	var hours []database.BusinessOperatingHours
-	if err := c.ShouldBindJSON(&hours); err != nil {
+	body, err := bindListChanges[database.BusinessOperatingHours, int](c)
+	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request data"})
 		return
 	}
-	if err := database.ValidateBusinessOperatingHours(hours); err != nil {
+	if err := database.ValidateBusinessOperatingHours(body.Changes); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 
 	// Update operating hours using database function
-	if err := database.UpdateBusinessOperatingHours(business.ID, hours); err != nil {
+	if body.partial {
+		err = database.ChangeBusinessOperatingHours(business.ID, body.Changes, body.Removed)
+	} else {
+		err = database.UpdateBusinessOperatingHours(business.ID, body.Changes)
+	}
+	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update operating hours"})
 		return
 	}
@@ -1349,16 +1418,28 @@ func UpdateBusinessOperatingExceptions(c *gin.Context) {
 	if !ok {
 		return
 	}
-	var rows []database.BusinessOperatingException
-	if err := c.ShouldBindJSON(&rows); err != nil {
+	body, err := bindListChanges[database.BusinessOperatingException, string](c)
+	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request data"})
 		return
 	}
-	if err := database.ValidateBusinessOperatingExceptions(rows); err != nil {
+	if err := database.ValidateBusinessOperatingExceptions(body.Changes); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	if err := database.UpdateBusinessOperatingExceptions(business.ID, rows); err != nil {
+	removed := make([]time.Time, len(body.Removed))
+	for i, date := range body.Removed {
+		if removed[i], err = time.Parse(time.DateOnly, date); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "removed must hold dates like 2026-12-31"})
+			return
+		}
+	}
+	if body.partial {
+		err = database.ChangeBusinessOperatingExceptions(business.ID, body.Changes, removed)
+	} else {
+		err = database.UpdateBusinessOperatingExceptions(business.ID, body.Changes)
+	}
+	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update operating exceptions"})
 		return
 	}
@@ -1396,13 +1477,13 @@ func UpdateBusinessSpecialFeatures(c *gin.Context) {
 		return
 	}
 
-	var payload []specialFeatureInput
-	if err := c.ShouldBindJSON(&payload); err != nil {
+	body, err := bindListChanges[specialFeatureInput, uint](c)
+	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request data"})
 		return
 	}
-	features := make([]database.BusinessSpecialFeature, len(payload))
-	for i, input := range payload {
+	features := make([]database.BusinessSpecialFeature, len(body.Changes))
+	for i, input := range body.Changes {
 		features[i] = input.BusinessSpecialFeature
 		features[i].IsActive = input.IsActive == nil || *input.IsActive
 	}
@@ -1412,19 +1493,29 @@ func UpdateBusinessSpecialFeatures(c *gin.Context) {
 	}
 
 	// Update special features using database function
-	if err := database.UpdateBusinessSpecialFeatures(business.ID, features); err != nil {
+	var ids []uint
+	if body.partial {
+		ids, err = database.ChangeBusinessSpecialFeatures(business.ID, features, body.Removed)
+	} else {
+		err = database.UpdateBusinessSpecialFeatures(business.ID, features)
+	}
+	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update special features"})
 		return
 	}
 
-	// UpdateBusinessSpecialFeatures replaces rows wholesale, so the new features
-	// carry fresh IDs and any prior ID-keyed translations are orphaned. Clear
-	// them and re-translate the new set into the business's guest languages so
+	// Translations hang on the feature id. A full replace gives every row a new
+	// one, a change keeps them, so clear those that are orphaned or show the old
+	// text and re-translate into the business's guest languages so
 	// the storefront "Why choose us" section tracks the selected language.
 	if ts := GetTranslationService(); ts != nil && ts.IsEnabled() {
 		businessID := business.ID
+		var stale []uint // nil: all of them
+		if body.partial {
+			stale = append(append([]uint{}, ids...), body.Removed...)
+		}
 		logger.SafeGo(func() {
-			if err := deleteSpecialFeatureTranslations(businessID); err != nil {
+			if err := deleteSpecialFeatureTranslations(businessID, stale); err != nil {
 				log.Printf("Failed clearing stale special-feature translations for business %d: %v", businessID, err)
 			}
 			if languageCodes := businessGuestLanguageCodes(businessID); len(languageCodes) > 0 {
@@ -1435,7 +1526,7 @@ func UpdateBusinessSpecialFeatures(c *gin.Context) {
 		})
 	}
 
-	c.JSON(http.StatusOK, gin.H{"message": "Special features updated successfully"})
+	c.JSON(http.StatusOK, gin.H{"message": "Special features updated successfully", "ids": ids})
 }
 
 // businessGuestLanguageCodes returns the business's configured guest language

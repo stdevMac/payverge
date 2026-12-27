@@ -36,7 +36,7 @@ func (t *LaborCostTool) HumanLabel(locale string) string {
 }
 
 func (t *LaborCostTool) Description() string {
-	return "Reports labor cost as a percentage of sales for a period (all money is dollars). labor_cost is prorated paid-payroll spend over the window; net_sales is revenue excluding tips; labor_cost_pct = labor_cost / net_sales (0 when there are no sales). food_cost_pct is the blended food cost ratio; prime_cost_pct = labor_cost_pct + food_cost_pct (the operator's prime-cost heuristic — approximate when recipe coverage is sparse, since food_cost_pct is measured over recipe-mapped sales only while labor_cost_pct is over total net sales). has_data is false when no paid payroll runs overlap the window — say so rather than reporting 0% labor. Use for 'what's my labor cost / prime cost / am I overstaffed' questions. period is week or month only (labor cannot be resolved for a single day)."
+	return "Reports labor cost as a percentage of sales for a period (all money is dollars). labor_cost is prorated paid-payroll spend over the window; net_sales is revenue excluding tips; labor_cost_pct = labor_cost / net_sales (0 when there are no sales). food_cost_pct is the blended food cost ratio; prime_cost_pct = labor_cost_pct + food_cost_pct (the operator's prime-cost heuristic — approximate when recipe coverage is sparse, since food_cost_pct is measured over recipe-mapped sales only while labor_cost_pct is over total net sales). has_data is false when no paid payroll runs overlap the window — say so rather than reporting 0% labor. has_food_cost is false when no sold dish has a cost — say that food and prime cost are not known rather than reporting 0%. Use for 'what's my labor cost / prime cost / am I overstaffed' questions. period is week or month only (labor cannot be resolved for a single day)."
 }
 
 func (t *LaborCostTool) Schema() *llm.JSONSchema {
@@ -111,14 +111,18 @@ func (t *LaborCostTool) Run(_ context.Context, args map[string]any, env ToolEnv)
 	// Compose prime cost; food-cost failure is non-fatal (food contributes 0).
 	// prime_cost_pct is the food%+labor% operator heuristic — approximate when
 	// recipe coverage is sparse (food% is over recipe-mapped sales only). Advisory.
-	foodCostPct := 0.0
+	foodCostPct, hasFoodCost := 0.0, false
 	if fc, ferr := foodcost.NewCalculator(recipes, items).Analyze(env.BusinessID, period, env.Location); ferr == nil {
-		foodCostPct = fc.BlendedFoodCostPct
+		foodCostPct, hasFoodCost = fc.BlendedFoodCostPct, fc.EstimatedCOGS > 0
 	}
 	primeCostPct := rep.LaborCostPct + foodCostPct
+	summary := fmt.Sprintf("Labor %.0f%% of sales; prime cost %.0f%%", rep.LaborCostPct*100, primeCostPct*100)
+	if !hasFoodCost {
+		summary = fmt.Sprintf("Labor %.0f%% of sales; food cost not known", rep.LaborCostPct*100)
+	}
 
 	return ToolResult{
-		Summary: fmt.Sprintf("Labor %.0f%% of sales; prime cost %.0f%%", rep.LaborCostPct*100, primeCostPct*100),
+		Summary: summary,
 		Data: map[string]any{
 			"period":            rep.Period,
 			"labor_cost":        rep.LaborCost,
@@ -126,6 +130,7 @@ func (t *LaborCostTool) Run(_ context.Context, args map[string]any, env ToolEnv)
 			"labor_cost_pct":    rep.LaborCostPct,
 			"payroll_run_count": rep.PayrollRunCount,
 			"has_data":          rep.HasData,
+			"has_food_cost":     hasFoodCost,
 			"food_cost_pct":     foodCostPct,
 			"prime_cost_pct":    primeCostPct,
 		},

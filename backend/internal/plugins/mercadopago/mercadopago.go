@@ -949,12 +949,13 @@ func (m *MercadoPagoPlugin) CreateBillPayment(businessID uint, billID uint, amou
 	}
 	delete(preferenceMetadata, "payverge_tracker_id")
 
+	billLabel := plugins.CheckoutBillLabel(metadata, billID)
 	// Create MercadoPago Checkout Pro preference request
 	preferenceRequest := PaymentPreferenceRequest{
 		Items: []PreferenceItem{
 			{
-				Title:       fmt.Sprintf("Bill #%d Payment", billID),
-				Description: fmt.Sprintf("Payment for Bill #%d", billID),
+				Title:       fmt.Sprintf("Bill #%s Payment", billLabel),
+				Description: fmt.Sprintf("Payment for Bill #%s", billLabel),
 				Quantity:    1,
 				UnitPrice:   amountFloat,
 				CurrencyID:  currency,

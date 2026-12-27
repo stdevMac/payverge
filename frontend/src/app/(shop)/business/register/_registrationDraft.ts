@@ -22,6 +22,8 @@ export interface RegistrationDraft {
   owner_name?: string;
   email?: string;
   business_type?: string;
+  /** The menu language, when picked by hand. */
+  default_language?: string;
   address?: RegistrationDraftAddress;
 }
 
@@ -30,6 +32,7 @@ const DRAFT_FIELDS = [
   "owner_name",
   "email",
   "business_type",
+  "default_language",
   "address",
 ] as const;
 
@@ -42,6 +45,7 @@ export function buildRegistrationDraft(input: {
     owner_name: formData.owner_name,
     email: formData.email,
     business_type: formData.business_type,
+    default_language: formData.default_language,
     address: formData.address,
   };
 }

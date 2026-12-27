@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/stdevmac/payverge/backend/internal/config"
@@ -180,17 +181,19 @@ func runDemoRemove(ctx context.Context, env *cliEnv, args []string) error {
 			}
 		}
 	}
-	slugs := map[string]bool{}
+	removed := map[string]bool{} // every way PRIMARY_VENUE can name a restaurant
 	for _, b := range businesses {
 		if !failed[*b.DemoOwnerUserID] {
-			slugs[b.CustomURL] = true
+			removed[strings.ToLower(b.CustomURL)] = true
+			removed[b.BusinessId] = true
+			removed[strconv.FormatUint(uint64(b.ID), 10)] = true
 			fmt.Fprintf(env.stdout, "Removed %s.\n", b.Name)
 		}
 	}
-	if len(slugs) > 0 {
+	if len(removed) > 0 {
 		fmt.Fprintln(env.stdout, "Your other restaurants were not touched.")
 	}
-	if keys := demoSettingsToDelete(env, slugs); len(keys) > 0 {
+	if keys := demoSettingsToDelete(env, removed); len(keys) > 0 {
 		fmt.Fprintf(env.stdout, "Now delete %s from .env and run `docker compose up -d` in the install directory. Otherwise the next start can create the demo again.\n", strings.Join(keys, " and "))
 	}
 	return errors.Join(errs...)
@@ -198,7 +201,7 @@ func runDemoRemove(ctx context.Context, env *cliEnv, args []string) error {
 
 // demoSettingsToDelete names the settings of the running server that would
 // bring the demo back, or that point the home page at a removed restaurant.
-func demoSettingsToDelete(env *cliEnv, removedSlugs map[string]bool) []string {
+func demoSettingsToDelete(env *cliEnv, removed map[string]bool) []string {
 	var keys []string
 	plan := demoStartupPlanFrom(env.getenv("ADMIN_DEMO_AUTOMATION_ENABLED"), config.DemoDataRequested(env.getenv(config.DemoDataEnv)))
 	if plan.SeedOwner {
@@ -207,7 +210,7 @@ func demoSettingsToDelete(env *cliEnv, removedSlugs map[string]bool) []string {
 	if plan.EnsureAllAdmins {
 		keys = append(keys, "ADMIN_DEMO_AUTOMATION_ENABLED")
 	}
-	if removedSlugs[strings.TrimSpace(env.getenv("PRIMARY_VENUE"))] {
+	if venue := strings.TrimSpace(env.getenv("PRIMARY_VENUE")); venue != "" && (removed[venue] || removed[strings.ToLower(venue)]) {
 		keys = append(keys, "PRIMARY_VENUE")
 	}
 	return keys

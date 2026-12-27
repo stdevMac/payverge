@@ -716,8 +716,7 @@ func HandleAIWaiter(c *gin.Context) {
 		deliveryContext = buildDeliveryContext(delSettings, fees)
 	}
 
-	businessAddress := fmt.Sprintf("%s, %s, %s %s, %s",
-		business.Address.Street, business.Address.City, business.Address.State, business.Address.PostalCode, business.Address.Country)
+	businessAddress := services.FormatBusinessAddress(business, requestedLanguage)
 
 	// Deprecation: client-supplied bill_context is ignored; bill context is now
 	// server-computed from the table's open bill (see Task 11).

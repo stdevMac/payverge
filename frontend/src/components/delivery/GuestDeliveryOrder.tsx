@@ -616,7 +616,7 @@ export default function GuestDeliveryOrder({
               answer above names any other reason. */}
           {quote && !canContinue && quote.reason_code === "zone_unavailable" ? (
             <p
-              className="text-xs text-warning-700 sm:mr-auto"
+              className="text-xs text-warning-700 sm:me-auto"
               data-testid="continue-disabled-help"
             >
               {t("businessPage.guestDelivery.continueDisabledHelp") as string}

@@ -21,6 +21,14 @@ describe("root layout wires cookie consent globally", () => {
 
   it("renders the provider and the banner inside the translation provider", () => {
     expect(layout).toMatch(/<CookieConsentProvider>/);
-    expect(layout).toMatch(/<CookieConsent\s*\/>/);
+    expect(layout).toMatch(/<CookieConsent requestLocale=\{localeHeader\} \/>/);
+  });
+
+  it("puts the banner after the skip link and before the page in the Tab order", () => {
+    const at = (tag: string) => layout.lastIndexOf(`<${tag}`);
+    expect(at("CookieConsent ")).toBeGreaterThan(at("SkipToMainLink"));
+    expect(at("CookieConsent ")).toBeLessThan(at("DemoBanner"));
+    expect(layout).toContain("<DemoBanner requestLocale={localeHeader} />");
+    expect(at("CookieConsent ")).toBeLessThan(layout.lastIndexOf("{children}"));
   });
 });

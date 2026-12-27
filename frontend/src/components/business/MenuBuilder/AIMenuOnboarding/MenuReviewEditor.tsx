@@ -14,6 +14,7 @@ import {
     Modal,
     ModalContent,
     ModalHeader,
+    ModalBody,
     ModalFooter,
     useDisclosure,
 } from "@nextui-org/react";
@@ -35,6 +36,7 @@ import { randomUUID } from "@/lib/randomUUID";
 import { getApiErrorCode, getApiErrorStatus, isApiNetworkError, isOfflineError } from "@/utils/apiError";
 import { surfaceBackendError } from "@/utils/localizedError";
 import { allergenDisplayName } from "@/utils/allergenLabel";
+import { RemovableChip } from "./RemovableChip";
 import MenuSanitizationReview from "./MenuSanitizationReview";
 
 const quietAction =
@@ -49,7 +51,7 @@ interface MenuReviewEditorProps {
     /** `edited` is true once the operator changed anything here. */
     onCancel: (edited: boolean) => void;
     /** Categories the menu has already; this import is added to them. */
-    currentCategories?: { name: string }[];
+    currentCategories?: { name: string; items?: { name: string }[] }[];
     /** L3-3: parent AI modal must not dismiss while this is true. */
     onSanitizationBlockingChange?: (blocking: boolean) => void;
 }
@@ -120,6 +122,19 @@ export default function MenuReviewEditor({
     const isSkipped = (category: MenuCategory) => skipExisting && isOnMenu(category);
     const toImport = categories.filter((category) => !isSkipped(category));
 
+    // Dishes that are on the menu already: importing them adds them again.
+    const dishesOnMenu = currentCategories.flatMap(({ items }) => items ?? []);
+    const isRepeatedDish = (item: MenuItem) => isNameTaken(item.name, dishesOnMenu);
+    const repeatedDishes = toImport.flatMap(({ items }) => items).filter(isRepeatedDish);
+    const repeatedNames = () => {
+        const names = [...new Set(repeatedDishes.map(({ name }) => name.trim()))];
+        const shown = names.slice(0, 5).join(", ");
+        return names.length > 5 ? `${shown}…` : shown;
+    };
+    const { isOpen: isRepeatOpen, onOpen: onRepeatOpen, onClose: onRepeatClose } = useDisclosure();
+    // Asked once; trying again after a failed import does not ask again.
+    const mayRepeat = useRef(false);
+
     // Everything starts open; a price that needs work opens its category again.
     const [expanded, setExpanded] = useState(
         () => new Set(categories.map((_, index) => String(index))),
@@ -164,7 +179,26 @@ export default function MenuReviewEditor({
         [categories]
     );
 
-    const countOf = (count: number, key: "categoryCount" | "itemCount" | "missingPrices") =>
+    const removeRepeatedDishes = () => {
+        const repeatedSet = new Set(repeatedDishes);
+        setCategories((prev) =>
+            prev
+                .map((category) =>
+                    category.items.some((item) => repeatedSet.has(item))
+                        ? { ...category, items: category.items.filter((item) => !repeatedSet.has(item)) }
+                        : category,
+                )
+                .filter((category, i) => category.items.length > 0 || prev[i].items.length === 0),
+        );
+        // Categories that became empty are gone, so the open ones moved.
+        setExpanded(new Set(categories.map((_, index) => String(index))));
+        onRepeatClose();
+    };
+
+    const countOf = (
+        count: number,
+        key: "categoryCount" | "itemCount" | "missingPrices" | "repeatedDishes",
+    ) =>
         t(count === 1 ? `${key}One` : key, { count });
     const missingCount = toImport.flatMap((cat) => cat.items).filter(needsAttention).length;
 
@@ -354,6 +388,10 @@ export default function MenuReviewEditor({
             showField(catIndex, isDishPrice ? stopped.id : addOn?.id);
             return;
         }
+        if (repeatedDishes.length > 0 && !mayRepeat.current) {
+            onRepeatOpen();
+            return;
+        }
         setIsImporting(true);
         setError(null);
 
@@ -435,6 +473,17 @@ export default function MenuReviewEditor({
                             </label>
                         )}
                     </div>
+                </div>
+            )}
+
+            {repeatedDishes.length > 0 && (
+                <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                    <p className="font-medium">
+                        {countOf(repeatedDishes.length, "repeatedDishes")} {repeatedNames()}
+                    </p>
+                    <button type="button" onClick={removeRepeatedDishes} className={quietAction}>
+                        {t("leaveOutRepeated")}
+                    </button>
                 </div>
             )}
 
@@ -715,32 +764,35 @@ export default function MenuReviewEditor({
                                                             <AnimatePresence>
                                                                 {item.allergens?.map((allergen, i) => (
                                                                     <motion.div
-                                                                        key={i}
+                                                                        key={allergen}
                                                                         initial={{ opacity: 0, scale: 0.8 }}
                                                                         animate={{ opacity: 1, scale: 1 }}
                                                                         exit={{ opacity: 0, scale: 0.8 }}
                                                                     >
-                                                                        <Chip
-                                                                            size="sm"
-                                                                            variant="flat"
-                                                                            color="warning"
-                                                                            onClose={() => {
+                                                                        <RemovableChip
+                                                                            removeLabel={t("removeLabel", {
+                                                                                label: allergenDisplayName(allergen, allergenT, locale),
+                                                                                name: fieldIdentity(item.name, "unnamedItem"),
+                                                                            })}
+                                                                            onRemove={() => {
                                                                                 const newAllergens = item.allergens?.filter((_, idx) => idx !== i);
                                                                                 handleItemChange(catIndex, itemIndex, 'allergens', newAllergens);
                                                                             }}
                                                                             className="bg-amber-100 font-medium text-amber-700"
                                                                         >
                                                                             {allergenDisplayName(allergen, allergenT, locale)}
-                                                                        </Chip>
+                                                                        </RemovableChip>
                                                                     </motion.div>
                                                                 ))}
                                                             </AnimatePresence>
                                                             {item.dietary_tags?.map((tag) => (
-                                                                <Chip
+                                                                <RemovableChip
                                                                     key={tag}
-                                                                    size="sm"
-                                                                    variant="flat"
-                                                                    onClose={() =>
+                                                                    removeLabel={t("removeLabel", {
+                                                                        label: dietaryLabel(tag),
+                                                                        name: fieldIdentity(item.name, "unnamedItem"),
+                                                                    })}
+                                                                    onRemove={() =>
                                                                         handleItemChange(
                                                                             catIndex,
                                                                             itemIndex,
@@ -751,7 +803,7 @@ export default function MenuReviewEditor({
                                                                     className="bg-emerald-50 font-medium text-emerald-800"
                                                                 >
                                                                     {dietaryLabel(tag)}
-                                                                </Chip>
+                                                                </RemovableChip>
                                                             ))}
                                                         </div>
                                                         ) : null}
@@ -770,7 +822,7 @@ export default function MenuReviewEditor({
                                                                             errorMessage={addOnUnread(option.id) ? t("needsPrice") : undefined}
                                                                             variant="bordered"
                                                                             size="sm"
-                                                                            className="w-32"
+                                                                            className="w-40"
                                                                             startContent={
                                                                                 <span className="text-sm text-ink-500">
                                                                                     {deriveCurrencyPrefix(currency, "symbol")}
@@ -874,6 +926,43 @@ export default function MenuReviewEditor({
                     </Button>
                 </div>
             </div>
+
+            <Modal
+                isOpen={isRepeatOpen}
+                onClose={onRepeatClose}
+                backdrop="blur"
+                classNames={{ base: "rounded-3xl border border-warm-200 bg-white" }}
+            >
+                <ModalContent>
+                    <ModalHeader className="text-lg font-semibold">
+                        {t("repeatedTitle")}
+                    </ModalHeader>
+                    <ModalBody className="text-sm text-ink-700">
+                        <p>
+                            {countOf(repeatedDishes.length, "repeatedDishes")} {repeatedNames()}
+                        </p>
+                    </ModalBody>
+                    <ModalFooter className="flex-col gap-3 sm:flex-row sm:flex-wrap">
+                        <Button radius="full" className={`h-11 ${btnSecondaryNextUI}`} onPress={onRepeatClose}>
+                            {t("keep")}
+                        </Button>
+                        <Button
+                            radius="full"
+                            className={`h-11 ${btnSecondaryNextUI}`}
+                            onPress={() => {
+                                mayRepeat.current = true;
+                                onRepeatClose();
+                                void handleImport(false);
+                            }}
+                        >
+                            {t("addRepeated")}
+                        </Button>
+                        <Button radius="full" className={`h-11 ${btnPrimaryNextUI}`} onPress={removeRepeatedDishes}>
+                            {t("leaveOutRepeated")}
+                        </Button>
+                    </ModalFooter>
+                </ModalContent>
+            </Modal>
 
             {/* Delete Confirmation Modal */}
             <Modal

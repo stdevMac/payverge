@@ -103,6 +103,7 @@
     },
     "toasts": {
       "notesError": "No se pudieron guardar las notas. Intentalo de nuevo.",
+      "phoneError": "No se pudo guardar el teléfono. Intentalo de nuevo.",
       "allergiesError": "No se pudieron guardar las alergias. Intentalo de nuevo.",
       "pointsAdjustError": "No se pudieron actualizar los puntos. Intentalo de nuevo.",
       "tagsError": "No se pudieron guardar las etiquetas. Intentalo de nuevo.",
@@ -574,7 +575,8 @@
           "imageFailed": "No se pudo cargar una imagen seleccionada. Elegí otra imagen o sacala.",
           "imageUnplaced": "Una imagen seleccionada no cabe en este diseño. Elegí otra imagen o formato.",
           "imageEffectiveDpi": "Una foto seleccionada puede imprimirse borrosa a este tamaño. Elegí una ubicación más pequeña o una imagen de origen más grande.",
-          "photographicCoverNeedsImage": "Elegí al menos una foto lista para imprimir antes de usar una portada fotográfica."
+          "photographicCoverNeedsImage": "Elegí al menos una foto lista para imprimir antes de usar una portada fotográfica.",
+          "underfilledPage": "La página {{page}} contiene muy poco contenido. Considerá un formato más pequeño para no desperdiciar papel."
         },
         "printStatus": {
           "blocked": "El navegador bloqueó la ventana de impresión. Permití las ventanas emergentes y probá de nuevo."
@@ -906,6 +908,9 @@
             "description": "Definí cuántos mostradores tenés y el prefijo para nombres nuevos"
           }
         }
+      },
+      "header": {
+        "handoff": "Nombrá mostradores de paso aparte de las mesas. Esto no opera una cola de retiro en vivo."
       }
     },
     "staffManagement": {
@@ -1205,7 +1210,7 @@
           "targetOccupied": "Esa mesa ya tiene una cuenta — elegí una libre o uní las mesas.",
           "noActiveBill": "Esta mesa no tiene una cuenta abierta para liberar o mover.",
           "mergePayments": "No se pueden unir cuentas con pagos — cerralas primero.",
-          "mergePaymentInProgress": "Un cliente está pagando esta cuenta con cripto ahora mismo. Esperá el pago o volvé a intentarlo en 5 minutos.",
+          "mergePaymentInProgress": "Un cliente está pagando esta cuenta con cripto. Por ahora no se puede empezar otro pago con cripto en ella. Volvé a intentarlo en unos minutos; puede tardar hasta 35.",
           "mergeLoyalty": "Las dos cuentas tienen un descuento de fidelidad. Quitá uno de ellos antes de unirlas.",
           "reservationClaimed": "Otro compañero está trabajando esta reserva.",
           "sameTable": "Elegí otra mesa.",
@@ -1337,7 +1342,8 @@
           "noProfileYet": "¿Todavía no tenés un perfil de Trustpilot?",
           "createFreeAccount": "Creá tu cuenta gratuita de negocio en Trustpilot",
           "step4": "¡Empezá a recolectar reseñas!",
-          "startCollectingReviews": "¡Empezá a recolectar reseñas!"
+          "startCollectingReviews": "¡Empezá a recolectar reseñas!",
+          "description": "Recolectá reseñas de clientes y construí confianza con configuración simple"
         },
         "telegram": {
           "testSentError": "No se pudo enviar la notificación de prueba. Probá de nuevo.",
@@ -1423,6 +1429,7 @@
       "nonZeroQuantity": "Ingresá un cambio de cantidad distinto de cero.",
       "loadHint": "Revisá tu conexión e intentá de nuevo. Tu inventario no cambió.",
       "ambiguousCostPerUnit": "Ese costo se puede leer de dos formas. Escribí {decimal} si es un decimal o {thousands} si son miles.",
+      "ambiguousQuantity": "Esa cantidad se puede leer de dos formas. Escribí {decimal} si es un decimal o {thousands} si son miles.",
       "invalidCostPerUnit": "Ingresá un costo de 0 o más. Escribilo sin separador de miles, por ejemplo 1500, o 1500,50 si tu moneda tiene centavos."
     },
     "settings": {
@@ -1654,11 +1661,11 @@
     "payrollForm": {
       "prefillHint": "Las líneas se precargan con tu equipo: ajustá montos, quitá a quienes no trabajaron o agregá contratistas.",
       "errors": {
-        "linesRequired": "Agregá al menos una línea con un monto bruto mayor que cero.",
+        "linesRequired": "Agregá al menos una línea con un monto bruto o un bono.",
         "staffRequired": "Seleccioná un miembro del personal o ingresá el nombre del contratista en cada línea con pago.",
         "amountInvalid": "Ingresá un monto válido. Escribilo sin separador de miles, por ejemplo 1500, o 1500,50 si tu moneda tiene centavos.",
         "periodOverlap": "Ya hay una nómina que cubre parte de estas fechas. Elegí otras fechas o abrí la nómina existente.",
-        "grossRequired": "Ingresá un monto bruto mayor que cero."
+        "grossRequired": "Ingresá un monto bruto o un bono mayor que cero."
       },
       "draftSaved": "La nómina quedó guardada como borrador. Volvé a marcarla como pagada, o cerrá y terminá después."
     },
@@ -1682,13 +1689,13 @@
       }
     },
     "issueInvoice": {
-      "issueByIdHint": "Usá esto si la cuenta no aparece. Ingresá el ID interno desde la pestaña Cuentas.",
-      "emptyHint": "Probá buscar por mesa o nombre del cliente, o emití por ID de cuenta abajo.",
-      "loadError": "No se pudieron cargar las cuentas pagadas. Intentá de nuevo o emití por ID de cuenta.",
+      "issueByIdHint": "Usá esto si la cuenta no aparece. Ingresá el número de la cuenta que ves en la pestaña Cuentas.",
+      "emptyHint": "Probá buscar por mesa o nombre del cliente, o emití por número de cuenta abajo.",
+      "loadError": "No se pudieron cargar las cuentas pagadas. Intentá de nuevo o emití por número de cuenta.",
       "retryLoad": "Intentá de nuevo",
       "alreadyIssuedError": "Esta cuenta ya tiene una factura. Usá Ver factura en esa cuenta en lugar de emitir una segunda.",
       "notConfiguredError": "La facturación electrónica no está configurada o está apagada. Configurala en Facturación electrónica, en la pestaña Facturas, y después emití la factura.",
-      "billNotFound": "No encontramos una cuenta pagada con ese ID. Abrí la pestaña Cuentas para confirmar el número.",
+      "billNotFound": "No encontramos una cuenta pagada con ese número. Comprobalo en la pestaña Cuentas.",
       "receiverInvalid": "Revisá que el número de documento del cliente esté bien escrito. Un DNI tiene 7 u 8 dígitos y un CUIT o CUIL tiene 11.",
       "receiverIdRequired": "Este importe requiere el DNI o CUIT del cliente. Agregalo e intentá de nuevo.",
       "billReceiverUsed": "Se usarán los datos del cliente guardados en la cuenta. Si cambiás un campo, se reemplazan todos.",

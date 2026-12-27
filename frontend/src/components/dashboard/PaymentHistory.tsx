@@ -60,6 +60,7 @@ import {
   Eye,
 } from "lucide-react";
 import { saveBlob } from "@/lib/saveBlob";
+import { operatorBillDisplayNumber } from "@/lib/operatorBillNumber";
 
 // Task 8: drill every payment row into the existing BillDetailsModal (void/
 // refund already live there). Dynamic import keeps the history table light.
@@ -461,6 +462,7 @@ export default function PaymentHistory({
     { key: "confirmed", label: tString("statusOptions.confirmed") },
     { key: "pending", label: tString("statusOptions.pending") },
     { key: "failed", label: tString("statusOptions.failed") },
+    { key: "refund_pending", label: tString("statusOptions.refund_pending") },
     { key: "refunded", label: tString("statusOptions.refunded") },
     { key: "reversed", label: tString("statusOptions.reversed") },
   ];
@@ -488,6 +490,9 @@ export default function PaymentHistory({
       "refund_pending",
       "refunded",
       "reversed",
+      "rejected",
+      "cancelled",
+      "expired",
     ];
     return known.includes(status) ? tString(`statusOptions.${status}`) : status;
   };
@@ -542,7 +547,7 @@ export default function PaymentHistory({
       <div className="rounded-2xl border border-warm-200/80 bg-warm-50/80 p-4 shadow-[0_18px_42px_rgba(46,42,37,0.05)]">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:flex-wrap">
           {/* Period control (shared PeriodTabs) + custom toggle */}
-          <div className="flex items-center gap-2">
+          <div className="flex min-w-0 max-w-full items-center gap-2">
             {/*
               L6-9: while Personalizado is active, do not mount controlled
               PeriodTabs with a blank/sentinel selectedKey — NextUI Tabs emits
@@ -551,7 +556,7 @@ export default function PaymentHistory({
             */}
             {customActive ? (
               <div
-                className="inline-flex shrink-0 items-center gap-0 rounded-full bg-warm-100 p-0.5 max-w-full overflow-x-auto"
+                className="inline-flex min-w-0 items-center gap-0 rounded-full bg-warm-100 p-0.5 max-w-full overflow-x-auto"
                 role="presentation"
                 data-testid="payment-history-period-inert"
               >
@@ -572,7 +577,7 @@ export default function PaymentHistory({
                 value={((sharedPeriod ?? localPeriod) || "") as Exclude<Period, "custom">}
                 onChange={(k) => setPeriod(k)}
                 ariaLabel={tDateRange("presetsAriaLabel")}
-                className="shrink-0"
+                className="min-w-0"
               />
             )}
             <button
@@ -617,9 +622,10 @@ export default function PaymentHistory({
               variant="bordered"
               aria-label={tString("status")}
               selectedKeys={[statusFilter]}
-              onSelectionChange={(keys) =>
-                setStatusFilter((Array.from(keys)[0] as string) || "all")
-              }
+              onSelectionChange={(keys) => {
+                const next = Array.from(keys)[0];
+                if (next) setStatusFilter(String(next));
+              }}
               classNames={{
                 trigger:
                   "border border-warm-200/90 bg-white shadow-sm hover:border-brand/35 data-[open=true]:border-brand",
@@ -638,13 +644,14 @@ export default function PaymentHistory({
               variant="bordered"
               aria-label={tString("methodOptions.label")}
               selectionMode="single"
-              disallowEmptySelection
               selectedKeys={new Set([methodFilter])}
               onSelectionChange={(keys) => {
                 const key = Array.from(keys as Set<string>)[0];
+                // Picking the shown method again sends an empty choice.
+                if (!key) return;
                 // Commit immediately — selectedKeys tracks this same state, so
                 // the checkmark cannot lag on "All Methods" after a pick.
-                setMethodFilter(key || "all");
+                setMethodFilter(key);
               }}
               classNames={{
                 trigger:
@@ -831,6 +838,7 @@ export default function PaymentHistory({
                     <td className={`${tableBodyCell} font-medium text-ink-900`}>
                       <OperatorBillNumber
                         id={payment.bill_id}
+                        display_number={payment.display_number}
                         bill_number={payment.bill_number}
                         copyLabel={tString("copyBillNumber")}
                         copiedLabel={tString("copiedBillNumber")}
@@ -853,6 +861,17 @@ export default function PaymentHistory({
                           {tString("tipSuffix").replace(
                             "{amount}",
                             formatCurrency(payment.tip_amount, payment.currency),
+                          )}
+                        </div>
+                      )}
+                      {(payment.refunded_amount ?? 0) > 0 && (
+                        <div className="text-xs text-ink-600">
+                          {tString("refundedSuffix").replace(
+                            "{amount}",
+                            formatCurrency(
+                              payment.refunded_amount ?? 0,
+                              payment.currency,
+                            ),
                           )}
                         </div>
                       )}
@@ -920,7 +939,7 @@ export default function PaymentHistory({
                         startContent={<Eye className="h-4 w-4" />}
                         isLoading={detailsLoadingId === payment.bill_id}
                         onPress={() => void openBillDetails(payment.bill_id)}
-                        aria-label={`${tString("viewBill")} #${payment.bill_id}`}
+                        aria-label={`${tString("viewBill")} #${operatorBillDisplayNumber({ ...payment, id: payment.bill_id })}`}
                         className="font-medium text-ink-600 hover:bg-warm-50 hover:text-ink-900"
                       >
                         {tString("viewBill")}

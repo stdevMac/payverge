@@ -539,10 +539,10 @@ export function MenuItemCard({
         );
     }
 
-    // List view — single row
+    // List view — one row; on a phone the price and the buttons go below
     return (
         <div
-            className="group flex items-center gap-3 rounded-2xl border border-warm-200/80 bg-white/90 p-2.5 shadow-[0_10px_26px_rgba(46,42,37,0.045)] transition-all duration-200 hover:-translate-y-0.5 hover:border-brand/30 hover:shadow-[0_16px_34px_rgba(26,107,106,0.10)]"
+            className="group flex flex-wrap items-center gap-3 rounded-2xl border border-warm-200/80 bg-white/90 p-2.5 md:flex-nowrap shadow-[0_10px_26px_rgba(46,42,37,0.045)] transition-all duration-200 hover:-translate-y-0.5 hover:border-brand/30 hover:shadow-[0_16px_34px_rgba(26,107,106,0.10)]"
         >
             <div
                 className="flex-shrink-0 cursor-grab rounded-xl p-1 text-ink-400 transition hover:bg-warm-100 hover:text-ink-700"
@@ -584,7 +584,7 @@ export function MenuItemCard({
             </div>
 
             <div className="min-w-0 flex-1">
-                <div className="flex min-w-0 items-baseline gap-2">
+                <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
                     {(showStatusBadge || inventoryWarning) && (
                         <StatusPill
                             showStatusBadge={showStatusBadge}
@@ -595,11 +595,13 @@ export function MenuItemCard({
                             tString={tString}
                         />
                     )}
-                    <h4 className="truncate text-sm font-semibold text-ink-950">
+                    {/* The name keeps a line of its own until the row is wide;
+                        chips never take its room. */}
+                    <h4 className="order-first min-w-0 basis-full break-words text-sm font-semibold text-ink-950 xl:order-none xl:basis-auto">
                         {item.name}
                     </h4>
                     {chips.length > 0 && (
-                        <div className="hidden md:flex items-center gap-1 ml-1">
+                        <div className="hidden min-w-0 flex-wrap items-center gap-1 md:flex">
                             {visibleChips.map((chip) => (
                                 <ChipBadge key={chip.key} chip={chip} />
                             ))}
@@ -619,74 +621,76 @@ export function MenuItemCard({
                 )}
             </div>
 
-            <span className="whitespace-nowrap text-sm font-semibold tabular-nums text-ink-950">
-                {formatCurrency(item.price || 0, currency, undefined, intlLocale)}
-            </span>
+            <div className="flex basis-full flex-wrap items-center justify-between gap-x-3 md:shrink-0 md:basis-auto md:flex-nowrap">
+                <span className="whitespace-nowrap text-sm font-semibold tabular-nums text-ink-950">
+                    {formatCurrency(item.price || 0, currency, undefined, intlLocale)}
+                </span>
 
-            {/* Persistently visible list actions. Delete in overflow (#116). */}
-            {canEditItems ? (
-            <div className="flex items-center gap-1">
-                {handleToggleEightySix ? (
-                    <button
-                        type="button"
-                        onClick={handleEightySix}
-                        onPointerDown={(e) => e.stopPropagation()}
-                        disabled={!canMutate || eightySixBusy}
-                        className={`${eightySixBtnClass} text-amber-800 transition hover:bg-amber-50 focus-visible:ring-amber-300`}
-                        title={mutateBlockedTitle ?? eightySixTitle}
-                        aria-label={formatControlName(eightySixLabel, eightySixAria)}
-                    >
-                        <EightySixIcon className="w-3.5 h-3.5" aria-hidden />
-                        <span className="text-[10px] font-semibold leading-none">
-                            {eightySixLabel}
-                        </span>
-                    </button>
-                ) : null}
-                <button
-                    type="button"
-                    onClick={handleEdit}
-                    onPointerDown={(e) => e.stopPropagation()}
-                    disabled={!canMutate}
-                    className={`${actionBtnClass} text-ink-600 transition hover:bg-warm-100 hover:text-ink-950 focus-visible:ring-brand`}
-                    title={mutateBlockedTitle ?? tString("buttons.edit")}
-                    aria-label={`${tString("buttons.edit")} ${item.name}`}
-                >
-                    <Edit className="w-3.5 h-3.5" />
-                </button>
-                <Dropdown placement="bottom-end" offset={4}>
-                    <DropdownTrigger>
+                {/* Persistently visible list actions. Delete in overflow (#116). */}
+                {canEditItems ? (
+                <div className="flex items-center gap-1">
+                    {handleToggleEightySix ? (
                         <button
                             type="button"
+                            onClick={handleEightySix}
                             onPointerDown={(e) => e.stopPropagation()}
-                            disabled={!canMutate}
-                            className={`${actionBtnClass} text-ink-600 transition hover:bg-warm-100 hover:text-ink-950 focus-visible:ring-brand`}
-                            title={mutateBlockedTitle ?? tString("buttons.moreActions")}
-                            aria-label={`${tString("buttons.moreActions")} ${item.name}`}
-                            data-testid="menu-item-more-actions"
+                            disabled={!canMutate || eightySixBusy}
+                            className={`${eightySixBtnClass} text-amber-800 transition hover:bg-amber-50 focus-visible:ring-amber-300`}
+                            title={mutateBlockedTitle ?? eightySixTitle}
+                            aria-label={formatControlName(eightySixLabel, eightySixAria)}
                         >
-                            <MoreVertical className="w-3.5 h-3.5" />
+                            <EightySixIcon className="w-3.5 h-3.5" aria-hidden />
+                            <span className="text-[10px] font-semibold leading-none">
+                                {eightySixLabel}
+                            </span>
                         </button>
-                    </DropdownTrigger>
-                    <DropdownMenu
-                        aria-label={`${tString("buttons.moreActions")} ${item.name}`}
-                        onAction={(key) => {
-                            if (key === "delete") handleDelete();
-                        }}
+                    ) : null}
+                    <button
+                        type="button"
+                        onClick={handleEdit}
+                        onPointerDown={(e) => e.stopPropagation()}
+                        disabled={!canMutate}
+                        className={`${actionBtnClass} text-ink-600 transition hover:bg-warm-100 hover:text-ink-950 focus-visible:ring-brand`}
+                        title={mutateBlockedTitle ?? tString("buttons.edit")}
+                        aria-label={`${tString("buttons.edit")} ${item.name}`}
                     >
-                        <DropdownItem
-                            key="delete"
-                            className="text-rose-600"
-                            color="danger"
-                            startContent={<Trash2 className="h-3.5 w-3.5" />}
-                            aria-label={`${tString("buttons.delete")} ${item.name}`}
-                            data-testid="menu-item-delete-action"
+                        <Edit className="w-3.5 h-3.5" />
+                    </button>
+                    <Dropdown placement="bottom-end" offset={4}>
+                        <DropdownTrigger>
+                            <button
+                                type="button"
+                                onPointerDown={(e) => e.stopPropagation()}
+                                disabled={!canMutate}
+                                className={`${actionBtnClass} text-ink-600 transition hover:bg-warm-100 hover:text-ink-950 focus-visible:ring-brand`}
+                                title={mutateBlockedTitle ?? tString("buttons.moreActions")}
+                                aria-label={`${tString("buttons.moreActions")} ${item.name}`}
+                                data-testid="menu-item-more-actions"
+                            >
+                                <MoreVertical className="w-3.5 h-3.5" />
+                            </button>
+                        </DropdownTrigger>
+                        <DropdownMenu
+                            aria-label={`${tString("buttons.moreActions")} ${item.name}`}
+                            onAction={(key) => {
+                                if (key === "delete") handleDelete();
+                            }}
                         >
-                            {tString("buttons.delete")}
-                        </DropdownItem>
-                    </DropdownMenu>
-                </Dropdown>
+                            <DropdownItem
+                                key="delete"
+                                className="text-rose-600"
+                                color="danger"
+                                startContent={<Trash2 className="h-3.5 w-3.5" />}
+                                aria-label={`${tString("buttons.delete")} ${item.name}`}
+                                data-testid="menu-item-delete-action"
+                            >
+                                {tString("buttons.delete")}
+                            </DropdownItem>
+                        </DropdownMenu>
+                    </Dropdown>
+                </div>
+                ) : null}
             </div>
-            ) : null}
         </div>
     );
 }

@@ -24,6 +24,33 @@ const baseZone: DeliveryZoneDto = {
 };
 
 describe("ZoneEditor", () => {
+  it.each(["priority", "estimatedTime", "cutoffBuffer"] as const)(
+    "reads 1.440 typed key by key in %s as 1440",
+    async (field) => {
+      const user = userEvent.setup();
+      let saved = baseZone;
+      function Harness() {
+        const [zone, setZone] = React.useState(baseZone);
+        saved = zone;
+        return <ZoneEditor zone={zone} onChange={setZone} tString={t} />;
+      }
+      render(<Harness />);
+      const input = screen.getByLabelText(`focused.zones.${field}`);
+      await user.clear(input);
+      await user.type(input, "1.440");
+      expect(input).toHaveValue("1.440");
+      await user.tab();
+      expect(input).toHaveValue("1440");
+      expect(
+        {
+          priority: saved.priority,
+          estimatedTime: saved.estimated_time,
+          cutoffBuffer: saved.cutoff_buffer_minutes,
+        }[field],
+      ).toBe(1440);
+    },
+  );
+
   it("renders form fields with zone values", () => {
     const { container } = render(
       <ZoneEditor zone={baseZone} onChange={jest.fn()} tString={t} />,
@@ -100,9 +127,10 @@ describe("ZoneEditor", () => {
     };
     // An unreadable amount in the other field is not wiped by typing here.
     fireEvent.change(other, { target: { value: "1x" } });
-    // Emptied: the amount from before, never the half-deleted "4".
+    // Unreadable: the amount from before. Emptied: 0, as shown on leaving.
     type("4", 4);
-    type("", 40);
+    type("x", 40);
+    type("", 0);
     type("12.", 12);
     type("12.05", 12.05);
     type("12.50", 12.5);
@@ -112,7 +140,7 @@ describe("ZoneEditor", () => {
     expect(other).toHaveValue("1x");
   });
 
-  it("keeps commas while typing and only commits the array on blur", () => {
+  it("keeps commas while typing, and reports the codes at once", () => {
     const onChange = jest.fn();
     render(<ZoneEditor zone={baseZone} onChange={onChange} tString={t} />);
     const postal = screen.getByDisplayValue("10001, 10002") as HTMLInputElement;
@@ -121,10 +149,7 @@ describe("ZoneEditor", () => {
     // ate the comma by immediately textToArray → join).
     fireEvent.change(postal, { target: { value: "10001, 10002," } });
     expect(postal.value).toBe("10001, 10002,");
-    expect(onChange).not.toHaveBeenCalled();
-
-    fireEvent.blur(postal);
-    expect(onChange).toHaveBeenCalledWith(
+    expect(onChange).toHaveBeenLastCalledWith(
       expect.objectContaining({
         boundaries: expect.objectContaining({
           postal_codes: ["10001", "10002"],

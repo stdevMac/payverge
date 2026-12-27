@@ -3,6 +3,7 @@
 import { usePathname } from "next/navigation";
 import TopMenuLazy from "@/components/ui/top-menu/TopMenuLazy";
 import { Footer } from "@/components/Footer";
+import { stripOperatorLocalePrefix } from "@/utils/requestLocale";
 
 // /admin keeps a chrome-less canvas — the global admin console runs
 // modal-dense workflows that benefit from the full viewport.
@@ -38,7 +39,9 @@ export default function ShellChrome({
 }: {
   children: React.ReactNode;
 }) {
-  const pathname = usePathname();
+  const path = usePathname();
+  // "/es-ar/staff/home" is the staff home too.
+  const pathname = path && stripOperatorLocalePrefix(path);
 
   if (isChromelessRoute(pathname)) {
     return <div className="flex-1">{children}</div>;

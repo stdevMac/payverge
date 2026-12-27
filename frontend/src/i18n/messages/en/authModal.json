@@ -72,6 +72,7 @@
     "cancelled": "Google sign-in was cancelled. Try again or use your email and password.",
     "stateExpired": "That Google sign-in took too long or was opened in another browser. Please try again.",
     "providerError": "Google could not complete the sign-in. Please try again.",
+    "writesPaused": "Google sign-in can't create an account right now: the server is in maintenance. Try again later.",
     "registrationClosed": "There is no account for that Google email, and this site isn't taking new ones. Ask whoever runs this site for access.",
     "inviteRequired": "There is no account for that Google email. New accounts need a valid invite link: ask whoever runs this site for one.",
     "inviteUnavailable": "That invite was already used or has no places left. Ask whoever runs this site for a new one.",

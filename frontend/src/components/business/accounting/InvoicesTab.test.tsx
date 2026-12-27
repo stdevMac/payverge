@@ -607,7 +607,12 @@ describe("InvoicesTab", () => {
     };
     // ALL 4 rows across both pages — page truncation would give 1 or 2.
     expect(arg.rows).toHaveLength(4);
-    expect(arg.rows.map((r) => r.bill_id).sort()).toEqual([610, 611, 612, 613]);
+    expect(arg.rows.map((r) => r.bill_id).sort()).toEqual([
+      "610",
+      "611",
+      "612",
+      "613",
+    ]);
     expect(arg.rows.every((r) => r.receipt_type === "factura_a")).toBe(true);
     // needs_attention column preserved with yes/no
     expect(arg.columns.some((c) => c.key === "needs_attention")).toBe(true);
@@ -764,7 +769,13 @@ describe("InvoicesTab", () => {
       rows: Array<Record<string, unknown>>;
     };
     expect(arg.rows).toHaveLength(5);
-    expect(arg.rows.map((r) => r.bill_id)).toEqual([601, 602, 603, 604, 605]);
+    expect(arg.rows.map((r) => r.bill_id)).toEqual([
+      "601",
+      "602",
+      "603",
+      "604",
+      "605",
+    ]);
     expect(mockListReceiptsPage).toHaveBeenCalledTimes(3);
   });
 

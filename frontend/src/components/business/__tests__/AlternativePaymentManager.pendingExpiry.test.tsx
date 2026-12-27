@@ -39,6 +39,7 @@ jest.mock("@/hooks/useAlternativePayments", () => ({
   }),
 }));
 
+import { toast } from "react-hot-toast";
 import AlternativePaymentManager from "../AlternativePaymentManager";
 
 beforeEach(() => {
@@ -162,6 +163,81 @@ it("asks before it takes the money that guests are holding", async () => {
     );
   });
   expect(mockMarkPayment.mock.calls[1][1]).toBe("36.00");
+  expect(mockMarkPayment.mock.calls[1][4]).toMatchObject({
+    releaseHeldShares: true,
+  });
+});
+
+it("says why a request cannot be confirmed while its share is paid online", async () => {
+  mockPending.payments = [
+    {
+      id: "94",
+      billId: "387",
+      participantName: "Ana",
+      participantAddress: "guest",
+      amount: "18040000",
+      paymentMethod: PaymentMethod.CASH,
+      timestamp: now - 60 * 1000,
+      status: "pending",
+    },
+  ];
+  mockMarkPayment.mockResolvedValueOnce({
+    success: false,
+    error: { response: { status: 409, data: { code: "online_checkout_in_progress" } } },
+  });
+  render(
+    <AlternativePaymentManager billId="387" billTotal={36.08} currency="USD" />,
+  );
+  await act(async () => {
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: /alternativePaymentManager\.buttons\.confirmPayment/,
+      }),
+    );
+  });
+  expect(toast.error).toHaveBeenCalledWith(
+    "billManager.recordPayment.heldShares.payingOnline",
+  );
+});
+
+it("offers to free the shares that leave no room for a request", async () => {
+  mockPending.payments = [
+    {
+      id: "95",
+      billId: "387",
+      participantName: "Ana",
+      participantAddress: "guest",
+      amount: "18040000",
+      paymentMethod: PaymentMethod.CASH,
+      timestamp: now - 60 * 1000,
+      status: "pending",
+    },
+  ];
+  mockMarkPayment.mockClear();
+  mockMarkPayment
+    .mockResolvedValueOnce({
+      success: false,
+      error: { response: { status: 409, data: { code: "split_share_conflict" } } },
+    })
+    .mockResolvedValueOnce({ success: true });
+  render(
+    <AlternativePaymentManager billId="387" billTotal={36.08} currency="USD" />,
+  );
+  await act(async () => {
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: /alternativePaymentManager\.buttons\.confirmPayment/,
+      }),
+    );
+  });
+  await act(async () => {
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "billManager.recordPayment.heldShares.release",
+      }),
+    );
+  });
+  expect(mockMarkPayment.mock.calls[1][3]).toBe("95");
   expect(mockMarkPayment.mock.calls[1][4]).toMatchObject({
     releaseHeldShares: true,
   });

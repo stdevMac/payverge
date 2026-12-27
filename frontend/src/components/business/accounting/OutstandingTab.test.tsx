@@ -120,6 +120,27 @@ describe("OutstandingTab L6-23 drilldown", () => {
     expect(screen.getByText("#755")).toBeInTheDocument();
   });
 
+  it("names a bill by the number staff read on it, not by its id", () => {
+    const row = {
+      created_at: "2026-07-08T12:00:00Z",
+      total: 36,
+      paid: 0,
+      outstanding: 36,
+      status: "closed",
+      age_days: 3,
+    };
+    mockUseUnpaid.mockReturnValue(
+      unpaidQuery([
+        { ...row, id: 755, display_number: 23, bill_number: "B5-5be6dfbf-bc1" },
+        { ...row, id: 756, bill_number: "B5-0d60c280-49f" },
+      ]),
+    );
+    renderTab();
+    expect(screen.getByText("#23")).toBeInTheDocument();
+    expect(screen.getByText("#B5-0d60c280-49f")).toBeInTheDocument();
+    expect(screen.queryByText(/#75[56]/)).toBeNull();
+  });
+
   it("hides the as-of older-debt note when there are no outstanding bills", () => {
     mockUseUnpaid.mockReturnValue(unpaidQuery([], 0));
     renderTab({ start: "2026-07-16", end: "2026-08-14" });

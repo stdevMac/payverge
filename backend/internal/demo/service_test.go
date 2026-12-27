@@ -19,7 +19,12 @@ import (
 
 func newDemoServiceTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open("file:"+strings.ReplaceAll(t.Name(), "/", "_")+"?mode=memory&cache=shared"), &gorm.Config{
+	return openDemoServiceTestDB(t, "file:"+strings.ReplaceAll(t.Name(), "/", "_")+"?mode=memory&cache=shared")
+}
+
+func openDemoServiceTestDB(t *testing.T, dsn string) *gorm.DB {
+	t.Helper()
+	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{
 		DisableForeignKeyConstraintWhenMigrating: true,
 		Logger:                                   logger.Default.LogMode(logger.Silent),
 	})
@@ -37,6 +42,7 @@ func newDemoServiceTestDB(t *testing.T) *gorm.DB {
 		bundle_id INTEGER,
 		parent_bundle_id INTEGER,
 		source_offer_id INTEGER,
+		discount_terms TEXT,
 		order_id INTEGER,
 		subtotal REAL NOT NULL,
 		created_at DATETIME

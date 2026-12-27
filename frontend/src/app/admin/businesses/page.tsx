@@ -758,7 +758,9 @@ export default function AdminBusinessesPage() {
               label="Status"
               size="sm"
               selectedKeys={[statusFilter || "all"]}
-              onChange={(e) => handleStatusFilter(e.target.value)}
+              onChange={(e) =>
+                e.target.value && handleStatusFilter(e.target.value)
+              }
             >
               {ADMIN_LIFECYCLE_STATUS_FILTER_OPTIONS.map((opt) => (
                 <SelectItem key={opt.key || "all"} textValue={opt.label}>
@@ -771,7 +773,9 @@ export default function AdminBusinessesPage() {
               label="Kind"
               size="sm"
               selectedKeys={[kindFilter]}
-              onChange={(e) => handleKindFilter(e.target.value)}
+              onChange={(e) =>
+                e.target.value && handleKindFilter(e.target.value)
+              }
               description="Real signups by default"
             >
               <SelectItem key="real">Real only</SelectItem>

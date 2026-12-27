@@ -115,7 +115,8 @@ func TestPlaceholderPayersAreNotCustomers(t *testing.T) {
 	db := setupAnalyticsTestDB(t)
 	business := createAnalyticsBusiness(t, db, "Card Venue")
 	now := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
-	for i, payer := range append([]string{"0xrealguest", "Plugin"}, database.PlaceholderPayerAddrs...) {
+	payments := 3 + len(database.PlaceholderPayerAddrs)
+	for i, payer := range append([]string{"0xrealguest", "Plugin", "guest_split_share:7"}, database.PlaceholderPayerAddrs...) {
 		bill := createAnalyticsBill(t, db, business.ID, payer+string(rune('a'+i)), 1000, 1000, 100, database.BillStatusPaid, now, now)
 		require.NoError(t, db.GetGorm().Create(&database.Payment{
 			BillID: bill.ID, PayerAddr: payer, Amount: 1000, TipAmount: 100, TxHash: "tx" + payer + string(rune('a'+i)),
@@ -125,14 +126,40 @@ func TestPlaceholderPayersAreNotCustomers(t *testing.T) {
 	service := NewAnalyticsService(db).WithClock(func() time.Time { return now.Add(time.Hour) })
 	report, err := service.GetPeriodReport(business.ID, "today", time.UTC)
 	require.NoError(t, err)
-	require.Equal(t, 6, report.TransactionCount)
+	require.Equal(t, payments, report.TransactionCount)
 	require.Equal(t, 1, report.UniqueCustomers)
 	summary, err := service.GetPaymentPeriodSummary(business.ID, "today", time.UTC)
 	require.NoError(t, err)
 	require.Equal(t, 1, summary.UniqueCustomers)
 	tips, err := service.GetTipAnalytics(business.ID, "today", time.UTC)
 	require.NoError(t, err)
-	require.InDelta(t, 6, tips.TotalTips, 0.001)
+	require.InDelta(t, float64(payments), tips.TotalTips, 0.001)
 	require.Len(t, tips.TopTippers, 1)
 	require.Equal(t, "0xrealguest", tips.TopTippers[0].PayerAddress)
+}
+
+// Cash and card payments keep a placeholder, a session or a provider order in
+// participant_addr. Only a wallet names a guest.
+func TestAnonymousCashAndCardGuestsAreNotCustomers(t *testing.T) {
+	db := setupAnalyticsTestDB(t)
+	business := createAnalyticsBusiness(t, db, "Cash Venue")
+	now := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
+	const wallet = "0x52908400098527886E0F7030069857D2E4169EE7"
+	payers := append([]string{wallet, "guest_split_share:7", "b1946ac9-session", "ORD01KXYZ", ""}, database.PlaceholderPayerAddrs...)
+	for i, payer := range payers {
+		bill := createAnalyticsBill(t, db, business.ID, "ALT-"+string(rune('a'+i)), 1000, 1000, 100, database.BillStatusPaid, now, now)
+		require.NoError(t, db.GetGorm().Create(&database.AlternativePayment{
+			BillID: bill.ID, ParticipantAddr: payer, Amount: 1000, TipAmountCents: 100,
+			Status: database.AltPaymentStatusConfirmed, PaymentMethod: database.PaymentMethodCash,
+			ConfirmedAt: &now, CreatedAt: now, UpdatedAt: now,
+		}).Error)
+	}
+	service := NewAnalyticsService(db).WithClock(func() time.Time { return now.Add(time.Hour) })
+	summary, err := service.GetPaymentPeriodSummary(business.ID, "today", time.UTC)
+	require.NoError(t, err)
+	require.EqualValues(t, len(payers), summary.TransactionCount)
+	require.EqualValues(t, 1, summary.UniqueCustomers)
+	report, err := service.GetPeriodReport(business.ID, "today", time.UTC)
+	require.NoError(t, err)
+	require.Equal(t, 1, report.UniqueCustomers)
 }

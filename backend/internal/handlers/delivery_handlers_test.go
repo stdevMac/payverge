@@ -137,6 +137,40 @@ func TestCreateDeliveryOrder_ReturnsBadRequestForValidationErrors(t *testing.T) 
 	assert.NotContains(t, w.Body.String(), "delivery validation failed")
 }
 
+// Codes that the guest order API documents, or that a cancel answers already.
+func TestCreateDeliveryOrder_AnswersConflictWhenTheBillOrOrderIsOver(t *testing.T) {
+	setupHandlerTestDB(t)
+	business := createTestBusiness(t)
+	for code, spoil := range map[string]func(bill *database.Bill, order *database.Order) error{
+		"bill_not_open": func(bill *database.Bill, _ *database.Order) error {
+			return database.GetDB().Model(bill).Update("status", database.BillStatusPaid).Error
+		},
+		"order_already_cancelled": func(_ *database.Bill, order *database.Order) error {
+			return database.GetDB().Model(order).Update("status", database.OrderStatusOrderCancelled).Error
+		},
+		"delivery_linked_order": func(bill *database.Bill, order *database.Order) error {
+			return database.GetDB().Model(createTestDeliveryOrder(t, business.ID, bill.ID)).Update("order_id", order.ID).Error
+		},
+	} {
+		t.Run(code, func(t *testing.T) {
+			bill := createTestBill(t, business.ID)
+			order := database.Order{BusinessID: business.ID, BillID: bill.ID, OrderNumber: code, Status: database.OrderStatusPending, Items: "[]"}
+			require.NoError(t, database.GetDB().Create(&order).Error)
+			require.NoError(t, spoil(bill, &order))
+			body, err := json.Marshal(services.CreateDeliveryOrderRequest{BillID: bill.ID, OrderID: &order.ID, CustomerName: "G", CustomerPhone: "1"})
+			require.NoError(t, err)
+			w := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(w)
+			c.Params = gin.Params{{Key: "id", Value: fmt.Sprintf("%d", business.ID)}}
+			c.Request = httptest.NewRequest(http.MethodPost, "/", bytes.NewReader(body))
+			c.Set("token_type", "staff")
+			NewDeliveryHandler(services.NewDeliveryService(database.GetDB(), nil)).CreateDeliveryOrder(c)
+			require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+			require.Contains(t, w.Body.String(), `"code":"`+code+`"`)
+		})
+	}
+}
+
 func TestCreateDeliveryOrder_AcceptsBusinessSlug(t *testing.T) {
 	setupHandlerTestDB(t)
 
@@ -707,6 +741,9 @@ func TestCancelDeliveryOrder_DeliveredOrderAnswers409(t *testing.T) {
 		c.Set("staff_role", "server")
 		tc.call(c)
 		require.Equal(t, tc.want, w.Code, "%s %s: %s", tc.stored, tc.body, w.Body.String())
+		if tc.want == http.StatusConflict {
+			assert.Contains(t, w.Body.String(), `"code":"delivery_closed"`)
+		}
 		var row database.DeliveryOrder
 		require.NoError(t, db.First(&row, delivery.ID).Error)
 		assert.Equal(t, tc.stored, row.Status)

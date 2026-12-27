@@ -4,6 +4,8 @@
   },
   "openShifts": "Turnos libres",
   "actionError": "No pudimos completarlo. Volvé a intentarlo en un momento.",
+  "overlap": "Ya trabajás en ese horario",
+  "overlapError": "Ya tenés un turno en ese horario. Volvé a intentarlo si igual querés este.",
   "row": {
     "claim": "Toma de turno libre"
   },

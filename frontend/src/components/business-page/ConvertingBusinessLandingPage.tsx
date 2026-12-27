@@ -24,6 +24,7 @@ import BusinessFooter from "./BusinessFooter";
 import StorefrontAnnouncementBar from "./StorefrontAnnouncementBar";
 import StorefrontThemeStyle from "./StorefrontThemeStyle";
 import type { GuestDeliveryQuoteContext } from "@/components/delivery/GuestDeliveryOrder";
+import { useDeepLinkScroll } from "@/hooks/useDeepLinkScroll";
 import { useHashTabs } from "@/hooks/useHashTabs";
 import {
   shouldPollStorefrontMenu,
@@ -284,6 +285,13 @@ export default function ConvertingBusinessLandingPage({
     }
   }, [activeTab, previewMode]);
 
+  useDeepLinkScroll({
+    tab: visibleTab,
+    // The menu is short while it loads: too short to scroll to.
+    ready: featureTabsReady && !(visibleTab === "menu" && menuLoading),
+    enabled: !previewMode,
+  });
+
   const goToDelivery = useCallback(() => {
     pendingFocusTabRef.current = "delivery";
     changeTab("delivery");
@@ -400,7 +408,7 @@ export default function ConvertingBusinessLandingPage({
                 </div>
               ) : null}
               {assistantInTabBar ? (
-                <div ref={setAssistantSlot} className="flex pl-2" />
+                <div ref={setAssistantSlot} className="flex ps-2" />
               ) : null}
             </>
           ) : null

@@ -140,6 +140,10 @@ const AlternativePaymentManager = React.memo(
     const [heldShares, setHeldShares] = useState<
       "held" | "payingOnline" | null
     >(null);
+    // The request that those shares leave no room for.
+    const [heldForRequestId, setHeldForRequestId] = useState<string | null>(
+      null,
+    );
     const heldText = (key: string) =>
       String(
         getTranslation(
@@ -167,6 +171,7 @@ const AlternativePaymentManager = React.memo(
           return;
         }
         setConfirmingId(requestId);
+        setHeldForRequestId(null);
       } else {
         setMarkingPayment(true);
       }
@@ -177,7 +182,8 @@ const AlternativePaymentManager = React.memo(
           method,
           requestId,
           {
-            participantName: name?.trim() || billId,
+            // Never the bill's number: this is stored as a person's name.
+            ...(name?.trim() ? { participantName: name.trim() } : {}),
             ...(releaseHeldShares ? { releaseHeldShares: true } : {}),
           },
         );
@@ -194,17 +200,20 @@ const AlternativePaymentManager = React.memo(
             setAmount("");
             onClose();
           }
-        } else if (!requestId && code === "split_share_conflict") {
-          setHeldShares("held");
+        } else if (code === "split_share_conflict") {
+          if (requestId) setHeldForRequestId(requestId);
+          else setHeldShares("held");
         } else if (!requestId && code === "online_checkout_in_progress") {
           setHeldShares("payingOnline");
         } else {
           toast.error(
-            translatedErrorOr(
-              response.error,
-              currentLocale,
-              tString("messages.error"),
-            ),
+            code === "online_checkout_in_progress"
+              ? heldText("payingOnline")
+              : translatedErrorOr(
+                  response.error,
+                  currentLocale,
+                  tString("messages.error"),
+                ),
           );
         }
       } catch (error) {
@@ -416,18 +425,18 @@ const AlternativePaymentManager = React.memo(
                   return (
                   <div
                     key={payment.id}
-                    className={`flex items-center justify-between rounded-xl border p-3 transition-colors ${
+                    className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3 transition-colors ${
                       expired
                         ? "border-rose-200 bg-rose-50"
                         : "border-warm-200 bg-warm-50/40 hover:bg-white"
                     }`}
                   >
-                    <div className="flex items-center space-x-3">
-                      <span className="flex h-10 w-10 items-center justify-center rounded-full bg-white text-2xl shadow-sm shadow-warm-900/5">
+                    <div className="flex min-w-0 items-center space-x-3">
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white text-2xl shadow-sm shadow-warm-900/5">
                         {getPaymentMethodIcon(payment.paymentMethod)}
                       </span>
-                      <div>
-                        <p className="font-medium text-ink-900">
+                      <div className="min-w-0">
+                        <p className="break-words font-medium text-ink-900">
                           {payment.participantName ||
                             // Anything but a wallet is our own reference.
                             (/^0x[0-9a-f]{40}$/i.test(payment.participantAddress)
@@ -476,7 +485,7 @@ const AlternativePaymentManager = React.memo(
                       </div>
                     </div>
                     {canRecordPayment ? (
-                    <div className="flex items-center gap-2">
+                    <div className="ms-auto flex items-center gap-2">
                       <Button
                         variant="flat"
                         size="sm"
@@ -515,6 +524,27 @@ const AlternativePaymentManager = React.memo(
                         {tString("buttons.confirmPayment")}
                       </Button>
                     </div>
+                    ) : null}
+                    {heldForRequestId === payment.id ? (
+                      <div role="alert" className="w-full text-sm text-amber-900">
+                        <p>{heldText("held")}</p>
+                        <Button
+                          size="sm"
+                          variant="bordered"
+                          className="mt-2 h-auto min-h-11 whitespace-normal py-2"
+                          onPress={() =>
+                            void handleMarkPayment(
+                              formatUSDCAmount(payment.amount),
+                              payment.paymentMethod,
+                              payment.id,
+                              payment.participantName,
+                              true,
+                            )
+                          }
+                        >
+                          {heldText("release")}
+                        </Button>
+                      </div>
                     ) : null}
                   </div>
                   );
@@ -596,7 +626,8 @@ const AlternativePaymentManager = React.memo(
                   label={tString("fields.paymentMethod.label")}
                   selectedKeys={[selectedMethod.toString()]}
                   onSelectionChange={(keys) => {
-                    const key = Array.from(keys)[0] as string;
+                    const key = Array.from(keys)[0] as string | undefined;
+                    if (!key) return;
                     setSelectedMethod(parseInt(key, 10) as PaymentMethod);
                   }}
                 >

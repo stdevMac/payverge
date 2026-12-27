@@ -30,7 +30,7 @@ func setupCoveredBill(t testing.TB, taxRate float64, paid int64) (*gorm.DB, *dat
 	// AutoMigrate cannot build this one on SQLite (gen_random_uuid default).
 	require.NoError(t, db.Exec(`CREATE TABLE bill_items (id TEXT PRIMARY KEY, bill_id INTEGER NOT NULL, menu_item_id TEXT DEFAULT '',
 		name TEXT NOT NULL, price REAL NOT NULL, quantity INTEGER NOT NULL, options TEXT, item_type TEXT DEFAULT 'menu_item',
-		bundle_id INTEGER, parent_bundle_id INTEGER, source_offer_id INTEGER, order_id INTEGER, subtotal REAL NOT NULL, created_at DATETIME)`).Error)
+		bundle_id INTEGER, parent_bundle_id INTEGER, source_offer_id INTEGER, discount_terms TEXT, order_id INTEGER, subtotal REAL NOT NULL, created_at DATETIME)`).Error)
 	previous := database.GetDB()
 	database.SetTestDB(db)
 	database.SetBillPaidWithoutPaymentHook(QueueInSettlement)

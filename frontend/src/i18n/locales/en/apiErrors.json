@@ -6,6 +6,7 @@
   "AUTH_SESSION_UNKNOWN": "This session is no longer active. Please sign in again.",
   "AUTH_FORBIDDEN": "You do not have access to this action.",
   "DEMO_MODE_FORBIDDEN": "This action is disabled in the public demo. Install your own Payverge to use it; the demo resets nightly.",
+  "DEMO_MODE_RATE_LIMITED": "The public demo limits how fast one visitor can make changes. Wait a minute and try again.",
   "AUTH_NOT_ADMIN": "Administrator access is required.",
   "AUTH_INSUFFICIENT_ROLE": "Your role does not permit this action.",
   "AUTH_INVALID_CREDENTIALS": "Invalid email or password.",
@@ -34,6 +35,8 @@
   "delivery_requires_zone_or_partner": "Enable at least one active zone or external partner link for this fulfillment mode.",
   "delivery_zone_priority_invalid": "Zone priority must be 1 or higher.",
   "delivery_zone_priority_duplicate": "Two active zones share the same priority. Give each zone a unique priority.",
+  "delivery_zone_removed": "A zone you changed was deleted in another window. Remove it here too, or reload the page.",
+  "partner_links_too_many": "A partner link was added in another window, and there can be 5 at most. Remove one here, or reload the page.",
   "delivery_zone_estimated_time_invalid": "Zone estimated delivery time must be greater than zero.",
   "delivery_hours_invalid": "Delivery hours must use 24-hour HH:MM format.",
   "PAYMENT_FAILED": "The payment could not be completed. Please try again.",
@@ -86,5 +89,10 @@
   "image_dimensions_too_large": "This image has too many pixels. Use one up to {max_side} pixels per side and {max_megapixels} megapixels.",
   "STAFF_ROLE_EXCEEDS_ACCESS": "This role includes permissions you do not have. Ask the owner to do this.",
   "manager_required": "Ask a manager to remove this",
+  "online_checkout_in_progress": "A guest is paying this bill online right now. Wait for that payment, or try again in a few minutes. A USDC payment can take up to half an hour.",
+  "delivery_moved": "The bill of this delivery was moved to another table at the same moment. Nothing was changed. Try again.",
+  "pin_not_set": "Set your own PIN first",
+  "owner_required": "Only the owner can do this",
+  "own_request": "The owner or another manager has to approve this",
   "order_bill_not_open": "The bill is already paid or closed. Cancel this order and enter it on a new bill."
 }

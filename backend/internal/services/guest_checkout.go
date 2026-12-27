@@ -34,6 +34,9 @@ type GuestCheckoutInput struct {
 	// ExpectedTotalCents is the total the guest was shown, or nil when the
 	// client did not send one. A dearer order is refused, never billed unseen.
 	ExpectedTotalCents *int64
+	// ReplacesRequestIDs are earlier orders of this phone that got no answer. If
+	// one of them was placed, Checkout answers PreviousOrderPlacedError.
+	ReplacesRequestIDs []string
 }
 
 type GuestCheckoutResult struct {
@@ -121,6 +124,10 @@ func (s *GuestCheckoutService) Checkout(ctx context.Context, input GuestCheckout
 	if len(input.Items) == 0 {
 		return GuestCheckoutResult{}, fmt.Errorf("order must contain at least one item")
 	}
+	var err error
+	if input.ReplacesRequestIDs, err = cleanReplacedRequestIDs(input); err != nil {
+		return GuestCheckoutResult{}, err
+	}
 	var tableIdentity database.Table
 	if err := s.db.WithContext(ctx).Preload("Business").
 		Where("table_code = ? AND is_active = ?", input.TableCode, true).
@@ -137,6 +144,7 @@ func (s *GuestCheckoutService) Checkout(ctx context.Context, input GuestCheckout
 	}
 
 	var result GuestCheckoutResult
+	committing := false
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var table database.Table
 		// Serialize checkout against reservation assignment and other table-scoped
@@ -160,10 +168,14 @@ func (s *GuestCheckoutService) Checkout(ctx context.Context, input GuestCheckout
 		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 			return err
 		}
+		if err := requireNoPreviousOrderTx(tx, &table, input); err != nil {
+			return err
+		}
 
-		// Lock or create the bill before validating mutable menu state so a
+		// Lock the bill before validating mutable menu state so a
 		// closed/mismatched bill receives the stable lifecycle error and the
-		// transaction has one authoritative aggregate from this point onward.
+		// transaction has one authoritative aggregate from this point onward. A
+		// free table has no bill yet: it is created below.
 		bill, existingItems, err := s.resolveCheckoutBill(tx, business, &table, input.BillID)
 		if err != nil {
 			return err
@@ -222,7 +234,8 @@ func (s *GuestCheckoutService) Checkout(ctx context.Context, input GuestCheckout
 			return &ItemNotOrderableError{Items: blocked}
 		}
 		quote := quoteFromPromotionResult(priced)
-		applySettlementRates(&quote, business.TaxRate, business.ServiceFeeRate, 0, business.DefaultCurrency)
+		taxRate, serviceFeeRate := bill.PriceRates(business)
+		applySettlementRates(&quote, taxRate, serviceFeeRate, 0, business.DefaultCurrency)
 		if input.ExpectedTotalCents != nil && quote.FinalTotalCents > *input.ExpectedTotalCents {
 			return &OrderPriceChangedError{Quote: quote}
 		}
@@ -231,15 +244,25 @@ func (s *GuestCheckoutService) Checkout(ctx context.Context, input GuestCheckout
 			return err
 		}
 
+		// The projection may write recipes, and the venue's bill number comes
+		// after those in the lock order (docs/architecture/money-flow.md).
+		if bill.ID == 0 {
+			if err := database.CreateBillTx(tx, &bill, nil); err != nil {
+				return err
+			}
+		}
+
 		now := time.Now()
 		requestID := input.ClientRequestID
 		order := database.Order{
 			BillID: bill.ID, BusinessID: business.ID,
-			OrderNumber: fmt.Sprintf("G%d-%d", business.ID, now.UnixNano()%100000000),
-			Status:      database.OrderStatusPending, CreatedBy: "guest", ClientRequestID: &requestID,
+			Status: database.OrderStatusPending, CreatedBy: "guest", ClientRequestID: &requestID,
 			Notes: strings.TrimSpace(input.Notes), QuoteSnapshot: quoteSnapshot, CreatedAt: now, UpdatedAt: now,
 		}
 		if err := database.CreateOrderTx(tx, &order, priced.Lines); err != nil {
+			return err
+		}
+		if err := database.MarkGuestOrdersReplacedTx(tx, business.ID, input.ReplacesRequestIDs, requestID); err != nil {
 			return err
 		}
 
@@ -252,13 +275,14 @@ func (s *GuestCheckoutService) Checkout(ctx context.Context, input GuestCheckout
 		if err != nil {
 			return err
 		}
+		totalBefore := bill.TotalAmount
 		bill.Subtotal += quote.TotalCents
 		if bill.Subtotal < 0 {
 			bill.Subtotal = 0
 		}
 		var grossTotal int64
 		bill.TaxAmount, bill.ServiceFeeAmount, grossTotal = BillTotalsCents(
-			bill.Subtotal, business.TaxRate, business.ServiceFeeRate, business.DefaultCurrency,
+			bill.Subtotal, taxRate, serviceFeeRate, business.DefaultCurrency,
 		)
 		// Repricing must preserve an already-applied loyalty discount:
 		bill.TotalAmount = database.NetBillTotalCents(grossTotal, bill.LoyaltyDiscountCents) + deliveryCharges
@@ -274,7 +298,11 @@ func (s *GuestCheckoutService) Checkout(ctx context.Context, input GuestCheckout
 			}
 			bill.CRMCustomerID = &customerID
 		}
-		// A lower tax or service rate can make the bill cost less than is paid.
+		if err := database.UpdateRefundAlertOfDearerBillTx(tx, &bill, totalBefore); err != nil {
+			return err
+		}
+		// A bill without stored rates can cost less than is paid after the venue
+		// lowered its own.
 		if err := database.SettleCoveredBillTx(tx, &bill); err != nil {
 			return err
 		}
@@ -292,7 +320,7 @@ func (s *GuestCheckoutService) Checkout(ctx context.Context, input GuestCheckout
 				EventID:    fmt.Sprintf("order:%d", order.ID),
 				Payload: map[string]interface{}{
 					"order_id": order.ID, "order_number": order.OrderNumber,
-					"bill_id": bill.ID, "bill_number": bill.BillNumber,
+					"bill_id": bill.ID, "bill_number": bill.BillNumber, "display_number": bill.DisplayNumber,
 					"table_id": table.ID, "table_name": table.Name,
 					"item_count": itemCount, "total_cents": quote.FinalTotalCents,
 					"currency": currency, "notes": order.Notes, "source": "guest",
@@ -304,32 +332,28 @@ func (s *GuestCheckoutService) Checkout(ctx context.Context, input GuestCheckout
 		}
 
 		result = GuestCheckoutResult{Bill: bill, Order: order, Quote: quote, TableName: table.Name}
+		committing = true
 		return nil
 	})
 	if err != nil {
-		lower := strings.ToLower(err.Error())
-		if strings.Contains(lower, "unique") || strings.Contains(lower, "duplicate") {
-			var replay GuestCheckoutResult
-			replayErr := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-				var lockedTable database.Table
-				if lockErr := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-					Where("id = ? AND table_code = ? AND is_active = ?", tableIdentity.ID, input.TableCode, true).
-					First(&lockedTable).Error; lockErr != nil {
-					return lockErr
-				}
-				var replayErr error
-				replay, replayErr = loadGuestCheckoutReplayTx(tx, &lockedTable, input.ClientRequestID)
-				return replayErr
-			})
-			if replayErr == nil {
-				return replay, nil
-			}
-			var conflict *GuestCheckoutReplayConflictError
-			if errors.As(replayErr, &conflict) {
-				return GuestCheckoutResult{}, conflict
-			}
+		if refusedGuestCheckout(err) {
+			return GuestCheckoutResult{}, err
 		}
-		return GuestCheckoutResult{}, err
+		stored, lookupErr := s.findStoredCheckout(ctx, tableIdentity.ID, input)
+		var conflict *GuestCheckoutReplayConflictError
+		switch {
+		case lookupErr == nil:
+			// Stored by this request when only its COMMIT failed, else by another
+			// request with the same id.
+			stored.Replay = !committing
+			return stored, nil
+		case errors.As(lookupErr, &conflict):
+			return GuestCheckoutResult{}, conflict
+		case errors.Is(lookupErr, gorm.ErrRecordNotFound):
+			return GuestCheckoutResult{}, err
+		default:
+			return GuestCheckoutResult{}, &GuestCheckoutUnconfirmedError{Err: errors.Join(err, lookupErr)}
+		}
 	}
 	return result, nil
 }
@@ -544,19 +568,18 @@ func loadGuestCheckoutReplayTx(tx *gorm.DB, table *database.Table, clientRequest
 	quote := quoteFromOrderItems(orderItems)
 	// New orders replay their immutable cent-exact quote. Legacy rows and
 	// snapshots that fail version, arithmetic, or persisted-line validation
-	// deliberately fall back to reconstructed pricing at the current rates.
+	// deliberately fall back to reconstructed pricing at the bill's rates.
 	if snapshot, ok := orderQuoteFromSnapshot(order.QuoteSnapshot, quote); ok {
 		quote = snapshot
 	} else {
-		taxRate, serviceFeeRate, currency := table.Business.TaxRate, table.Business.ServiceFeeRate, table.Business.DefaultCurrency
-		if table.Business.ID == 0 {
-			var business database.Business
+		business := table.Business
+		if business.ID == 0 {
 			if err := tx.Select("id", "tax_rate", "service_fee_rate", "default_currency").First(&business, table.BusinessID).Error; err != nil {
 				return GuestCheckoutResult{}, err
 			}
-			taxRate, serviceFeeRate, currency = business.TaxRate, business.ServiceFeeRate, business.DefaultCurrency
 		}
-		applySettlementRates(&quote, taxRate, serviceFeeRate, 0, currency)
+		taxRate, serviceFeeRate := bill.PriceRates(&business)
+		applySettlementRates(&quote, taxRate, serviceFeeRate, 0, business.DefaultCurrency)
 	}
 	return GuestCheckoutResult{
 		Bill: bill, Order: *order, Quote: quote, Replay: true, TableName: table.Name,
@@ -729,7 +752,14 @@ func (s *GuestCheckoutService) QuoteForTable(ctx context.Context, tableCode stri
 	if err := s.db.WithContext(ctx).Preload("Business").Where("table_code = ? AND is_active = ?", tableCode, true).First(&table).Error; err != nil {
 		return OrderQuoteProjection{}, fmt.Errorf("table not found: %w", err)
 	}
-	return s.quoteForBusiness(ctx, &table.Business, items, promoCode, OrderabilityContextGuest)
+	// The order goes on the table's open bill, which keeps its own rates.
+	var bill database.Bill
+	if err := s.db.WithContext(ctx).Select("id", "tax_rate", "service_fee_rate").
+		Where("table_id = ? AND business_id = ? AND status IN ?", table.ID, table.BusinessID, database.ActiveBillStatuses()).
+		Order("created_at DESC, id DESC").Limit(1).Find(&bill).Error; err != nil {
+		return OrderQuoteProjection{}, fmt.Errorf("failed to load rates of the table's bill: %w", err)
+	}
+	return s.quoteForBusiness(ctx, &table.Business, &bill, items, promoCode, OrderabilityContextGuest)
 }
 
 // QuoteForBusiness provides the operator version of the shared quote. Guest
@@ -742,10 +772,10 @@ func (s *GuestCheckoutService) QuoteForBusiness(ctx context.Context, businessID 
 	if err := s.db.WithContext(ctx).First(&business, businessID).Error; err != nil {
 		return OrderQuoteProjection{}, fmt.Errorf("business not found: %w", err)
 	}
-	return s.quoteForBusiness(ctx, &business, items, promoCode, OrderabilityContextOperator)
+	return s.quoteForBusiness(ctx, &business, nil, items, promoCode, OrderabilityContextOperator)
 }
 
-func (s *GuestCheckoutService) quoteForBusiness(ctx context.Context, business *database.Business, items []PromotionInputLine, promoCode string, orderContext OrderabilityContext) (OrderQuoteProjection, error) {
+func (s *GuestCheckoutService) quoteForBusiness(ctx context.Context, business *database.Business, bill *database.Bill, items []PromotionInputLine, promoCode string, orderContext OrderabilityContext) (OrderQuoteProjection, error) {
 	if len(items) == 0 {
 		return OrderQuoteProjection{}, fmt.Errorf("order must contain at least one item")
 	}
@@ -791,17 +821,20 @@ func (s *GuestCheckoutService) quoteForBusiness(ctx context.Context, business *d
 			return &ItemNotOrderableError{Items: blocked}
 		}
 		quote := quoteFromPromotionResult(priced)
-		applySettlementRates(&quote, business.TaxRate, business.ServiceFeeRate, 0, business.DefaultCurrency)
+		taxRate, serviceFeeRate := bill.PriceRates(business)
+		applySettlementRates(&quote, taxRate, serviceFeeRate, 0, business.DefaultCurrency)
 		result = OrderQuoteProjection{Quote: quote, Orderability: projection}
 		return nil
 	})
 	return result, err
 }
 
+// resolveCheckoutBill locks the bill the guest orders on. For a free table it
+// returns a new one that is not stored yet: its ID is 0.
 func (s *GuestCheckoutService) resolveCheckoutBill(tx *gorm.DB, business *database.Business, table *database.Table, billID *uint) (database.Bill, []database.BillItem, error) {
 	if billID == nil {
 		// A guest may retry from another tab/device without the locally cached
-		// bill ID. The locked table row makes this lookup/create atomic and keeps
+		// bill ID. The locked table row makes this lookup and the create atomic and keeps
 		// the invariant at one active bill per table. The bill row itself must be
 		// locked too: payments, approvals, voids and loyalty lock only the bill,
 		// and the totals written below come from this read. Postgres re-checks the
@@ -823,9 +856,7 @@ func (s *GuestCheckoutService) resolveCheckoutBill(tx *gorm.DB, business *databa
 			BusinessID: business.ID, TableID: table.ID, Status: database.BillStatusOpen,
 			SettlementAddr: business.SettlementAddr, TippingAddr: business.TippingAddr,
 		}
-		if err := database.CreateBillTx(tx, &bill, nil); err != nil {
-			return database.Bill{}, nil, err
-		}
+		bill.KeepRates(business)
 		return bill, []database.BillItem{}, nil
 	}
 	var bill database.Bill

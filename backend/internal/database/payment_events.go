@@ -10,6 +10,10 @@ import (
 // `payments` (crypto/cross-chain/plugin) and `alternative_payments`
 // (cash/card/venmo/other). Money fields are integer cents.
 //
+// A provider checkout has a row in both tables once it is paid. Only the payment
+// is an event then: it follows refunds, which the attempt does not. Attempts
+// that are open, failed or expired have no payment and are events themselves.
+//
 // The view comes from the genesis baseline
 // (backend/schema/genesis/current_schema.sql). SQLite tests install an
 // equivalent one with dbtest.EnsurePaymentEventsView.
@@ -27,6 +31,9 @@ type PaymentEvent struct {
 	ExternalRef string    `gorm:"column:external_ref" json:"external_ref"`
 	CreatedAt   time.Time `gorm:"column:created_at" json:"created_at"`
 	UpdatedAt   time.Time `gorm:"column:updated_at" json:"updated_at"`
+	// ProviderRefundedCents is Payment.ProviderRefundedCents, 0 for the others.
+	// A partly refunded payment stays confirmed, so its status does not show it.
+	ProviderRefundedCents int64 `gorm:"column:provider_refunded_cents" json:"-"`
 }
 
 // TableName pins GORM to the payment_events view.

@@ -93,6 +93,48 @@ export function moneyHistoryCopy(
         title: t("history.events.billAbandoned"),
         body: t("history.events.billAbandonedDescription"),
       };
+    case "bill.crypto_paused":
+      return {
+        title: t("history.events.cryptoPaused"),
+        body: t(
+          details.cause !== "staff_payment"
+            ? "history.events.cryptoPausedDescription"
+            : details.split_share_ids
+              ? "history.events.cryptoPausedShareDescription"
+              : "history.events.cryptoPausedByPaymentDescription",
+        ).replace(
+          "{minutes}",
+          () => String(details.minutes ?? 0),
+        ),
+      };
+    case "loyalty.points_returned":
+      return {
+        title: t("history.events.pointsReturned"),
+        body: t("history.events.pointsReturnedDescription").replace(
+          "{points}",
+          () => String(details.points ?? 0),
+        ),
+      };
+    case "loyalty.points_retaken":
+      return {
+        title: t("history.events.pointsRetaken"),
+        body: t("history.events.pointsRetakenDescription").replace(
+          "{points}",
+          () => String(details.points ?? 0),
+        ),
+      };
+    case "bill.reopened": {
+      const place =
+        typeof details.former_place === "string" ? details.former_place : "";
+      return {
+        title: t("history.events.billReopened"),
+        body: t(
+          place
+            ? "history.events.billReopenedDescription"
+            : "history.events.billReopenedNoPlace",
+        ).replace("{place}", () => place),
+      };
+    }
     default:
       return { title: t("history.events.unknown"), body: reasonText };
   }

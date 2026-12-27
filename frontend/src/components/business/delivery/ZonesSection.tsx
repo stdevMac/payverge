@@ -76,8 +76,8 @@ export function ensureZoneClientKeys(
  * Newly created zones have no id to match on, so the leftovers are paired in
  * order: `syncDeliveryZones` creates rows in payload order, so the nth unmatched
  * saved zone is the nth zone that was new locally — even though the response is
- * re-sorted by `priority DESC, estimated_time ASC, id ASC`. Anything still
- * unmatched (a row the client never had) gets a fresh key.
+ * re-sorted by `priority DESC, estimated_time ASC, id ASC`. A row the client
+ * never had (made in another window, so it is older) gets a fresh key.
  */
 export function reconcileZoneClientKeys(
   previous: DeliveryZoneDto[],
@@ -100,7 +100,8 @@ export function reconcileZoneClientKeys(
   const leftovers = matched
     .filter((entry) => !entry.key)
     .sort((a, b) => (a.zone.id ?? 0) - (b.zone.id ?? 0));
-  leftovers.forEach((entry, i) => {
+  const foreign = Math.max(0, leftovers.length - unsavedKeys.length);
+  leftovers.slice(foreign).forEach((entry, i) => {
     entry.key = unsavedKeys[i];
   });
 

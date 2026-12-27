@@ -29,7 +29,8 @@ func TestFiscalTicketPrintsAfterThePaidReceipt(t *testing.T) {
 		&database.BusinessFiscalSettings{}, &database.FiscalReceipt{}, &database.FiscalJob{}, &database.FiscalDeliveryTask{}, &runtimecontrol.Control{}))
 	require.NoError(t, db.Create(&runtimecontrol.Control{Key: runtimecontrol.ControlFiscal, Enabled: true, Owner: "test",
 		Reason: "test", UpdatedBy: "test", ExpiresAt: time.Now().Add(time.Hour), UpdatedAt: time.Now()}).Error)
-	require.NoError(t, db.Create(&database.Business{ID: 1, BusinessId: "b1", Name: "Cafe", OwnerAddress: "0x1"}).Error)
+	printLanguage := "en"
+	require.NoError(t, db.Create(&database.Business{ID: 1, BusinessId: "b1", Name: "Cafe", OwnerAddress: "0x1", PrintLanguage: &printLanguage}).Error)
 	require.NoError(t, db.Create(&database.Printer{BusinessID: 1, Name: "bar", Role: "bill", Transport: "browser", Enabled: true, PaperWidthMM: 80}).Error)
 	closed := time.Now().Add(-time.Second)
 	require.NoError(t, db.Create(&database.Bill{ID: 5, BusinessID: 1, BillNumber: "B5", Items: "[]",
@@ -80,6 +81,8 @@ func TestFiscalTicketPrintsAfterThePaidReceipt(t *testing.T) {
 	deliver(issue(fiscal.ActionCreditNote, "1", "71999999999999"))
 	require.Len(t, tickets(), 1)
 	require.NoError(t, db.Model(&database.PrintJob{}).Where("id = ?", tickets()[0].ID).Update("status", database.PrintJobStatusPrinted).Error)
+	// The venue prints in English, so its Argentine invoice ticket does too.
+	require.Equal(t, "en", tickets()[0].Language)
 	reprint, err := prints.Reprint(ctx, tickets()[0].ID, "0xmanager")
 	require.NoError(t, err)
 	require.Contains(t, *reprint.PayloadHTML, "70123456789012")

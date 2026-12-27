@@ -241,7 +241,8 @@ describe("GuestBillPage — cashier-paid thank-you screen", () => {
     mockUseRealMessages = true;
     (getTableByCode as jest.Mock).mockResolvedValue({
       table: { id: 3, business_id: 42, name: "Table 1" },
-      business: { id: 42, name: "Cafe", tax_rate: 8.875, service_fee_rate: 4.5 },
+      // Changed since the bill was opened: the bill's own rates are shown.
+      business: { id: 42, name: "Cafe", tax_rate: 21, service_fee_rate: 0 },
       categories: [],
     });
     const { container } = render(<GuestBillPage />);
@@ -252,7 +253,14 @@ describe("GuestBillPage — cashier-paid thank-you screen", () => {
     await act(async () => {
       (
         mockGuestBillProps!.onBillPaidAtCashier as (b: unknown) => void
-      )(paidBillFixture);
+      )({
+        ...paidBillFixture,
+        bill: {
+          ...paidBillFixture.bill,
+          tax_rate: 8.875,
+          service_fee_rate: 4.5,
+        },
+      });
     });
 
     expect(await screen.findByText("Tax (8.875%)")).toBeInTheDocument();

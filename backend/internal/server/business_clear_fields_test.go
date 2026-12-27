@@ -52,6 +52,33 @@ func TestUpdateBusiness_ClearFlagRemovesWalletOnBusinessAndPayableBills(t *testi
 	assert.Empty(t, row.TippingAddr)
 }
 
+func TestUpdateBusiness_DailyBriefingSwitchIsTheOwners(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	gdb := setupStaffHandlerTestDB(t)
+	const owner = "0xOwnerBriefing"
+	business := createBusinessHandlerTestBusiness(t, owner, "biz-briefing")
+	enabled := func() bool {
+		var row database.Business
+		require.NoError(t, gdb.First(&row, business.ID).Error)
+		return row.DailyBriefingEnabled
+	}
+	require.True(t, enabled())
+	w := putBusinessUpdate(t, business, owner, map[string]any{"daily_briefing_enabled": false})
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	assert.Contains(t, w.Body.String(), `"daily_briefing_enabled":false`)
+	assert.False(t, enabled())
+	w = putBusinessUpdate(t, business, owner, map[string]any{"phone": "+541155550100"})
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	assert.False(t, enabled(), "another save keeps it")
+
+	off := false
+	req := &UpdateBusinessRequest{DailyBriefingEnabled: &off}
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Set("token_type", "staff")
+	assert.Equal(t, []string{"daily_briefing_enabled"}, stripOwnerOnlyFieldsForStaff(req, c))
+	assert.Nil(t, req.DailyBriefingEnabled)
+}
+
 func TestUpdateBusiness_RefusesAnEmptyName(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	setupStaffHandlerTestDB(t)

@@ -166,6 +166,29 @@ const SIZE = 100;
 const PAD = 14;
 const INNER = SIZE - PAD * 2;
 
+// About as many letters as fit in half of the plot.
+const CORNER_LINE_CHARS = 16;
+
+/** A corner label in lines, so that it stays in its own half of the plot. */
+function cornerLines(label: string, x: number, growsUp = false) {
+  const lines = label.split(" ").reduce<string[]>((all, word) => {
+    const last = all[all.length - 1];
+    if (last === undefined || `${last} ${word}`.length > CORNER_LINE_CHARS) {
+      return [...all, word];
+    }
+    return [...all.slice(0, -1), `${last} ${word}`];
+  }, []);
+  return lines.map((line, i) => (
+    <tspan
+      key={i}
+      x={x}
+      dy={i > 0 ? 4.5 : growsUp ? -4.5 * (lines.length - 1) : 0}
+    >
+      {line}
+    </tspan>
+  ));
+}
+
 function QuadrantScatter({
   report,
   labels,
@@ -240,7 +263,7 @@ function QuadrantScatter({
         className={`${QUADRANT_STYLE.star.text} fill-current`}
         fontSize={4}
       >
-        {labels.quadrants.star.label}
+        {cornerLines(labels.quadrants.star.label, PAD + INNER)}
       </text>
       <text
         x={PAD}
@@ -249,7 +272,7 @@ function QuadrantScatter({
         className={`${QUADRANT_STYLE.puzzle.text} fill-current`}
         fontSize={4}
       >
-        {labels.quadrants.puzzle.label}
+        {cornerLines(labels.quadrants.puzzle.label, PAD)}
       </text>
       <text
         x={PAD + INNER}
@@ -258,7 +281,7 @@ function QuadrantScatter({
         className={`${QUADRANT_STYLE.plowhorse.text} fill-current`}
         fontSize={4}
       >
-        {labels.quadrants.plowhorse.label}
+        {cornerLines(labels.quadrants.plowhorse.label, PAD + INNER, true)}
       </text>
       <text
         x={PAD}
@@ -267,7 +290,7 @@ function QuadrantScatter({
         className={`${QUADRANT_STYLE.dog.text} fill-current`}
         fontSize={4}
       >
-        {labels.quadrants.dog.label}
+        {cornerLines(labels.quadrants.dog.label, PAD, true)}
       </text>
 
       {/* Dish dots */}

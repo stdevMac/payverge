@@ -45,21 +45,20 @@ const p = (params: Record<string, unknown> | null | undefined): Params => {
 
 /**
  * Rewrite bill_number and the numbers of other bills to the number the bills UI shows
- * (operatorBillDisplayNumber): an opaque stored handle such as
- * "B5-5be6dfbf-bc1" becomes the sequential id ("358"), so a toast and the
- * bill it names read the same.
+ * (operatorBillDisplayNumber), so a toast and the bill it names read the same.
  */
 function withOperatorBillNumbers(params: Params): Params {
   const out = { ...params };
-  for (const [numberKey, idKey] of [
-    ["bill_number", "bill_id"],
-    ["recorded_bill_number", "recorded_bill_id"],
-    ["open_bill_number", "open_bill_id"],
+  for (const [numberKey, idKey, displayKey] of [
+    ["bill_number", "bill_id", "display_number"],
+    ["recorded_bill_number", "recorded_bill_id", "recorded_display_number"],
+    ["open_bill_number", "open_bill_id", "open_display_number"],
   ] as const) {
     if (out[numberKey] == null && out[idKey] == null) continue;
     const id = out[idKey] != null ? Number(out[idKey]) : null;
     const shown = operatorBillDisplayNumber({
       id: id != null && Number.isFinite(id) ? id : null,
+      display_number: Number(out[displayKey]) || null,
       bill_number: out[numberKey] != null ? String(out[numberKey]) : null,
     });
     if (shown !== "—") out[numberKey] = shown;
@@ -108,7 +107,7 @@ function paymentBody(prefix: string, v: Params): string {
 /**
  * payment_refund_review is shared by several backend producers. The crypto
  * ones (operational_alerts.CryptoReviewReason*), a cancelled order on a paid
- * bill, a provider refund that is already recorded, an interrupted refund, an online
+ * bill, a bill that repricing left below what is paid, a provider refund that is already recorded, an interrupted refund, an online
  * payment that came too late for its bill and a removed payment whose bill could not be reopened set metadata.reason. A
  * delivery that was called off sets metadata.delivery_id and how it ended. Any
  * other reason keeps the partial-refund copy.
@@ -118,11 +117,13 @@ type ReviewReason =
   | "tx_hash_conflict"
   | "amount_mismatch"
   | "cancelled_order_refund"
+  | "bill_overpaid"
   | "provider_change_recorded"
   | "refund_interrupted"
   | "late_payment_refunded"
   | "late_payment_refund_failed"
   | "undo_table_taken"
+  | "undo_bill_reopened"
   | "delivery_called_off";
 
 function reviewReason(v: Params): ReviewReason | null {
@@ -131,11 +132,13 @@ function reviewReason(v: Params): ReviewReason | null {
     case "tx_hash_conflict":
     case "amount_mismatch":
     case "cancelled_order_refund":
+    case "bill_overpaid":
     case "provider_change_recorded":
     case "refund_interrupted":
     case "late_payment_refunded":
     case "late_payment_refund_failed":
     case "undo_table_taken":
+    case "undo_bill_reopened":
       return v.reason;
     case "cancelled":
     case "rejected":
@@ -211,6 +214,11 @@ const REVIEW_EN: Record<ReviewReason, AlertCopy> = {
     body: (v) =>
       `An order on bill${billRef(v)} was cancelled after the guest paid. Refund ${refundAmount(v)}.`,
   },
+  bill_overpaid: {
+    title: () => "Bill paid above its total: refund the guest",
+    body: (v) =>
+      `The total of bill${billRef(v)} is now lower than what guests paid. Refund ${refundAmount(v)}.`,
+  },
   provider_change_recorded: {
     title: () => "Provider refund or dispute recorded",
     body: (v) =>
@@ -235,6 +243,11 @@ const REVIEW_EN: Record<ReviewReason, AlertCopy> = {
     title: () => "Payment removed from a closed bill",
     body: (v) =>
       `A payment on bill${billRef(v)} was removed because it should not have counted, so ${missingAmount(v)} is missing. The bill stays closed because bill #${v.open_bill_number ?? ""} is already open at the same place. If the guest still owes the money, add it to a bill that is open.`,
+  },
+  undo_bill_reopened: {
+    title: () => "Payment removed from a closed bill",
+    body: (v) =>
+      `A payment on bill${billRef(v)} was removed because it should not have counted. The bill is open again${v.former_place ? ` (it was at ${v.former_place})` : ""} and shows what is due. Collect it on bill${billRef(v)}, not on bill #${v.open_bill_number ?? ""}, which is open at the same place.`,
   },
   delivery_called_off: {
     title: () => "Paid delivery called off: review the refund",
@@ -275,6 +288,11 @@ const REVIEW_ES: Record<ReviewReason, AlertCopy> = {
     body: (v) =>
       `Un pedido de la cuenta${billRef(v)} se canceló después de que el cliente pagara. Hay que reembolsar ${refundAmount(v)}.`,
   },
+  bill_overpaid: {
+    title: () => "Cuenta pagada de más: hay que reembolsar al cliente",
+    body: (v) =>
+      `El total de la cuenta${billRef(v)} ahora es menor que lo que pagaron los clientes. Hay que reembolsar ${refundAmount(v)}.`,
+  },
   provider_change_recorded: {
     title: () => "Reembolso o disputa del proveedor registrado",
     body: (v) =>
@@ -299,6 +317,11 @@ const REVIEW_ES: Record<ReviewReason, AlertCopy> = {
     title: () => "Se quitó un pago de una cuenta cerrada",
     body: (v) =>
       `Se quitó un pago de la cuenta${billRef(v)} porque no debía contar, así que faltan ${missingAmount(v)}. La cuenta sigue cerrada porque la cuenta #${v.open_bill_number ?? ""} ya está abierta en el mismo lugar. Si el cliente todavía debe ese dinero, hay que sumarlo a una cuenta abierta.`,
+  },
+  undo_bill_reopened: {
+    title: () => "Se quitó un pago de una cuenta cerrada",
+    body: (v) =>
+      `Se quitó un pago de la cuenta${billRef(v)} porque no debía contar. La cuenta está abierta de nuevo${v.former_place ? ` (estaba en ${v.former_place})` : ""} y muestra lo que falta pagar. Hay que cobrarlo en la cuenta${billRef(v)}, no en la cuenta #${v.open_bill_number ?? ""}, que está abierta en el mismo lugar.`,
   },
   delivery_called_off: {
     title: () => "Envío pagado sin entregar: hay que revisar el reembolso",
@@ -332,6 +355,7 @@ const REVIEW_ES_AR: Record<ReviewReason, AlertCopy> = {
       `Una transferencia USDC para la cuenta${billRef(v)} no tenía el monto cotizado, así que no se registró. Puede ser de otro cliente. Antes de saldar o reembolsar algo a mano, revisá que la haya enviado la billetera del propio cliente y que ninguna otra cuenta la tenga registrada.`,
   },
   cancelled_order_refund: REVIEW_ES.cancelled_order_refund,
+  bill_overpaid: REVIEW_ES.bill_overpaid,
   provider_change_recorded: REVIEW_ES.provider_change_recorded,
   refund_interrupted: {
     title: REVIEW_ES.refund_interrupted.title,
@@ -345,6 +369,7 @@ const REVIEW_ES_AR: Record<ReviewReason, AlertCopy> = {
       `Un pago en línea no se pudo sumar a la cuenta${billRef(v)}, por ejemplo porque ya estaba pagada, y el reembolso automático falló. Revisá el pago en el panel del proveedor y reembolsalo ahí si todavía no está reembolsado.`,
   },
   undo_table_taken: REVIEW_ES.undo_table_taken,
+  undo_bill_reopened: REVIEW_ES.undo_bill_reopened,
   delivery_called_off: REVIEW_ES.delivery_called_off,
 };
 

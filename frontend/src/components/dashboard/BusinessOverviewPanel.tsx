@@ -29,6 +29,7 @@ import {
   weekOverWeekDelta,
 } from "./weekOverWeekDelta";
 import { billingCurrency } from "@/utils/billingCurrency";
+import { trendValue } from "./mergeTimeseries";
 
 interface BusinessOverviewPanelProps {
   business: Business;
@@ -66,7 +67,7 @@ export function BusinessOverviewPanel({ business, summary, isOpen, t }: Business
   // plunging to a phantom $0 (matches RevenuePanel's treatment).
   const revenuePoints = buckets.map((b) => ({
     date: b.date,
-    value: (b.transactions ?? 0) > 0 ? (b.revenue as number) : null,
+    value: trendValue(b),
   }));
   const tipsSpark = buckets.map((b) => b.tips as number);
   const avgTicketSpark = buckets.map((b) => b.average_ticket as number);
@@ -144,7 +145,7 @@ export function BusinessOverviewPanel({ business, summary, isOpen, t }: Business
         <div data-testid="business-today-bills">
           <MetricStat
             label={t("overview.todayPaidBills")}
-            value={summary ? summary.today.bills : 0}
+            value={summary ? summary.today.closed_bills : 0}
           />
         </div>
       </div>

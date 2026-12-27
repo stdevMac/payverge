@@ -280,6 +280,27 @@ describe("operationalAlertCopy — crypto payment review reasons", () => {
   );
 
   it.each(["en", "es", "es-AR"] as const)(
+    "%s names the amount to refund for a bill paid above its total",
+    (locale) => {
+      const copy = localizeAlert(
+        base({
+          alert_type: "payment_refund_review",
+          metadata: {
+            reason: "bill_overpaid",
+            bill_number: "B-7",
+            overpaid_cents: 402,
+          },
+        }),
+        locale,
+      );
+      expect(copy.title).toMatch(/refund|reembolsar/i);
+      expect(copy.body).toContain("#B-7");
+      expect(copy.body).toContain("4.02");
+      expect(copy.body).toMatch(/total/i);
+    },
+  );
+
+  it.each(["en", "es", "es-AR"] as const)(
     "%s says what is missing when a removed payment cannot reopen its bill",
     (locale) => {
       const copy = localizeAlert(
@@ -298,6 +319,28 @@ describe("operationalAlertCopy — crypto payment review reasons", () => {
       expect(copy.body).toContain("#B-9");
       expect(copy.body).toContain("60.00");
       expect(copy.body).not.toMatch(/partial|parcial/i);
+    },
+  );
+
+  it.each(["en", "es", "es-AR"] as const)(
+    "%s says on which bill to collect after a removed payment opened it again",
+    (locale) => {
+      const { body } = localizeAlert(
+        base({
+          alert_type: "payment_refund_review",
+          metadata: {
+            reason: "undo_bill_reopened",
+            bill_number: "B-7",
+            open_bill_number: "B-9",
+            former_place: "Patio 1",
+          },
+        }),
+        locale,
+      );
+      expect(body.split("#B-7")).toHaveLength(3);
+      expect(body).toContain("#B-9");
+      expect(body).toContain("Patio 1");
+      expect(body).not.toMatch(/closed because|sigue cerrada/i);
     },
   );
 
@@ -346,13 +389,13 @@ describe("localizeClaimConflict", () => {
 });
 
 describe("bill identity matches the bills UI", () => {
-  it("shows the sequential bill id instead of an opaque bill_number", () => {
+  it("shows the number on the bill instead of its reference", () => {
     const copy = localizeAlert(
       {
         alert_type: "payment_received",
         title: "Payment received",
         body: "Payment received for bill #B5-5be6dfbf-bc1",
-        metadata: { bill_id: 358, bill_number: "B5-5be6dfbf-bc1", amount: "12.00" },
+        metadata: { bill_id: 9001, display_number: 358, bill_number: "B5-5be6dfbf-bc1", amount: "12.00" },
       } as never,
       "en",
     );
@@ -392,7 +435,7 @@ describe("operationalAlertCopy — alerts without a setting of their own", () =>
   });
 
   it("names the bill by the number staff see", () => {
-    const bill = { bill_id: 358, bill_number: "B5-5be6dfbf-bc1" };
+    const bill = { bill_id: 9001, display_number: 358, bill_number: "B5-5be6dfbf-bc1" };
     expect(print({ kind: "receipt", ...bill }, "es")).toEqual({
       title: "Una cuenta o recibo no se imprimió",
       body: "El recibo de la cuenta #358 no se imprimió. Se puede imprimir otra vez desde la cuenta.",

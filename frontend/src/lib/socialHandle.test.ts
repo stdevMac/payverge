@@ -65,7 +65,8 @@ describe("normalize(network, raw)", () => {
       const result = normalize(network, raw);
       expect(result.ok).toBe(false);
       if (!result.ok) {
-        expect(result.error).toMatch(/network|wrong|belong|mismatch|expected/i);
+        expect(result.error).toBe("wrongNetwork");
+        expect(raw).toContain(result.belongsTo);
       }
     }
   });
@@ -74,7 +75,7 @@ describe("normalize(network, raw)", () => {
     const result = normalize("instagram", "bad handle!!");
     expect(result.ok).toBe(false);
     if (!result.ok) {
-      expect(result.error).toMatch(/invalid|charset|character/i);
+      expect(result.error).toBe("invalidHandle");
     }
   });
 

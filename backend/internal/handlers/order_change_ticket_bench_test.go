@@ -44,7 +44,7 @@ func setupOrderChangeTicketDB(tb testing.TB) (*gorm.DB, *database.Business) {
 		id TEXT PRIMARY KEY, bill_id INTEGER NOT NULL, menu_item_id TEXT DEFAULT '',
 		name TEXT NOT NULL, price REAL NOT NULL, quantity INTEGER NOT NULL, options TEXT,
 		item_type TEXT DEFAULT 'menu_item', bundle_id INTEGER, parent_bundle_id INTEGER,
-		source_offer_id INTEGER, order_id INTEGER, subtotal REAL NOT NULL, created_at DATETIME
+		source_offer_id INTEGER, discount_terms TEXT, order_id INTEGER, subtotal REAL NOT NULL, created_at DATETIME
 	)`).Error)
 	business := &database.Business{
 		BusinessId: "biz-" + tb.Name(), OwnerAddress: "0xowner", Name: "Test Bistro",

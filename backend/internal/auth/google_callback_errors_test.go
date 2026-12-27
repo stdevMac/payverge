@@ -160,3 +160,28 @@ func TestGoogleStaffCallbackFailuresReturnToStaffLogin(t *testing.T) {
 		})
 	}
 }
+
+func TestGoogleStaffCallbackRecordsTheSignIn(t *testing.T) {
+	t.Setenv("PUBLIC_URL", callbackTestFrontend)
+	h, _ := newAuthEnvelopeHandler(t)
+	previous := database.GetDB()
+	database.SetTestDB(h.db)
+	t.Cleanup(func() { database.SetTestDB(previous) })
+	require.NoError(t, h.db.AutoMigrate(&database.Staff{}))
+	staff := &database.Staff{BusinessID: 1, Name: "Sam", Email: "sam@example.com", Role: database.StaffRoleServer, IsActive: true}
+	require.NoError(t, h.db.Create(staff).Error)
+	h.staffStateStore = map[string]StaffOAuthState{
+		"staff-state": {ExpiresAt: time.Now().Add(time.Minute), Redirect: callbackTestFrontend + "/staff/login"},
+	}
+	h.exchangeGoogleCodeFn = func(context.Context, string) (*oauth2.Token, error) { return &oauth2.Token{AccessToken: "t"}, nil }
+	h.getGoogleUserInfoFn = func(context.Context, string) (*GoogleUserInfo, error) {
+		return &GoogleUserInfo{ID: "g", Email: staff.Email, VerifiedEmail: true}, nil
+	}
+
+	w := googleCallbackRequest(h, "code=x&state=staff-state", "staff-state")
+
+	require.Contains(t, w.Header().Get("Location"), "staff_auth=success")
+	var stored database.Staff
+	require.NoError(t, h.db.First(&stored, staff.ID).Error)
+	require.NotNil(t, stored.LastLoginAt)
+}

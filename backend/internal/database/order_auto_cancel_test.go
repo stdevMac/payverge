@@ -198,7 +198,7 @@ func BenchmarkResolveOrderAlerts(b *testing.B) {
 			id TEXT PRIMARY KEY, bill_id INTEGER NOT NULL, menu_item_id TEXT DEFAULT '',
 			name TEXT NOT NULL, price REAL NOT NULL, quantity INTEGER NOT NULL,
 			options TEXT, item_type TEXT DEFAULT 'menu_item', bundle_id INTEGER,
-			parent_bundle_id INTEGER, source_offer_id INTEGER, order_id INTEGER,
+			parent_bundle_id INTEGER, source_offer_id INTEGER, discount_terms TEXT, order_id INTEGER,
 			subtotal REAL NOT NULL, created_at DATETIME
 		)`).Error; err != nil {
 			b.Fatalf("create bill_items: %v", err)

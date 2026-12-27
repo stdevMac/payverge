@@ -137,6 +137,24 @@ func TestTableEditReachesReservationsAndThePublishedPlan(t *testing.T) {
 	}
 }
 
+func TestPublishKeepsABanquetTableOverNinetyNineSeats(t *testing.T) {
+	biz, space, tables := newSpaceTables(t, "banquet", 1)
+	id := tables[0].ID
+	putLayout(t, biz, space.ID, placed(id, "T1", 4))
+	publishSpace(t, biz, space.ID)
+
+	updateTableDetails(t, biz, id, map[string]any{"capacity": 120})
+	publishSpace(t, biz, space.ID)
+	row := reloadTable(t, id)
+	assert.Equal(t, 120, row.Capacity)
+	assert.Equal(t, 120, *row.MaxCapacity)
+
+	// A plan drawn with the real number of seats can be published too.
+	putLayout(t, biz, space.ID, placed(id, "T1", 130))
+	publishSpace(t, biz, space.ID)
+	assert.Equal(t, 130, reloadTable(t, id).Capacity)
+}
+
 func TestResendingTheSameSeatsKeepsThePlanUntouched(t *testing.T) {
 	biz, space, tables := newSpaceTables(t, "seat-same", 1)
 	entry := placed(tables[0].ID, "T1", 4)

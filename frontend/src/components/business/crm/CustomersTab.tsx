@@ -39,6 +39,7 @@ import {
   UserMinus,
 } from "lucide-react";
 import { isValidEmail } from "@/lib/fieldValidation";
+import { tryParseWholeNumber } from "@/lib/parseLocaleDecimal";
 import {
   businessCRMAPI,
   CustomerBusiness,
@@ -61,6 +62,7 @@ import {
 import { CurrencyPrice } from "@/components/common/CurrencyConverter";
 import { intlLocaleFor } from "@/utils/intlLocale";
 import CRMLoadError from "./CRMLoadError";
+import { ContactPhone } from "./ContactPhone";
 import { CRMCustomersSkeleton } from "./CRMCustomersSkeleton";
 import { PremiumPanel } from "../premium";
 import ConfirmationModal from "../modals/ConfirmationModal";
@@ -301,7 +303,7 @@ export default function CustomersTab({
   const [tagsModal, setTagsModal] = useState(false);
   const [tags, setTags] = useState("");
   const [addModal, setAddModal] = useState(false);
-  const [newCustomer, setNewCustomer] = useState({ name: "", email: "" });
+  const [newCustomer, setNewCustomer] = useState({ name: "", email: "", phone: "" });
   const [addFieldError, setAddFieldError] = useState<string | null>(null);
   const [addLoading, setAddLoading] = useState(false);
   const [notesSaving, setNotesSaving] = useState(false);
@@ -485,7 +487,7 @@ export default function CustomersTab({
   // L5-5: clear add-customer fields whenever the modal closes or (re)opens so
   // values never resurrect during the exit fade / next open.
   const resetNewCustomerForm = () => {
-    setNewCustomer({ name: "", email: "" });
+    setNewCustomer({ name: "", email: "", phone: "" });
     setAddFieldError(null);
   };
   const setAddOpen = (open: boolean) => {
@@ -505,7 +507,7 @@ export default function CustomersTab({
   };
   const { requestClose: requestCloseAdd, prompt: addPrompt } = useDiscardGuard({
     isOpen: addOpen,
-    isDirty: Boolean(newCustomer.name.trim() || newCustomer.email.trim()),
+    isDirty: Object.values(newCustomer).some((value) => value.trim()),
     isSaving: addLoading,
     onClose: closeAddModal,
   });
@@ -632,8 +634,8 @@ export default function CustomersTab({
 
   const handleAdjustPoints = async () => {
     if (!selectedCustomer) return;
-    const parsed = Number.parseInt(pointsValue.trim(), 10);
-    if (!Number.isFinite(parsed) || parsed < 0) {
+    const parsed = tryParseWholeNumber(pointsValue);
+    if (parsed === null || parsed < 0) {
       toast.error(t("toasts.pointsAdjustError"));
       return;
     }
@@ -705,6 +707,7 @@ export default function CustomersTab({
         businessCRMAPI.addCustomer(businessId, {
           name: newCustomer.name.trim(),
           email: newCustomer.email.trim(),
+          phone: newCustomer.phone.trim() || undefined,
         }),
       {
         error: t("toasts.addCustomerError"),
@@ -1289,14 +1292,20 @@ export default function CustomersTab({
                       {selectedCustomer.customer?.email}
                     </p>
                   </div>
-                  {selectedCustomer.customer?.phone && (
-                    <div>
-                      <p className="text-sm text-ink-600">{t("phone")}</p>
-                      <p className="font-medium">
-                        {selectedCustomer.customer.phone}
-                      </p>
-                    </div>
-                  )}
+                  <ContactPhone
+                    key={selectedCustomer.id}
+                    businessId={businessId}
+                    customer={selectedCustomer}
+                    canWrite={canWrite}
+                    t={t}
+                    onSaved={(phone) => {
+                      dropDetailsRequests();
+                      setSelectedCustomer((current) =>
+                        current ? { ...current, contact_phone: phone } : current,
+                      );
+                      void loadCustomers();
+                    }}
+                  />
                 </div>
 
                 {/* Stats */}
@@ -1556,8 +1565,10 @@ export default function CustomersTab({
             <p className="text-sm text-ink-600">{t("adjustPointsDescription")}</p>
             <Input
               label={t("loyaltyPoints")}
-              type="number"
-              min={0}
+              // Text, not number: the page prints "1.500" points in Spanish and
+              // a number field would read that as one and a half.
+              type="text"
+              inputMode="numeric"
               value={pointsValue}
               onValueChange={setPointsValue}
               data-testid="crm-points-input"
@@ -1661,6 +1672,14 @@ export default function CustomersTab({
                     : undefined
                 }
                 data-testid="crm-add-email"
+              />
+              <Input
+                label={t("phone")}
+                type="tel"
+                maxLength={50}
+                value={newCustomer.phone}
+                onValueChange={(v) => setNewCustomer((p) => ({ ...p, phone: v }))}
+                data-testid="crm-add-phone"
               />
               {(!newCustomer.name.trim() || !newCustomer.email.trim()) && (
                 <p className="text-xs text-ink-500" data-testid="crm-add-required-hint">

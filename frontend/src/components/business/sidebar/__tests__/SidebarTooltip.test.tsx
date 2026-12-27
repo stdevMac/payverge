@@ -9,6 +9,17 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { SidebarTooltip } from "../SidebarTooltip";
 
 describe("SidebarTooltip", () => {
+  it("can start at the left edge of a trigger next to the window edge", () => {
+    render(
+      <SidebarTooltip label="Recent alerts" align="start">
+        <button type="button">Bell</button>
+      </SidebarTooltip>,
+    );
+    const bubble = screen.getByRole("tooltip");
+    expect(bubble).toHaveClass("left-0");
+    expect(bubble).not.toHaveClass("-translate-x-1/2");
+  });
+
   it("renders the trigger and a tooltip bubble with role=tooltip", () => {
     render(
       <SidebarTooltip label="Kitchen">

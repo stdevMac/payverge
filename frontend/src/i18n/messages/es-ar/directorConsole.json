@@ -82,7 +82,8 @@
       "undoFailed": "No se pudo deshacer el cambio. Podés deshacer durante {hours} horas después de aplicar."
     },
     "warnings": {
-      "generic": "Revisá esta advertencia antes de aplicar."
+      "generic": "Revisá esta advertencia antes de aplicar.",
+      "largeChange": "Este es un cambio grande — revisalo con cuidado antes de aplicar."
     }
   },
   "threadActions": {

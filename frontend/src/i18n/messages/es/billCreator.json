@@ -133,7 +133,7 @@
     "subtitle": "Los platos ya están en la cuenta. Envíalos de nuevo a la cocina; el pedido nunca se crea dos veces.",
     "resend": "Reenviar a la cocina",
     "leaveTitle": "¿Salir sin enviar a la cocina?",
-    "leaveDescription": "La cuenta queda abierta con estos platos, pero la cocina no los preparará. Después no podrás enviar este pedido desde la cuenta.",
+    "leaveDescription": "La cuenta queda abierta con estos platos, pero la cocina no los preparará. Después podrás enviarlos desde la cuenta.",
     "leave": "Salir sin enviar",
     "stay": "Volver"
   },

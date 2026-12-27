@@ -87,7 +87,7 @@ bash install.sh --yes --domain pos.example.com --admin-email you@example.com \
 | `--build` | Build the images from the clone instead of pulling them (see [Build from source](#build-from-source)). |
 | `--no-start` | Write the files and `.env` but do not start anything. |
 | `--no-backup` | Upgrade without taking a backup set first (see [Upgrades](#upgrades)). |
-| `--allow-downgrade` | Install a release older than the installed one. Without it the installer refuses, because an older release does not start on a database that a newer one has migrated (see [Upgrades](#upgrades)). |
+| `--allow-downgrade` | Install a release older than the installed one. Without it the installer refuses, because an older release does not start on a database that a newer one has migrated. When it can see that this is the case, it refuses with the flag too: restore a backup instead (see [Upgrades](#upgrades)). |
 | `--require-signature` | Verify `SHA256SUMS` with cosign before installing a release. Refuse to install if cosign is missing or the signature does not check. |
 
 Each flag can also come from the environment: `PAYVERGE_DOMAIN`,
@@ -140,7 +140,7 @@ whose `COMPOSE_FILE` lists `docker-compose.build.yml`, pins
 the version already in `.env`, except a leftover `local` when nothing is
 being built, which is resolved to a release. With `--dir` it copies the
 deploy files somewhere else first. To upgrade a release install, run its own
-copy: `bash /opt/payverge/install.sh --version 1.3.0`.
+copy: `bash /opt/payverge/install.sh --version 1.3.1`. <!-- x-release-please-version -->
 
 ### By hand
 
@@ -295,9 +295,11 @@ Delete `DEMO_DATA=true` from `.env` first when it is there, and run
 The installer pins the image version in `.env` (`PAYVERGE_VERSION=1.2.3`).
 To upgrade:
 
+<!-- x-release-please-start-version -->
 ```sh
-bash install.sh --version 1.3.0
+bash install.sh --version 1.3.1
 ```
+<!-- x-release-please-end -->
 
 Before it changes anything, the installer takes a backup set with the old
 version (`docker compose run --rm backup once`). It does so whenever the
@@ -318,13 +320,15 @@ refused before the backup.
 By hand, take the backup yourself first, then set `PAYVERGE_VERSION` in `.env`
 and pull and start:
 
+<!-- x-release-please-start-version -->
 ```sh
 docker compose run --rm backup once
-# set PAYVERGE_VERSION=1.3.0 in .env
+# set PAYVERGE_VERSION=1.3.1 in .env
 docker compose pull
 docker compose up -d
 docker compose up -d --force-recreate --no-deps caddy   # load a changed Caddyfile
 ```
+<!-- x-release-please-end -->
 
 Read the release notes first, because a release can add a required setting.
 
@@ -349,7 +353,8 @@ These steps keep the newer deploy files. To get the files that match the old
 version, run `bash install.sh --version OLD` last: `.env` already names that
 version, so it is not a downgrade any more. Without the restore, the installer
 refuses an older `--version` before it changes anything. `--allow-downgrade`
-overrides that, for a release you know can run on the current database.
+overrides that, for a release you know can run on the current database; when a
+newer release has migrated the database, the installer refuses with the flag too.
 [Rolling back](../docs/self-hosting/upgrades.md#rolling-back) says when that is
 the case.
 
@@ -361,25 +366,29 @@ does not check it, and `PAYVERGE_VERSION` is a tag, which can be moved. To
 check what you run, install [cosign](https://docs.sigstore.dev/cosign/system_config/installation/)
 and verify each image before starting it:
 
+<!-- x-release-please-start-version -->
 ```sh
 for image in backend frontend; do
-  cosign verify "ghcr.io/stdevmac/payverge-$image:1.3.0" \
+  cosign verify "ghcr.io/stdevmac/payverge-$image:1.3.1" \
     --certificate-oidc-issuer https://token.actions.githubusercontent.com \
     --certificate-identity https://github.com/stdevMac/payverge/.github/workflows/release.yml@refs/heads/main
 done
 ```
+<!-- x-release-please-end -->
 
 The output names the digest that was signed (`"docker-manifest-digest"`). To
 make Compose run exactly that image even if the tag later moves, pin the
 digest in `docker-compose.override.yml`:
 
+<!-- x-release-please-start-version -->
 ```yaml
 services:
   backend:
-    image: ghcr.io/stdevmac/payverge-backend:1.3.0@sha256:<digest from cosign>
+    image: ghcr.io/stdevmac/payverge-backend:1.3.1@sha256:<digest from cosign>
   frontend:
-    image: ghcr.io/stdevmac/payverge-frontend:1.3.0@sha256:<digest from cosign>
+    image: ghcr.io/stdevmac/payverge-frontend:1.3.1@sha256:<digest from cosign>
 ```
+<!-- x-release-please-end -->
 
 The pin wins over `PAYVERGE_VERSION`, so update or remove it on every upgrade,
 including one done with `install.sh --version`.

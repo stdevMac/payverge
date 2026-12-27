@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import React from "react";
-import { render } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { FloatingLanguageSelectorBusiness } from "../FloatingLanguageSelectorBusiness";
 
 // Verify the component actually WIRES resolveGuestInitialLanguage into the guest
@@ -108,4 +108,34 @@ test("a saved per-business preference overrides browser detection", () => {
     />,
   );
   expect(mockSetLanguage).toHaveBeenCalledWith("en");
+});
+
+test("keeps the list inside the window when the button is at the left edge (Arabic)", () => {
+  const width = jest
+    .spyOn(HTMLElement.prototype, "offsetWidth", "get")
+    .mockReturnValue(288);
+  const { innerWidth } = window;
+  window.innerWidth = 360;
+  try {
+    render(
+      <FloatingLanguageSelectorBusiness
+        {...baseProps}
+        variant="inline"
+        businessLanguages={[{ language_code: "ar", is_default: true } as any]}
+      />,
+    );
+    const button = screen.getByRole("button", { name: /changeLanguage/ });
+    jest.spyOn(button, "getBoundingClientRect").mockReturnValue({
+      left: 16,
+      right: 90,
+      top: 100,
+      bottom: 134,
+    } as DOMRect);
+    fireEvent.click(button);
+    const { right } = screen.getByRole("dialog").style;
+    expect(360 - Number.parseFloat(right) - 288).toBeGreaterThanOrEqual(8);
+  } finally {
+    window.innerWidth = innerWidth;
+    width.mockRestore();
+  }
 });

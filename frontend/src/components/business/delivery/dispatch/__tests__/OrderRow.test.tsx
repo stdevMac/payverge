@@ -204,3 +204,20 @@ describe("OrderRow claim lock", () => {
     expect(screen.queryByTestId("dispatch-claim-row")).toBeNull();
   });
 });
+
+describe("OrderRow address", () => {
+  it("names the country instead of printing its code", () => {
+    const { container } = render(
+      <OrderRow
+        order={{ ...makeOrder("picked_up"), delivery_address: { street: "Calle Mayor 5", city: "Madrid", country: "ES" } } as DeliveryOrder}
+        drivers={[]}
+        onAdvance={jest.fn()}
+        onAssignDriver={jest.fn()}
+        onCancel={jest.fn()}
+        tString={tString}
+        locale="es"
+      />,
+    );
+    expect(container).toHaveTextContent("Calle Mayor 5, Madrid, España");
+  });
+});

@@ -17,7 +17,7 @@ import (
 // switch: it needs no email report, waits for the venue's morning and sends once.
 func TestReportsCountBillsOfTheServiceDay(t *testing.T) {
 	db, business := setupPluginNotificationOutboxTestDB(t)
-	require.NoError(t, db.GetGorm().AutoMigrate(&database.Bill{}, &database.Payment{}, &database.AlternativePayment{}, &database.Order{}, &database.Plugin{}, &database.BusinessPlugin{}, &database.TableReservation{}))
+	require.NoError(t, db.GetGorm().AutoMigrate(&database.Bill{}, &database.Payment{}, &database.PaymentAdjustment{}, &database.AlternativePayment{}, &database.Order{}, &database.Plugin{}, &database.BusinessPlugin{}, &database.TableReservation{}))
 	require.NoError(t, db.GetGorm().Exec("CREATE TABLE bill_items (id TEXT, bill_id INTEGER, menu_item_id TEXT, name TEXT, price REAL, quantity INTEGER, item_type TEXT, parent_bundle_id INTEGER, subtotal REAL)").Error)
 	loc, err := time.LoadLocation("Europe/Madrid")
 	require.NoError(t, err)

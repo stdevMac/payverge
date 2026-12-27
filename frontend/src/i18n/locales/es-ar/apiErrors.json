@@ -6,6 +6,7 @@
   "AUTH_SESSION_UNKNOWN": "Esta sesión ya no está activa. Volvé a iniciar sesión.",
   "AUTH_FORBIDDEN": "No tenés acceso a esta acción.",
   "DEMO_MODE_FORBIDDEN": "Esta acción está deshabilitada en la demo pública. Instalá tu propio Payverge para usarla; la demo se reinicia cada noche.",
+  "DEMO_MODE_RATE_LIMITED": "La demo pública limita la velocidad con la que un visitante puede hacer cambios. Esperá un minuto e intentá de nuevo.",
   "AUTH_NOT_ADMIN": "Necesitás acceso de administrador.",
   "AUTH_INSUFFICIENT_ROLE": "Tu rol no permite esta acción.",
   "AUTH_INVALID_CREDENTIALS": "Email o contraseña incorrectos.",
@@ -34,6 +35,8 @@
   "delivery_requires_zone_or_partner": "Activá al menos una zona o un enlace de partner para este modo de entrega.",
   "delivery_zone_priority_invalid": "La prioridad de la zona debe ser 1 o superior.",
   "delivery_zone_priority_duplicate": "Dos zonas activas comparten la misma prioridad. Asigná una prioridad única a cada zona.",
+  "delivery_zone_removed": "Una zona que cambiaste se eliminó en otra ventana. Quitala también acá o recargá la página.",
+  "partner_links_too_many": "Se agregó un enlace de partner en otra ventana y el máximo es 5. Quitá uno acá o recargá la página.",
   "delivery_zone_estimated_time_invalid": "El tiempo estimado de la zona debe ser mayor que cero.",
   "delivery_hours_invalid": "El horario de entrega debe usar el formato HH:MM de 24 horas.",
   "PAYMENT_FAILED": "No se pudo completar el pago. Intentá de nuevo.",
@@ -86,5 +89,10 @@
   "image_dimensions_too_large": "Esta imagen tiene demasiados píxeles. Usá una de hasta {max_side} píxeles por lado y {max_megapixels} megapíxeles.",
   "STAFF_ROLE_EXCEEDS_ACCESS": "Este rol incluye permisos que vos no tenés. Pedile al propietario que lo haga.",
   "manager_required": "Pedile a un gerente que lo quite",
+  "online_checkout_in_progress": "Un cliente está pagando esta cuenta en línea ahora mismo. Esperá ese pago o probá de nuevo en unos minutos. Un pago con USDC puede tardar hasta media hora.",
+  "delivery_moved": "La cuenta de este envío se movió a otra mesa en ese mismo momento. No se cambió nada. Probá de nuevo.",
+  "pin_not_set": "Primero creá tu propio PIN",
+  "owner_required": "Solo el dueño puede hacer esto",
+  "own_request": "Lo tiene que aprobar el dueño u otro gerente",
   "order_bill_not_open": "La cuenta ya está pagada o cerrada. Cancelá este pedido y cargalo en una cuenta nueva."
 }

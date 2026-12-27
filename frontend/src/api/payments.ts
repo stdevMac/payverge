@@ -8,6 +8,8 @@ export interface PaymentHistoryItem {
   source?: string;
   bill_id: number;
   bill_number: string;
+  /** The venue's own number for this bill, the one to show. */
+  display_number?: number | null;
   /** Empty for counter and delivery bills. */
   table_name: string;
   table_id?: number;
@@ -26,6 +28,8 @@ export interface PaymentHistoryItem {
    * (crypto|cross_chain|card|cash|wallet|other). See `@/lib/paymentMethod`.
    */
   method?: string;
+  /** All that went back by a refund or a dispute, tip included. `amount` is what is left after one in part. */
+  refunded_amount?: Dollars;
   created_at: string;
   updated_at: string;
 }

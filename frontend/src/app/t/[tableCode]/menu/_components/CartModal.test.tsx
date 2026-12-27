@@ -349,6 +349,10 @@ describe("CartModal", () => {
       },
     };
     const onRetryQuote = jest.fn();
+    // The clock stands still until the end: a slow machine must not use up the
+    // time in which a stray second tap is ignored.
+    const openedAt = Date.now();
+    const now = jest.spyOn(Date, "now").mockReturnValue(openedAt);
     const { rerender } = render(<CartModal {...props} />);
 
     let placeOrder = screen.getByRole("button", { name: /menu\.placeOrder/ });
@@ -386,7 +390,7 @@ describe("CartModal", () => {
     // The tap that opened the cart may land once more, now on this button.
     fireEvent.click(placeOrder);
     expect(onSubmitOrder).not.toHaveBeenCalled();
-    const now = jest.spyOn(Date, "now").mockReturnValue(Date.now() + 600);
+    now.mockReturnValue(openedAt + 600);
     fireEvent.click(placeOrder);
     expect(onSubmitOrder).toHaveBeenCalledTimes(1);
     now.mockRestore();

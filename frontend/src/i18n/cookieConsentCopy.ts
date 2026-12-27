@@ -2,16 +2,12 @@
  * Provider-free cookie-banner copy for all storefront locales (NEW-3).
  *
  * CookieConsent sits in the root layout above GuestTranslationProvider, so
- * it cannot use useGuestTranslation(). Resolve locale from the guest cookie /
- * ?lang= / path, then load the slim cookie-consent catalog for that locale.
+ * it cannot use useGuestTranslation(). The banner passes the language of the
+ * page (usePageChromeLocale); this loads the slim catalog for it.
  * English is bundled statically; the other storefront locales load on demand.
  */
 
-import {
-  GUEST_LOCALE_COOKIE,
-  resolveGuestRequestLocale,
-} from "./guestLocaleResolver";
-import { defaultLocale } from "./localeRegistry";
+import { defaultLocale, normalizeGuestLangParam } from "./localeRegistry";
 
 import enCookies from "./cookie-consent/en.json";
 
@@ -87,49 +83,6 @@ function treeFromModule(mod: CookieTreeModule): CookieTree | undefined {
   return tree;
 }
 
-/** True for diner surfaces that own the 21-locale guest tier. */
-export function isGuestSurfacePath(pathname: string): boolean {
-  return /^\/(t|b|scan|guest)(\/|$)/i.test(pathname);
-}
-
-function readCookie(name: string): string | null {
-  if (typeof document === "undefined") return null;
-  const match = document.cookie
-    .split(";")
-    .map((c) => c.trim())
-    .find((c) => c.startsWith(`${name}=`));
-  if (!match) return null;
-  return decodeURIComponent(match.slice(name.length + 1));
-}
-
-/**
- * Locale for the cookie banner:
- * - guest surfaces → guest cookie / ?lang= / Accept-Language
- * - operator/marketing → operator SimpleTranslation locale (passed in)
- */
-export function resolveCookieConsentLocale(
-  operatorLocale: string,
-  pathname?: string,
-): string {
-  const path =
-    pathname ??
-    (typeof window !== "undefined" ? window.location.pathname : "");
-  if (!isGuestSurfacePath(path)) {
-    return operatorLocale || defaultLocale;
-  }
-  const langParam =
-    typeof window !== "undefined"
-      ? new URLSearchParams(window.location.search).get("lang")
-      : null;
-  const guestCookie = readCookie(GUEST_LOCALE_COOKIE);
-  return resolveGuestRequestLocale({
-    langParam,
-    guestCookie,
-    acceptLanguage:
-      typeof navigator !== "undefined" ? navigator.language : null,
-  }).locale;
-}
-
 /** Sync English banner copy. Used when a locale is unknown or fails to load. */
 function englishCookieConsentCopy(): CookieBannerCopy {
   return flattenCookies(enTree);
@@ -140,10 +93,9 @@ function englishCookieConsentCopy(): CookieBannerCopy {
  * fall back to English.
  */
 export async function loadCookieConsentCopy(
-  operatorLocale: string,
-  pathname?: string,
+  requestedLocale: string,
 ): Promise<{ locale: string; copy: CookieBannerCopy }> {
-  const locale = resolveCookieConsentLocale(operatorLocale, pathname);
+  const locale = normalizeGuestLangParam(requestedLocale) ?? defaultLocale;
   const cached = loadedCopy.get(locale);
   if (cached) {
     return { locale, copy: cached };

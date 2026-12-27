@@ -336,7 +336,7 @@ describe("L5-3 CRM add-customer localized validation", () => {
     expect(email).toHaveAttribute("inputmode", "email");
   });
 
-  it("asks only for what the customer card can show, so no phone", async () => {
+  it("sends the phone typed for a new customer", async () => {
     addCustomerMock.mockResolvedValue({ created: true, connection: {} });
     render(<CustomersTab businessId={1} />);
     fireEvent.click(await screen.findByRole("button", { name: /Add Customer/i }));
@@ -346,13 +346,16 @@ describe("L5-3 CRM add-customer localized validation", () => {
     fireEvent.change(screen.getByTestId("crm-add-email"), {
       target: { value: "sam@example.com" },
     });
-    expect(screen.queryByTestId("crm-add-phone")).toBeNull();
+    fireEvent.change(screen.getByTestId("crm-add-phone"), {
+      target: { value: " 600 111 " },
+    });
     const saveButtons = screen.getAllByText("businessDashboard.crm.save");
     fireEvent.click(saveButtons[saveButtons.length - 1]);
     await waitFor(() =>
       expect(addCustomerMock).toHaveBeenCalledWith(1, {
         name: "Sam",
         email: "sam@example.com",
+        phone: "600 111",
       }),
     );
   });
@@ -518,6 +521,19 @@ describe("CRM list chrome, loyalty rules, and row actions", () => {
 
     fireEvent.click(screen.getByText("Remove from business"));
     await waitFor(() => expect(unlinkCustomerMock).toHaveBeenCalledWith(1, 1));
+  });
+
+  it.each(["1.500", "1,500"])("saves %s points as fifteen hundred", async (typed) => {
+    render(<CustomersTab businessId={1} />);
+    fireEvent.click(await screen.findByRole("button", { name: "AI Guest 16" }));
+    fireEvent.click(await screen.findByTestId("crm-adjust-points"));
+    fireEvent.change(await screen.findByTestId("crm-points-input"), {
+      target: { value: typed },
+    });
+    fireEvent.click(screen.getByTestId("crm-points-save"));
+    await waitFor(() =>
+      expect(adjustPointsMock).toHaveBeenCalledWith(1, 1, 1500, ""),
+    );
   });
 
   it("adjusts points through the existing loyalty-points API", async () => {

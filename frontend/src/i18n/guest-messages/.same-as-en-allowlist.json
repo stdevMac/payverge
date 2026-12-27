@@ -5,7 +5,6 @@
     "menu.filters.10to20",
     "bill.itemQuantity",
     "bill.customTipPlaceholder",
-    "businessPage.fulfillmentStrip.minutes",
     "businessPage.delivery.phonePlaceholder",
     "businessPage.delivery.statePlaceholder",
     "businessPage.delivery.postalPlaceholder",
@@ -23,7 +22,6 @@
     "businessPage.info.reservationForm.phonePlaceholder",
     "businessPage.info.reservationForm.fullNamePlaceholder",
     "businessPage.info.reservationForm.emailPlaceholder",
-    "businessPage.guestDelivery.minutesValue",
     "crossChain.crossChainChip",
     "businessPage.info.googleBusiness",
     "receipt.poweredBy",
@@ -34,7 +32,6 @@
     "menu.fiscalCustomer.docTypeDni",
     "menu.fiscalCustomer.docTypeCuit",
     "menu.fiscalCustomer.docTypeCuil",
-    "menu.fiscalCustomer.docNumberPlaceholder",
     "menu.fiscalCustomer.taxConsumidorFinal",
     "menu.fiscalCustomer.taxResponsableInscripto",
     "menu.fiscalCustomer.taxMonotributo",
@@ -45,6 +42,7 @@
   ],
   "en": [],
   "es": [
+    "businessPage.guestDelivery.minutesValue",
     "common.error",
     "common.total",
     "common.subtotal",
@@ -68,6 +66,7 @@
   ],
   "ar": [],
   "fr": [
+    "businessPage.guestDelivery.minutesValue",
     "common.total",
     "table.title",
     "menu.description",
@@ -125,6 +124,7 @@
     "cookies.banner.marketingLabel"
   ],
   "it": [
+    "businessPage.guestDelivery.minutesValue",
     "menu.title",
     "bill.crypto",
     "navigation.home",
@@ -145,6 +145,7 @@
     "cookies.banner.marketingLabel"
   ],
   "pt": [
+    "businessPage.guestDelivery.minutesValue",
     "common.total",
     "common.subtotal",
     "menu.total",
@@ -174,6 +175,7 @@
     "cookies.banner.marketingLabel"
   ],
   "nl": [
+    "businessPage.guestDelivery.minutesValue",
     "crossChain.walletConnect",
     "menu.title",
     "menu.filters.title",
@@ -252,6 +254,7 @@
     "cookies.banner.marketingLabel"
   ],
   "es-AR": [
+    "businessPage.guestDelivery.minutesValue",
     "bill.subtotal",
     "bill.total",
     "businessPage.checkout.subtotalLabel",
@@ -274,6 +277,7 @@
     "receipt.subtotal"
   ],
   "no": [
+    "businessPage.guestDelivery.minutesValue",
     "aiWaiter.modeConcierge",
     "bill.subtotal",
     "businessPage.bookingBadge",
@@ -298,6 +302,7 @@
     "reservationConfirmation.statusLabel"
   ],
   "pl": [
+    "businessPage.guestDelivery.minutesValue",
     "aiWaiter.modeConcierge",
     "businessPage.checkout.emailLabel",
     "businessPage.info.reservationForm.email",
@@ -317,6 +322,7 @@
     "cookies.banner.marketingLabel"
   ],
   "sv": [
+    "businessPage.guestDelivery.minutesValue",
     "aiWaiter.modeConcierge",
     "businessPage.info.reservationForm.periodLunch",
     "businessPage.info.reservationForm.statusLabel",

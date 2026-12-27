@@ -6,6 +6,7 @@
   "AUTH_SESSION_UNKNOWN": "이 세션은 더 이상 활성 상태가 아닙니다. 다시 로그인해 주세요.",
   "AUTH_FORBIDDEN": "이 작업에 대한 권한이 없습니다.",
   "DEMO_MODE_FORBIDDEN": "이 작업은 공개 데모에서 사용할 수 없습니다. 사용하려면 직접 Payverge를 설치하세요. 데모는 매일 밤 초기화됩니다.",
+  "DEMO_MODE_RATE_LIMITED": "공개 데모에서는 방문자 한 명이 변경할 수 있는 속도가 제한됩니다. 1분 후에 다시 시도해 주세요.",
   "AUTH_NOT_ADMIN": "관리자 권한이 필요합니다.",
   "AUTH_INSUFFICIENT_ROLE": "역할이 이 작업을 허용하지 않습니다.",
   "AUTH_INVALID_CREDENTIALS": "이메일 또는 비밀번호가 올바르지 않습니다.",
@@ -34,6 +35,8 @@
   "delivery_requires_zone_or_partner": "이 처리 모드에서는 활성 구역 또는 외부 파트너 링크를 하나 이상 활성화하세요.",
   "delivery_zone_priority_invalid": "구역 우선순위는 1 이상이어야 합니다.",
   "delivery_zone_priority_duplicate": "두 활성 구역이 같은 우선순위를 공유합니다. 각 구역에 고유한 우선순위를 지정하세요.",
+  "delivery_zone_removed": "변경한 구역이 다른 창에서 삭제되었습니다. 여기에서도 삭제하거나 페이지를 새로 고치세요.",
+  "partner_links_too_many": "다른 창에서 파트너 링크가 추가되었으며 최대 5개까지 가능합니다. 여기에서 하나를 삭제하거나 페이지를 새로 고치세요.",
   "delivery_zone_estimated_time_invalid": "구역 예상 배달 시간은 0보다 커야 합니다.",
   "delivery_hours_invalid": "배달 시간은 24시간 HH:MM 형식을 사용해야 합니다.",
   "PAYMENT_FAILED": "결제를 완료할 수 없습니다. 다시 시도해 주세요.",
@@ -86,5 +89,10 @@
   "image_dimensions_too_large": "이미지의 픽셀 수가 너무 많습니다. 한 변이 {max_side}픽셀 이하이고 {max_megapixels}메가픽셀 이하인 이미지를 사용하세요.",
   "STAFF_ROLE_EXCEEDS_ACCESS": "이 역할에는 회원님에게 없는 권한이 포함되어 있습니다. 소유자에게 요청하세요.",
   "manager_required": "이 항목을 빼려면 매니저에게 요청하세요",
+  "online_checkout_in_progress": "손님이 지금 이 계산서를 온라인으로 결제하고 있습니다. 결제가 끝날 때까지 기다리거나 몇 분 후 다시 시도하세요. USDC 결제는 최대 30분이 걸릴 수 있습니다.",
+  "delivery_moved": "이 배달의 계산서가 같은 순간에 다른 테이블로 옮겨졌습니다. 변경된 내용은 없습니다. 다시 시도하세요.",
+  "pin_not_set": "먼저 본인의 PIN을 설정하세요",
+  "owner_required": "소유자만 할 수 있습니다",
+  "own_request": "소유자나 다른 매니저가 승인해야 합니다",
   "order_bill_not_open": "계산서가 이미 결제되었거나 마감되었습니다. 이 주문을 취소하고 새 계산서에 입력하세요."
 }

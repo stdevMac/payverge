@@ -2,6 +2,7 @@ package services
 
 import (
 	"fmt"
+	"net/url"
 	"strings"
 
 	"github.com/stdevmac/payverge/backend/internal/config"
@@ -14,6 +15,14 @@ import (
 // Production refuses to boot without one, so links are never blank there.
 func publicSiteBaseURL() string {
 	return config.PublicURL()
+}
+
+// deliveryGuestURL is the guest's page of an order (leaf "track" or "pay") in
+// the language the order was placed in. An email is often opened on a device
+// without the guest's language cookie, where the page would be in English.
+func deliveryGuestURL(delivery *database.DeliveryOrder, business *database.Business, leaf string) string {
+	page := fmt.Sprintf("%s/delivery/%s/%s", publicSiteBaseURL(), url.PathEscape(delivery.DeliveryNumber), leaf)
+	return WithLangParam(page, ResolveBookingLanguage(delivery.CustomerLocale, business))
 }
 
 // NotificationLocale identifies the language a notification is rendered in.
@@ -76,6 +85,25 @@ func businessNotificationLocale(business *database.Business) NotificationLocale 
 	return LocaleEN
 }
 
+// Reasons the server writes for itself when nobody gave one. They are in the
+// history, and never in a message to the guest.
+const (
+	deliveryReasonStatusUpdate = "cancelled via status update"
+	deliveryReasonFailed       = "delivery failed"
+	deliveryReasonExpired      = "payment window expired"
+)
+
+// GuestCancellationReason is the reason a guest may read, or "". The guest page
+// has its own words for an order that was not paid in time.
+func GuestCancellationReason(reason string) string {
+	switch reason = strings.TrimSpace(reason); reason {
+	case deliveryReasonStatusUpdate, deliveryReasonFailed, database.CancelReasonBillClosed:
+		return ""
+	default:
+		return reason
+	}
+}
+
 type notificationTemplates struct {
 	driverAssignedTitle     string
 	driverAssignedBody      string
@@ -88,6 +116,8 @@ type notificationTemplates struct {
 	cancelledTitle          string
 	cancelledBody           string
 	cancelledBodyWithReason string
+	failedTitle             string
+	failedBody              string
 
 	newDeliveryTitle    string
 	newDeliveryBodyFmt  string
@@ -95,6 +125,8 @@ type notificationTemplates struct {
 	opsAssignedBodyFmt  string
 	opsCancelledTitle   string
 	opsCancelledBodyFmt string
+	opsFailedTitle      string
+	opsFailedBodyFmt    string
 }
 
 var notificationTemplatesByLocale = map[NotificationLocale]notificationTemplates{
@@ -110,6 +142,8 @@ var notificationTemplatesByLocale = map[NotificationLocale]notificationTemplates
 		cancelledTitle:          "Delivery Cancelled",
 		cancelledBody:           "Your delivery has been cancelled.",
 		cancelledBodyWithReason: "Your delivery has been cancelled. Reason: %s",
+		failedTitle:             "Delivery not completed",
+		failedBody:              "We could not deliver your order.",
 
 		newDeliveryTitle:    "New Delivery Order",
 		newDeliveryBodyFmt:  "New delivery order %s from %s to %s.",
@@ -117,6 +151,8 @@ var notificationTemplatesByLocale = map[NotificationLocale]notificationTemplates
 		opsAssignedBodyFmt:  "Driver assigned to delivery %s for customer %s.",
 		opsCancelledTitle:   "Delivery Cancelled",
 		opsCancelledBodyFmt: "Delivery %s for %s has been cancelled.",
+		opsFailedTitle:      "Delivery not completed",
+		opsFailedBodyFmt:    "Delivery %s for %s could not be delivered.",
 	},
 	LocaleES: {
 		driverAssignedTitle:     "Repartidor asignado",
@@ -130,6 +166,8 @@ var notificationTemplatesByLocale = map[NotificationLocale]notificationTemplates
 		cancelledTitle:          "Entrega cancelada",
 		cancelledBody:           "Tu entrega ha sido cancelada.",
 		cancelledBodyWithReason: "Tu entrega ha sido cancelada. Motivo: %s",
+		failedTitle:             "No se pudo entregar",
+		failedBody:              "No pudimos entregar tu pedido.",
 
 		newDeliveryTitle:    "Nuevo pedido de entrega",
 		newDeliveryBodyFmt:  "Nuevo pedido de entrega %s de %s a %s.",
@@ -137,6 +175,8 @@ var notificationTemplatesByLocale = map[NotificationLocale]notificationTemplates
 		opsAssignedBodyFmt:  "Repartidor asignado a la entrega %s para el cliente %s.",
 		opsCancelledTitle:   "Entrega cancelada",
 		opsCancelledBodyFmt: "La entrega %s para %s ha sido cancelada.",
+		opsFailedTitle:      "No se pudo entregar",
+		opsFailedBodyFmt:    "No se pudo entregar el pedido %s para %s.",
 	},
 }
 
@@ -156,7 +196,8 @@ func isGuestVisibleStatus(status database.DeliveryStatus) bool {
 		database.DeliveryStatusPickedUp,
 		database.DeliveryStatusNearby,
 		database.DeliveryStatusDelivered,
-		database.DeliveryStatusCancelled:
+		database.DeliveryStatusCancelled,
+		database.DeliveryStatusFailed:
 		return true
 	default:
 		return false
@@ -178,10 +219,12 @@ func localizedGuestMessage(status database.DeliveryStatus, reason string, locale
 	case database.DeliveryStatusDelivered:
 		return t.deliveredTitle, t.deliveredBody, true
 	case database.DeliveryStatusCancelled:
-		if strings.TrimSpace(reason) != "" {
+		if reason = GuestCancellationReason(reason); reason != "" && reason != deliveryReasonExpired {
 			return t.cancelledTitle, fmt.Sprintf(t.cancelledBodyWithReason, reason), true
 		}
 		return t.cancelledTitle, t.cancelledBody, true
+	case database.DeliveryStatusFailed:
+		return t.failedTitle, t.failedBody, true
 	default:
 		return "", "", false
 	}
@@ -197,8 +240,11 @@ func localizedOpsDriverAssignedMessage(deliveryNumber, customerName string, loca
 	return t.opsAssignedTitle, fmt.Sprintf(t.opsAssignedBodyFmt, deliveryNumber, customerName)
 }
 
-func localizedOpsCancellationMessage(deliveryNumber, customerName string, locale NotificationLocale) (title, body string) {
+func localizedOpsCancellationMessage(status database.DeliveryStatus, deliveryNumber, customerName string, locale NotificationLocale) (title, body string) {
 	t := templatesFor(locale)
+	if status == database.DeliveryStatusFailed {
+		return t.opsFailedTitle, fmt.Sprintf(t.opsFailedBodyFmt, deliveryNumber, customerName)
+	}
 	return t.opsCancelledTitle, fmt.Sprintf(t.opsCancelledBodyFmt, deliveryNumber, customerName)
 }
 

@@ -172,4 +172,76 @@ describe("GuestBillSplitPanel payment errors", () => {
       "1.25",
     );
   });
+
+  it("explains why a share cannot be given back while its payment is on its way", async () => {
+    const now = new Date();
+    (SplittingAPI.createSplitHold as jest.Mock).mockResolvedValue({
+      success: true,
+      share: {
+        id: 12,
+        display_name: "Jane",
+        mode: "custom",
+        amount: asDollars(12.5),
+        amount_cents: 1250,
+        status: "held",
+      },
+      state: {
+        bill_number: "B42",
+        status: "open",
+        total_amount: asDollars(50),
+        total_cents: 5000,
+        paid_amount: asDollars(0),
+        paid_cents: 0,
+        held_amount: asDollars(12.5),
+        held_cents: 1250,
+        available_amount: asDollars(37.5),
+        available_cents: 3750,
+        updated_at: now.toISOString(),
+        shares: [],
+      },
+    });
+    (SplittingAPI.releaseHeldShare as jest.Mock)
+      .mockRejectedValueOnce({
+        response: { status: 409, data: { code: "online_checkout_in_progress" } },
+      })
+      .mockRejectedValueOnce(new Error("offline"));
+    render(
+      <GuestBillSplitPanel
+        billId={1}
+        billToken="B42"
+        businessId={2}
+        businessName="Test Resto"
+        businessAddress="0xsettlement"
+        tipAddress="0xtip"
+        tableCode="T1"
+        remainingAmount={asDollars(50)}
+        defaultCurrency="USD"
+        displayCurrency="USD"
+        items={[]}
+        onPaymentComplete={jest.fn()}
+        onBillRefresh={jest.fn()}
+      />,
+    );
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Split Bill" }));
+    await user.click(screen.getByRole("button", { name: "Pay a custom amount" }));
+    await user.type(screen.getByLabelText("Amount"), "12.50");
+    await user.click(screen.getByRole("button", { name: "Hold my share" }));
+    const giveBack = await screen.findByRole("button", {
+      name: "Release my share",
+    });
+    await user.click(giveBack);
+    await waitFor(() =>
+      expect(toastErrors).toEqual(["bill.splitReleasePaymentOnItsWay"]),
+    );
+    // The share is still the guest's own, and the button still works.
+    await waitFor(() => expect(giveBack).toBeEnabled());
+    await user.click(giveBack);
+    await waitFor(() =>
+      expect(toastErrors).toEqual([
+        "bill.splitReleasePaymentOnItsWay",
+        "bill.splitReleaseFailed",
+      ]),
+    );
+  });
 });

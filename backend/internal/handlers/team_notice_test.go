@@ -167,7 +167,8 @@ func TestCoverageDecisionsTellEveryoneInvolved(t *testing.T) {
 	}
 	start := time.Now().UTC().Add(48 * time.Hour)
 	shift := func(id uint, staff *uint, status string) {
-		require.NoError(t, g.Create(&database.Shift{ID: id, BusinessID: 1, ScheduleID: 1, PositionID: 9, StaffID: staff, Status: status, Published: true, StartsAt: start, EndsAt: start.Add(4 * time.Hour), CreatedByStaffID: 1}).Error)
+		at := start.AddDate(0, 0, int(id)-10) // each on its own day, so nobody is double-booked
+		require.NoError(t, g.Create(&database.Shift{ID: id, BusinessID: 1, ScheduleID: 1, PositionID: 9, StaffID: staff, Status: status, Published: true, StartsAt: at, EndsAt: at.Add(4 * time.Hour), CreatedByStaffID: 1}).Error)
 	}
 	swap := func(id, shiftID uint, kind string, acceptor *uint) {
 		require.NoError(t, g.Create(&database.ShiftSwapRequest{ID: id, BusinessID: 1, ShiftID: shiftID, RequestingStaffID: ana, AcceptingStaffID: acceptor, Kind: kind, Status: database.SwapStatusPendingApproval}).Error)

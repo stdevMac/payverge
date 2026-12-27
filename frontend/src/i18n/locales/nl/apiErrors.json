@@ -6,6 +6,7 @@
   "AUTH_SESSION_UNKNOWN": "Deze sessie is niet meer actief. Meld je opnieuw aan.",
   "AUTH_FORBIDDEN": "Je hebt geen toegang tot deze actie.",
   "DEMO_MODE_FORBIDDEN": "Deze actie is uitgeschakeld in de openbare demo. Installeer je eigen Payverge om deze te gebruiken; de demo wordt elke nacht teruggezet.",
+  "DEMO_MODE_RATE_LIMITED": "De openbare demo beperkt hoe snel één bezoeker wijzigingen kan maken. Wacht een minuut en probeer het opnieuw.",
   "AUTH_NOT_ADMIN": "Beheerderstoegang is vereist.",
   "AUTH_INSUFFICIENT_ROLE": "Je rol staat deze actie niet toe.",
   "AUTH_INVALID_CREDENTIALS": "Ongeldig e-mailadres of wachtwoord.",
@@ -34,6 +35,8 @@
   "delivery_requires_zone_or_partner": "Schakel minstens één actieve zone of externe partnerlink in voor deze afhandelingsmodus.",
   "delivery_zone_priority_invalid": "Zoneprioriteit moet 1 of hoger zijn.",
   "delivery_zone_priority_duplicate": "Twee actieve zones delen dezelfde prioriteit. Geef elke zone een unieke prioriteit.",
+  "delivery_zone_removed": "Een zone die u hebt gewijzigd, is in een ander venster verwijderd. Verwijder deze ook hier of herlaad de pagina.",
+  "partner_links_too_many": "In een ander venster is een partnerlink toegevoegd en er zijn er maximaal 5 mogelijk. Verwijder er hier een of herlaad de pagina.",
   "delivery_zone_estimated_time_invalid": "Geschatte bezorgtijd van de zone moet groter zijn dan nul.",
   "delivery_hours_invalid": "Bezorguren moeten het 24-uursformaat HH:MM gebruiken.",
   "PAYMENT_FAILED": "De betaling kon niet worden voltooid. Probeer het opnieuw.",
@@ -86,5 +89,10 @@
   "image_dimensions_too_large": "Deze afbeelding heeft te veel pixels. Gebruik er een van maximaal {max_side} pixels per zijde en {max_megapixels} megapixels.",
   "STAFF_ROLE_EXCEEDS_ACCESS": "Deze rol bevat rechten die je niet hebt. Vraag de eigenaar om dit te doen.",
   "manager_required": "Vraag een manager om dit te verwijderen",
+  "online_checkout_in_progress": "Een gast betaalt deze rekening nu online. Wacht op die betaling of probeer het over een paar minuten opnieuw. Een USDC-betaling kan tot een half uur duren.",
+  "delivery_moved": "De rekening van deze bezorging werd op hetzelfde moment naar een andere tafel verplaatst. Er is niets gewijzigd. Probeer het opnieuw.",
+  "pin_not_set": "Stel eerst je eigen pincode in",
+  "owner_required": "Alleen de eigenaar kan dit doen",
+  "own_request": "De eigenaar of een andere manager moet dit goedkeuren",
   "order_bill_not_open": "De rekening is al betaald of gesloten. Annuleer deze bestelling en voer deze in op een nieuwe rekening."
 }

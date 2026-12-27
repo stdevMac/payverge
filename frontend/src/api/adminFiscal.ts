@@ -15,6 +15,8 @@ export interface FiscalJobRow {
   /** Display name joined from businesses (Task 15). Prefer over raw #id. */
   business_name?: string;
   bill_id: number;
+  /** The number the venue sees on the bill. */
+  bill_display_number?: number | null;
   action: string;
   status: string;
   attempts: number;

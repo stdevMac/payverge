@@ -45,6 +45,7 @@
     "permissionsMissing": "A la conexión de Mercado Pago le faltan permisos de tienda. Pide al dueño que la vuelva a conectar en Pagos y apps.",
     "rejected": "Mercado Pago rechazó este cobro. Revisa la cuenta de Mercado Pago e intenta de nuevo.",
     "chargeInProgress": "Se está enviando otro cobro para esta cuenta. Espera unos segundos e intenta de nuevo.",
+    "guestPayingOnline": "Un cliente está pagando esta cuenta con USDC y este cobro no deja lugar para ese pago. Espéralo, puede tardar hasta media hora, o cobra menos.",
     "amountTooSmall": "El monto es demasiado bajo para cobrarlo en esta moneda.",
     "balanceChanged": "El saldo de la cuenta cambió. Revisa el monto e intenta de nuevo.",
     "currencyMismatch": "Esta cuenta de Mercado Pago cobra en una moneda distinta a la del negocio. Pide al dueño que revise la moneda en Configuración.",

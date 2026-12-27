@@ -5,5 +5,6 @@
   "emptySubtitle": "Cuando tu equipo pida franco, va a aparecer acá para que lo apruebes o lo rechaces.",
   "swapRow": "{name} quiere cambiar {position}",
   "giveupRow": "{name} quiere dejar {position}",
-  "claimRow": "{name} quiere el {position} libre"
+  "claimRow": "{name} quiere el {position} libre",
+  "overlapError": "Esa persona ya tiene un turno que se superpone. Aprobá de nuevo si igual querés dárselo."
 }

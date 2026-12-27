@@ -340,3 +340,31 @@ func TestGetUnpaidBills_ListsCollectionGapRemainings(t *testing.T) {
 	require.Equal(t, int64(1), resp.Data.CarriedOver, "older abandoned leftover is named")
 	require.InDelta(t, 12.0, resp.Data.CarriedOverAmount, 0.001)
 }
+
+// The list names a bill by the number staff read on it. The ids of two venues
+// share one counter, so an id can be the number of another bill.
+func TestGetUnpaidBills_CarriesTheBillsOwnNumber(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	setupAccountingHandlerDB(t)
+	business := createAccountingHandlerBusiness(t, "0xUnpaidNumbers")
+	at := time.Date(2026, 5, 10, 12, 0, 0, 0, time.UTC)
+	numbered := createUnpaidTestBill(t, business.ID, 1, 90_00, 0, database.BillStatusClosed, at)
+	require.NoError(t, database.GetDB().Model(numbered).UpdateColumn("display_number", 23).Error)
+	unnumbered := createUnpaidTestBill(t, business.ID, 2, 40_00, 0, database.BillStatusClosed, at)
+
+	w := performAccountingRequest(t, unpaidBillsRouter(t, "0xUnpaidNumbers"), http.MethodGet,
+		fmt.Sprintf("/inside/businesses/%d/accounting/unpaid-bills?start=2026-05-01&end=2026-05-31", business.ID), nil)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var resp struct {
+		Data struct {
+			Bills []map[string]any `json:"bills"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+	require.Len(t, resp.Data.Bills, 2)
+	require.EqualValues(t, numbered.ID, resp.Data.Bills[0]["id"])
+	require.EqualValues(t, 23, resp.Data.Bills[0]["display_number"])
+	require.Equal(t, numbered.BillNumber, resp.Data.Bills[0]["bill_number"])
+	require.NotContains(t, resp.Data.Bills[1], "display_number")
+	require.Equal(t, unnumbered.BillNumber, resp.Data.Bills[1]["bill_number"])
+}

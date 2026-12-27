@@ -9,12 +9,15 @@ import {
   guestReservationAPI,
   type PublicReservationDetailsResponse,
 } from "@/api/reservations";
+import { useInstance } from "@/hooks/useInstance";
+import { siteNameOf } from "@/lib/instance/instanceInfo";
 import { getRouteParam } from "@/utils/nextRouteParams";
 import {
   presentGuestReservationLoadError,
   type GuestReservationLoadMessageKey,
 } from "@/lib/guestReservationErrors";
 import { GuestTranslationProvider, GUEST_SUPPORTED_LANGUAGES, useGuestTranslation } from "@/i18n/GuestTranslationProvider";
+import { guestVenuePath } from "@/lib/guestVenuePath";
 import { resolveReservationInitialLanguage } from "@/lib/reservationLocale";
 import { guestReservationCancelPath } from "@/lib/guestReservationPaths";
 import {
@@ -33,10 +36,6 @@ function formatReservationTime(
     return "";
   }
   return formatBusinessDateTime(value, locale, timeZone ?? null, DATE_LONG);
-}
-
-function getBusinessHref(customUrl?: string) {
-  return customUrl ? `/b/${customUrl}` : "/";
 }
 
 function getStatusColor(status: string) {
@@ -65,6 +64,7 @@ function ReservationDetailsView() {
   const lastLoadedCodeRef = useRef("");
   const { t, currentLanguage, setLanguage } = useGuestTranslation();
   const locale = currentLanguage ?? "en";
+  const siteName = siteNameOf(useInstance().instance);
   const langQuery = searchParams?.get("lang");
 
   const [viewState, setViewState] = useState<ViewState>("loading");
@@ -90,7 +90,10 @@ function ReservationDetailsView() {
 
     async function loadReservation() {
       try {
-        const response = await guestReservationAPI.getReservation(confirmationCode);
+        const response = await guestReservationAPI.getReservation(
+          confirmationCode,
+          langQuery ? resolveReservationInitialLanguage(langQuery) : undefined,
+        );
         setDetails(response);
         // Prefer ?lang= (email deep link). Otherwise adopt the language stored
         // on the reservation row so confirmation chrome stays localized even
@@ -111,13 +114,13 @@ function ReservationDetailsView() {
   }, [confirmationCode, langQuery, setLanguage]);
 
   const reservation = details?.reservation;
-  const businessHref = getBusinessHref(details?.business_custom_url);
   const langForLinks =
     langQuery && langQuery in GUEST_SUPPORTED_LANGUAGES
       ? langQuery
       : reservation?.language && reservation.language in GUEST_SUPPORTED_LANGUAGES
         ? reservation.language
         : locale;
+  const businessHref = guestVenuePath(details?.business_custom_url, langForLinks);
 
   let title: string;
   let message: string;
@@ -148,7 +151,10 @@ function ReservationDetailsView() {
             <div className="space-y-3 text-center">
               <p className="text-xs uppercase tracking-[0.3em] text-brand">
                 {details?.business_name ||
-                  t("reservationConfirmation.brandHeading")}
+                  t("reservationConfirmation.brandHeading").replace(
+                    "Payverge",
+                    () => siteName,
+                  )}
               </p>
               <h1 className="font-title text-3xl text-stone-900">{title}</h1>
               <p className="text-sm text-stone-600">{message}</p>
@@ -312,7 +318,7 @@ function ReservationDetailsView() {
               </>
             ) : viewState !== "loading" ? (
               <div className="flex justify-center">
-                <Button as={Link} href="/" variant="bordered">
+                <Button as={Link} href={guestVenuePath(undefined, langForLinks)} variant="bordered">
                   {t("reservationConfirmation.returnHomeCta")}
                 </Button>
               </div>

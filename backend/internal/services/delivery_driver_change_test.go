@@ -96,6 +96,41 @@ func TestAssignDriver_ReplacesTheCurrentDriver(t *testing.T) {
 	}
 }
 
+// Staff can move an order on without a driver and enter who took it later. The
+// order goes on as it is, and the guest is not told about a driver again.
+func TestAssignDriver_NamesTheDriverOfAnOrderOnItsWay(t *testing.T) {
+	for _, status := range []database.DeliveryStatus{
+		database.DeliveryStatusPickedUp, database.DeliveryStatusInTransit, database.DeliveryStatusNearby,
+	} {
+		t.Run(string(status), func(t *testing.T) {
+			db := setupHospitalityServiceTestDB(t)
+			mail := &mockNotificationDispatcher{}
+			svc := NewDeliveryService(db, newTestNotificationManager(mail))
+			businessID := createTestHospitalityBusiness(t, db, t.Name()).ID
+			_, _, delivery := seedDeliveryTripleWithEmail(t, svc, businessID, 1000)
+			driver := seedFreeDriver(t, svc, businessID, "Nico")
+			pickedUp := time.Now().UTC().Add(-10 * time.Minute).Truncate(time.Second)
+			require.NoError(t, db.Model(&database.DeliveryOrder{}).Where("id = ?", delivery.ID).
+				Updates(map[string]interface{}{"status": status, "actual_pickup_time": pickedUp}).Error)
+
+			require.NoError(t, svc.AssignDriverByBusiness(businessID, delivery.ID, driver.ID, nil, "staff:7"))
+
+			var row database.DeliveryOrder
+			require.NoError(t, db.First(&row, delivery.ID).Error)
+			require.Equal(t, driver.ID, *row.DriverID)
+			require.Equal(t, status, row.Status)
+			require.True(t, row.ActualPickupTime.Equal(pickedUp))
+			require.NoError(t, db.First(&driver, driver.ID).Error)
+			require.Equal(t, delivery.ID, *driver.CurrentDeliveryID)
+			require.Equal(t, database.DriverStatusBusy, driver.Status)
+			guestTitle, _, _ := localizedGuestMessage(database.DeliveryStatusAssigned, "", LocaleEN)
+			for _, sent := range mail.notifications {
+				require.NotEqual(t, guestTitle, sent.Title)
+			}
+		})
+	}
+}
+
 func TestAssignDriver_RefusesAReplacementThatIsOutOfDate(t *testing.T) {
 	svc, businessID := newDeliveryTestService(t)
 	_, _, delivery := seedDeliveryTriple(t, svc, businessID)

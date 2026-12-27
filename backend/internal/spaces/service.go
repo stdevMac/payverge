@@ -687,8 +687,8 @@ func reconcileDraft(space *database.RestaurantSpace) (doc *LayoutDocument, inact
 			}
 		}
 		if wasPublished && tbl.MaxCapacity != nil && pub.MaxCapacity != nil && *tbl.MaxCapacity == *pub.MaxCapacity &&
-			row.Capacity > 0 && min(row.Capacity, 99) != *tbl.MaxCapacity {
-			seats := min(row.Capacity, 99)
+			row.Capacity > 0 && min(row.Capacity, MaxTableSeats) != *tbl.MaxCapacity {
+			seats := min(row.Capacity, MaxTableSeats)
 			tbl.MaxCapacity, tbl.VisibleSeatCount = &seats, &seats
 			if tbl.MinCapacity != nil && *tbl.MinCapacity > seats {
 				tbl.MinCapacity = &seats

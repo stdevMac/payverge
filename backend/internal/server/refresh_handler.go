@@ -84,6 +84,7 @@ func RefreshToken(c *gin.Context) {
 	// Read the session's Provider field to determine which Generate function to call
 	var newToken string
 	var tokenErr error
+	var activeStaff *database.Staff
 
 	switch sess.Provider {
 	case "email", "google", "register", "demo":
@@ -207,6 +208,7 @@ func RefreshToken(c *gin.Context) {
 				return
 			}
 			newToken, tokenErr = GenerateStaffToken(&staff, sess.ID)
+			activeStaff = &staff
 		} else {
 			_ = session.GlobalStore.RevokeWithReason(sess.ID, session.RevocationReasonInvalidSession)
 			RespondWithError(c, http.StatusUnauthorized, ErrCodeTokenInvalid, "Invalid staff session")
@@ -273,6 +275,12 @@ func RefreshToken(c *gin.Context) {
 		outcome = metrics.RefreshOutcomeRotated
 		RespondWithError(c, http.StatusUnauthorized, ErrCodeRefreshRotated, "Refresh token already rotated")
 		return
+	}
+
+	// Someone who stays signed in must still count as active. Once a day is
+	// enough, so a refresh does not cost a write.
+	if activeStaff != nil && (activeStaff.LastLoginAt == nil || time.Since(*activeStaff.LastLoginAt) > 24*time.Hour) {
+		recordStaffSignIn(activeStaff.ID)
 	}
 
 	// Set new cookies

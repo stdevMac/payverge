@@ -995,7 +995,7 @@ export default function DirectorConsoleDashboard({
               <select
                 id="dc-thread-select"
                 aria-label={t("threadsAria") || "Threads"}
-                className="flex-1 rounded-lg border border-warm-200 bg-white px-3 py-2 text-body-sm text-ink-800"
+                className="min-w-0 flex-1 rounded-lg border border-warm-200 bg-white px-3 py-2 text-body-sm text-ink-800"
                 value={selectedThreadId ?? ""}
                 onChange={(e) => {
                   const value = e.target.value;
@@ -1016,6 +1016,7 @@ export default function DirectorConsoleDashboard({
               <Button
                 size="sm"
                 variant="flat"
+                className="shrink-0"
                 startContent={<Plus className="w-3 h-3" />}
                 onPress={handleStartNewChat}
               >

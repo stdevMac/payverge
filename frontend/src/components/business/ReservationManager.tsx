@@ -90,10 +90,14 @@ import {
   mergeReservationBooks,
   nextUpcomingArrival,
   operatingWindowResolver,
+  recommendedTables,
   reservationErrorMessage,
   reservationWallTimeToISO,
 } from "./reservationFormHelpers";
-import { reservationDisplayStatus } from "./reservations/reservationArrivalClock";
+import {
+  reservationDisplayStatus,
+  reservationInstant,
+} from "./reservations/reservationArrivalClock";
 import DashboardLockedTabView from "./DashboardLockedTabView";
 import ReservationApprovalQueue from "./ReservationApprovalQueue";
 import ReservationToggle, { useReservationStatus } from "./ReservationToggle";
@@ -695,6 +699,7 @@ export default function ReservationManager({
     // not the setter itself, so it has to be declared — it is memoized with an
     // empty dep list, so this stays referentially stable.
     (event: React.ChangeEvent<HTMLSelectElement>) => {
+      if (!event.target.value) return;
       setReservationPage(1);
       setDateFilter(event.target.value);
     },
@@ -703,6 +708,7 @@ export default function ReservationManager({
 
   const handleStatusFilterChange = useCallback(
     (event: React.ChangeEvent<HTMLSelectElement>) => {
+      if (!event.target.value) return;
       setReservationPage(1);
       setStatusFilter(event.target.value);
     },
@@ -1121,6 +1127,13 @@ export default function ReservationManager({
     }
   }, [canLoadReservations, loadPagedReservations, needsPagedReservations]);
 
+  // The booking on screen in the details window, for answers that arrive later.
+  const openReservationId = isViewOpen ? selectedReservation?.id : undefined;
+  const openReservationIdRef = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    openReservationIdRef.current = openReservationId;
+  }, [openReservationId]);
+
   const refreshReservationState = useCallback(
     async (reservationId?: number) => {
       const loaders: Promise<unknown>[] = [];
@@ -1136,13 +1149,16 @@ export default function ReservationManager({
         loaders.push(loadPagedReservations());
       }
       await Promise.all(loaders);
-      if (reservationId && isViewOpen) {
+      if (reservationId && openReservationIdRef.current === reservationId) {
         try {
           const detailedReservation = await reservationAPI.getReservation(
             businessId,
             reservationId,
           );
-          setSelectedReservation(detailedReservation);
+          // It may have been closed, or another one opened, in the meantime.
+          if (openReservationIdRef.current === reservationId) {
+            setSelectedReservation(detailedReservation);
+          }
         } catch (error) {
           console.error("Failed to refresh selected reservation:", error);
         }
@@ -1150,7 +1166,6 @@ export default function ReservationManager({
     },
     [
       businessId,
-      isViewOpen,
       loadCompleteReservations,
       loadTodayStats,
       loadUpcomingKpiReservations,
@@ -1225,7 +1240,10 @@ export default function ReservationManager({
         event.type === "reservation.new" ||
         event.type === "reservation.updated"
       ) {
-        scheduleReservationRefresh();
+        const openId = openReservationIdRef.current;
+        scheduleReservationRefresh(
+          openId != null && event.data?.id === openId ? openId : undefined,
+        );
       }
     },
     [scheduleReservationRefresh],
@@ -1243,7 +1261,7 @@ export default function ReservationManager({
         clearTimeout(sseTrailingTimerRef.current);
         sseTrailingTimerRef.current = null;
       }
-      scheduleReservationRefresh();
+      scheduleReservationRefresh(openReservationIdRef.current);
     },
   });
 
@@ -1360,15 +1378,6 @@ export default function ReservationManager({
       setActionLoadingId(null);
     }
   };
-
-  const getRecommendedTables = useCallback(
-    (partySize: number) =>
-      [...tables]
-        .filter((table) => table.capacity >= partySize)
-        .sort((left, right) => left.capacity - right.capacity)
-        .slice(0, 4),
-    [tables],
-  );
 
   const handleCreateReservation = async () => {
     if (!reservationCaps.canCreate) return;
@@ -1941,6 +1950,63 @@ export default function ReservationManager({
     tableOptionsRefreshVersion,
   ]);
 
+  // The open booking asks the server which tables are free: the board may hold
+  // only a part of the day's bookings.
+  const detailSlot =
+    isViewOpen &&
+    reservationCaps.canEdit &&
+    selectedReservation &&
+    !selectedReservation.table_id &&
+    ["pending", "confirmed", "waitlist"].includes(selectedReservation.status)
+      ? selectedReservation
+      : null;
+  const detailSlotId = detailSlot?.id;
+  const detailSlotTime = detailSlot?.reservation_time;
+  const detailSlotDuration = detailSlot?.duration;
+  const detailSlotPartySize = detailSlot?.party_size;
+  const detailSlotKey = [
+    detailSlotId,
+    detailSlotTime,
+    detailSlotDuration,
+    detailSlotPartySize,
+  ].join("|");
+  const [detailTableOptions, setDetailTableOptions] = useState<{
+    slot: string;
+    /** null: the read failed. */
+    options: ReservationTableOption[] | null;
+  } | null>(null);
+  useEffect(() => {
+    if (!detailSlotId || !detailSlotTime || !detailSlotPartySize) return;
+    let current = true;
+    const answer = (options: ReservationTableOption[] | null) => {
+      if (current) setDetailTableOptions({ slot: detailSlotKey, options });
+    };
+    reservationAPI
+      .getTableOptions(businessId, {
+        reservationTime: reservationInstant(
+          detailSlotTime,
+          businessTimezone,
+        ).toISOString(),
+        duration: detailSlotDuration || 120,
+        partySize: detailSlotPartySize,
+        excludeReservationId: detailSlotId,
+      })
+      .then((response) => answer(response.tables))
+      .catch(() => answer(null));
+    return () => {
+      current = false;
+    };
+  }, [
+    businessId,
+    businessTimezone,
+    detailSlotDuration,
+    detailSlotId,
+    detailSlotKey,
+    detailSlotPartySize,
+    detailSlotTime,
+    tableOptionsRefreshVersion,
+  ]);
+
   // Client-side only for derived attention chips (next2hours / no_show_risk /
   // needs_table). Text search is server-side via `q` on the paged path; when
   // a derived filter forces complete hydrate, we still apply derived chips
@@ -2217,16 +2283,52 @@ export default function ReservationManager({
     { key: "no_show_risk", label: t("attention.noShowRisk") },
   ];
 
+  const suggestedTables = (
+    reservation: Pick<CreateReservationRequest, "party_size" | "table_id">,
+    booking?: Reservation,
+  ): Array<Pick<TableType, "id" | "name" | "capacity">> => {
+    if (booking && booking.id === detailSlotId) {
+      // The open booking has the answer of the server. Until it is there,
+      // suggest nothing.
+      if (detailTableOptions?.slot !== detailSlotKey) return [];
+      if (detailTableOptions.options) {
+        return recommendedTables(
+          detailTableOptions.options.filter((option) => option.recommended),
+          reservation.party_size,
+        );
+      }
+    }
+    let start: Date;
+    try {
+      start = booking
+        ? reservationInstant(booking.reservation_time, businessTimezone)
+        : wallTimeToInstant(formData.reservation_time, entryTimezone);
+    } catch {
+      return recommendedTables(tables, reservation.party_size);
+    }
+    return recommendedTables(tables, reservation.party_size, {
+      start,
+      durationMinutes:
+        (booking ?? formData).duration ||
+        reservationSettings?.default_duration ||
+        120,
+      bufferMinutes: reservationSettings?.service_buffer_minutes ?? 0,
+      reservations: arrivalBooks,
+      excludeReservationId:
+        booking?.id ?? (isEditOpen ? selectedReservation?.id : undefined),
+      businessTimeZone: businessTimezone,
+    });
+  };
+
   const renderRecommendedTableButtons = (
     reservation: Pick<CreateReservationRequest, "party_size" | "table_id">,
     booking?: Reservation,
   ) => {
-    const recommendedTables = getRecommendedTables(reservation.party_size);
     if (booking && !reservationCaps.canEdit) {
       return null;
     }
-
-    if (recommendedTables.length === 0) {
+    const suggested = suggestedTables(reservation, booking);
+    if (suggested.length === 0) {
       return null;
     }
 
@@ -2236,7 +2338,7 @@ export default function ReservationManager({
           {t("recommendedTables")}
         </p>
         <div className="flex flex-wrap gap-2">
-          {recommendedTables.map((table) => {
+          {suggested.map((table) => {
             const selected = reservation.table_id === table.id;
             return (
               <Button
@@ -3454,6 +3556,7 @@ export default function ReservationManager({
           }}
           t={t}
           getStatusLabel={getStatusLabel}
+          displayStatusFor={displayStatusFor}
           formatDateTime={formatDateTime}
           canEdit={reservationCaps.canEdit}
           canDelete={reservationCaps.canDelete}

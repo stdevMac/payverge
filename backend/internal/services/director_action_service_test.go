@@ -1005,3 +1005,31 @@ func TestPriceProposals_WholeUnitCurrencyAppliesPreviewedPrice(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 14.0, price())
 }
+
+// Guests pay what the cached menu says, so a price change must not wait for the
+// cache to run out.
+func TestApplyAndUndo_TheNewPriceIsChargedAtOnce(t *testing.T) {
+	db := newActionTestDB(t)
+	require.NoError(t, db.GetGorm().AutoMigrate(&database.Offer{}, &database.Bundle{}))
+	previous := pricingCacheDisabled.Swap(false)
+	t.Cleanup(func() { pricingCacheDisabled.Store(previous); ResetPricingCache() })
+	ResetPricingCache()
+	biz := seedActionTestBiz(t, db, "cache")
+	seedActionTestMenu(t, db, biz.ID)
+	proposal := seedPriceProposal(t, db, biz.ID, 1)
+	served := func() float64 {
+		_, categories, _, _, err := MenuDataForBusiness(biz.ID)
+		require.NoError(t, err)
+		return categories[0].Items[0].Price
+	}
+	require.InDelta(t, 10.0, served(), 0.001)
+
+	svc := NewDirectorActionService(db)
+	_, err := svc.Apply(context.Background(), ApplyDirectorActionInput{BusinessID: biz.ID, PublicID: proposal.PublicID, ActorUserID: 1})
+	require.NoError(t, err)
+	require.InDelta(t, 12.0, served(), 0.001, "after apply")
+
+	_, err = svc.Undo(context.Background(), UndoDirectorActionInput{BusinessID: biz.ID, PublicID: proposal.PublicID, ActorUserID: 1})
+	require.NoError(t, err)
+	require.InDelta(t, 10.0, served(), 0.001, "after undo")
+}

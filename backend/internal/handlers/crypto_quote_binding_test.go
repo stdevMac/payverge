@@ -29,7 +29,7 @@ import (
 // Any other live quote for the same wallet and amount is retired first: tests
 // that sign one amount for several bills model quotes issued one after the
 // other, and the partial unique index would (correctly) refuse two live ones.
-func persistTestCryptoQuote(tb testing.TB, billID uint, method string, exactMicrounits int64, issuedAt time.Time) *database.CryptoPaymentQuote {
+func persistTestCryptoQuote(tb testing.TB, billID uint, method string, billCents, exactMicrounits int64, issuedAt time.Time) *database.CryptoPaymentQuote {
 	tb.Helper()
 	gdb := database.GetDB()
 	if !gdb.Migrator().HasTable(&database.CryptoPaymentQuote{}) {
@@ -52,6 +52,7 @@ func persistTestCryptoQuote(tb testing.TB, billID uint, method string, exactMicr
 		BaseMicrounits:    exactMicrounits - 1,
 		OffsetMicrounits:  1,
 		ExactMicrounits:   exactMicrounits,
+		BillCents:         &billCents,
 		Status:            database.CryptoPaymentQuoteStatusActive,
 		IssuedAt:          issued,
 		ExpiresAt:         issued.Add(cryptoQuoteTTL),
@@ -473,8 +474,9 @@ func TestProcessCryptoPayment_RefusedReportOfRealTransferGoesToStaff(t *testing.
 	assert.Empty(t, f.reviewAlerts(paidBill))
 }
 
-// Staff can void or lower a bill, or take cash for it, while a guest's USDC is
-// on its way. The transfer is then not credited, and staff are asked to refund.
+// Staff can void or lower a bill, or take cash for it, when a page never reported
+// that it opened the wallet. A transfer is then not credited, and staff are asked
+// to refund.
 func TestProcessCryptoPayment_TransferForBillChangedByStaffGoesToStaff(t *testing.T) {
 	f := newPayerBindingFixture(t, "binding-staff-change")
 	require.NoError(t, database.GetDB().AutoMigrate(&database.Order{}, &database.BillHistoryEvent{}))
@@ -986,4 +988,42 @@ func TestGuestCrossChainRail_IsDisabledWithClearError(t *testing.T) {
 	// The guest gate and the operator catalog (seeded coming-soon while the
 	// rail is off) read one source, so they cannot drift apart.
 	assert.Equal(t, services.CrossChainGuestSettlementAvailable, guestCrossChainSettlementEnabled)
+}
+
+// A refused void stops new USDC payments on the bill. One that is already on
+// its way still pays it.
+func TestRefusedVoidPausesNewQuotesAndKeepsTheTransferOnItsWay(t *testing.T) {
+	f := newPayerBindingFixture(t, "binding-void-pause")
+	require.NoError(t, database.GetDB().AutoMigrate(&database.Order{}, &database.BillHistoryEvent{}))
+	bill := createPaymentRegressionBill(t, f.business.ID, 30)
+	sent, late := f.quote(bill, 30), f.quote(bill, 30)
+	tx := f.chain.send("void-pause", bindingGuestA, bindingVenueWallet, sent.USDMicrounits)
+	require.NoError(t, database.SetCryptoPaymentQuoteSubmitted(sent.QuoteID, bill.ID, true, time.Now()))
+
+	_, err := database.VoidBill(bill.ID, "staff:1", "guest left")
+	require.ErrorIs(t, err, database.ErrBillVoidPaymentOnItsWay)
+
+	router := gin.New()
+	router.POST("/guest/bill/:bill_token/crypto-quote", f.handler.IssueCryptoQuote)
+	router.POST("/guest/bill/:bill_token/crypto-quote/submitted", f.handler.ReportCryptoQuoteSubmitted)
+	for path, body := range map[string]map[string]any{
+		"":           {"amount_paid": 30},
+		"/submitted": {"quote_token": late.QuoteToken},
+	} {
+		w := performPaymentRegressionRequest(t, router, http.MethodPost, "/guest/bill/"+bill.PublicToken+"/crypto-quote"+path, body)
+		require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+		require.Contains(t, w.Body.String(), "crypto_payments_paused")
+	}
+
+	w := f.pay(bill, 30, tx, sent.QuoteToken)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var paid database.Bill
+	require.NoError(t, database.GetDB().First(&paid, bill.ID).Error)
+	require.EqualValues(t, 3000, paid.PaidAmount)
+}
+
+// Staff get the bill after the last quote is over and before a new one can be
+// issued.
+func TestCryptoQuotePauseOutlastsEveryQuote(t *testing.T) {
+	require.Greater(t, database.CryptoQuotePauseDuration, cryptoQuoteTTL+database.CryptoQuoteLateTransferGrace+10*time.Minute)
 }

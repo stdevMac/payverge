@@ -369,6 +369,18 @@ describe("ScanClient lookup error accessibility", () => {
     await expectAnnouncedError("scan.errors.notFound");
   });
 
+  it("takes the language of its address along to the table", async () => {
+    mockValidateTableCode.mockResolvedValue({ isValid: true, tableCode: "T1" });
+    window.history.replaceState(null, "", "/scan?lang=ar");
+    try {
+      render(<ScanClient />);
+      submitManualCode("T1");
+      await waitFor(() => expect(mockPush).toHaveBeenCalledWith("/t/T1?lang=ar"));
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
+  });
+
   it("announces inactive, validation-failed, and invalid-format lookups", async () => {
     const cases: Array<{ errorCode: string; key: string }> = [
       { errorCode: "inactive", key: "scan.errors.inactive" },

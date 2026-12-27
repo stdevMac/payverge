@@ -266,6 +266,7 @@ func (w *billWalk) seed(scenario billScenario) billModel {
 		}
 		require.NoError(t, w.db.Create(&row).Error)
 		w.orderIDs = append(w.orderIDs, row.ID)
+		var items []database.OrderItem
 		for i := 0; i < order.lines; i++ {
 			price := float64(order.dishes) / 100 / float64(order.lines)
 			line := database.BillItem{ID: fmt.Sprintf("%08d-0000-4000-8000-%012d", n, i), BillID: bill.ID, MenuItemID: "dish", Name: "Dish",
@@ -278,9 +279,19 @@ func (w *billWalk) seed(scenario billScenario) billModel {
 				}
 			}
 			if scenario.delivery == "" {
-				line.OrderID = &w.orderIDs[n] // guest delivery checkout does not link them
+				line.OrderID = &w.orderIDs[n]
+			} else {
+				// Guest delivery checkout did not link them up to 1.3.1. The order has
+				// the same ids.
+				items = append(items, database.OrderItem{ID: line.ID, MenuItemID: "dish", MenuItemName: "Dish", Quantity: 1,
+					Price: line.Price, Subtotal: line.Subtotal, ItemType: line.ItemType})
 			}
 			lines = append(lines, line)
+		}
+		if len(items) > 0 {
+			raw, err := json.Marshal(items)
+			require.NoError(t, err)
+			require.NoError(t, w.db.Model(&row).Update("items", string(raw)).Error)
 		}
 		model.cancelled, model.onBill = append(model.cancelled, false), append(model.onBill, true)
 	}
@@ -627,7 +638,7 @@ func walkCancelledBills(t *testing.T, db *gorm.DB) {
 func TestCancelledOrdersAndRefundsInAnyOrder(t *testing.T) {
 	db := testdb.OpenSQLite(t, &gorm.Config{Logger: logger.Discard, SkipDefaultTransaction: true})
 	require.NoError(t, db.AutoMigrate(&database.Business{}, &database.Table{}, &database.Counter{}, &database.Menu{}, &database.Offer{},
-		&database.Bill{}, &database.Order{}, &database.Payment{}, &database.AlternativePayment{}, &database.PaymentRefund{},
+		&database.Bill{}, &database.Order{}, &database.Payment{}, &database.PaymentAdjustment{}, &database.AlternativePayment{}, &database.PaymentRefund{},
 		&database.BillSplitShare{}, &database.BillHistoryEvent{}, &database.BusinessRevenueAggregate{}, &database.BusinessMilestoneEvent{},
 		&database.CustomerBusiness{}, &database.PrintJob{}, &database.CashRegisterSession{}, &database.CashRegisterMovement{},
 		&database.DeliverySettings{}, &database.DeliveryOrder{}, &database.DeliveryStatusHistory{}, &database.DeliveryDriver{},
@@ -636,7 +647,7 @@ func TestCancelledOrdersAndRefundsInAnyOrder(t *testing.T) {
 	require.NoError(t, db.Exec(`
 		CREATE TABLE IF NOT EXISTS bill_items (id TEXT PRIMARY KEY, bill_id INTEGER NOT NULL, menu_item_id TEXT DEFAULT '', name TEXT NOT NULL,
 			price REAL NOT NULL, quantity INTEGER NOT NULL, options TEXT, item_type TEXT DEFAULT 'menu_item', bundle_id INTEGER,
-			parent_bundle_id INTEGER, source_offer_id INTEGER, order_id INTEGER, subtotal REAL NOT NULL, created_at DATETIME);
+			parent_bundle_id INTEGER, source_offer_id INTEGER, discount_terms TEXT, order_id INTEGER, subtotal REAL NOT NULL, created_at DATETIME);
 		CREATE UNIQUE INDEX walk_active_table ON bills (table_id) WHERE table_id IS NOT NULL AND table_id <> 0 AND status IN ('open', 'partial');
 		CREATE UNIQUE INDEX walk_active_counter ON bills (counter_id) WHERE counter_id IS NOT NULL AND status IN ('open', 'partial');
 		CREATE UNIQUE INDEX walk_active_alert ON operational_alerts (business_id, alert_type, resource_type, resource_id) WHERE status IN ('open', 'claimed');

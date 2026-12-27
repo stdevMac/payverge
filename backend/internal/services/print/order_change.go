@@ -13,7 +13,7 @@ import (
 
 // buildOrderChangeInput renders a void or modify ticket from the bill event in
 // p.SourceID and the order in p.OrderID, both scoped to the business. The event
-// supplies the lines a void removed, since the order no longer has them; a
+// supplies what was taken off, since the order no longer has it; a
 // cancelled order keeps its lines, so those come from the order itself.
 func buildOrderChangeInput(ctx context.Context, db *gorm.DB, p EnqueueParams) (formatters.OrderChangeTicketInput, error) {
 	var none formatters.OrderChangeTicketInput
@@ -34,7 +34,7 @@ func buildOrderChangeInput(ctx context.Context, db *gorm.DB, p EnqueueParams) (f
 	var order database.Order
 	if err := db.WithContext(ctx).
 		Select("id", "business_id", "bill_id", "order_number", "items").
-		Preload("Bill", selectColumns("id", "business_id", "table_id", "counter_id", "bill_number",
+		Preload("Bill", selectColumns("id", "business_id", "table_id", "counter_id", "bill_number", "display_number",
 			"subtotal", "tax_amount", "service_fee_amount", "loyalty_discount_cents", "total_amount")).
 		Preload("Bill.Table", selectColumns("id", "name")).
 		Preload("Business", selectColumns("id", "name", "timezone")).
@@ -59,7 +59,7 @@ func buildOrderChangeInput(ctx context.Context, db *gorm.DB, p EnqueueParams) (f
 		CounterName:    place.counter,
 		DeliveryNumber: place.delivery.DeliveryNumber,
 		CustomerName:   place.delivery.CustomerName,
-		BillNumber:     order.Bill.BillNumber,
+		BillNumber:     order.Bill.Label(),
 		OrderNumber:    order.OrderNumber,
 		ChangedAt:      formatters.FormatTicketTime(p.Language, event.CreatedAt, database.ResolveBusinessLocation(&order.Business)),
 		Reason:         event.Reason,
@@ -69,8 +69,8 @@ func buildOrderChangeInput(ctx context.Context, db *gorm.DB, p EnqueueParams) (f
 	}, nil
 }
 
-// removedOrderItems returns the lines a void event took off the order, or nil for
-// an order cancellation. It fails when the event is about another order or is
+// removedOrderItems returns the lines, or the units of a line, that a void or a
+// lower quantity took off the order, or nil for an order cancellation. It fails when the event is about another order or is
 // not an order change.
 func removedOrderItems(event database.BillHistoryEvent, orderID uint) ([]database.OrderItem, error) {
 	switch event.EventType {
@@ -78,7 +78,7 @@ func removedOrderItems(event database.BillHistoryEvent, orderID uint) ([]databas
 		if event.OrderID != nil && *event.OrderID == orderID {
 			return nil, nil
 		}
-	case database.BillHistoryEventItemVoided:
+	case database.BillHistoryEventItemVoided, database.BillHistoryEventItemQtyUpdated:
 		raw, err := json.Marshal(event.Details)
 		if err != nil {
 			return nil, fmt.Errorf("read bill event %d: %w", event.ID, err)

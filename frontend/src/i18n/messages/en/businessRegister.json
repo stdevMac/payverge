@@ -22,6 +22,10 @@
         "required": "Select your country. It sets your currency and time zone.",
         "noMatch": "No country found. Check the spelling."
       },
+      "menuLanguage": {
+        "label": "Menu language",
+        "description": "The language you write your dishes in."
+      },
       "city": {
         "label": "City (optional)",
         "placeholder": "Your city"

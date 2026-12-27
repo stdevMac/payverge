@@ -85,10 +85,11 @@ type BillListRow struct {
 	CounterID  *uint  `gorm:"column:counter_id" json:"counter_id"`
 	TableName  string `gorm:"column:table_name" json:"table_name,omitempty"`
 	// CounterName is looked up for the page's counter bills, not selected.
-	CounterName string `gorm:"-" json:"counter_name,omitempty"`
-	BillNumber  string `gorm:"column:bill_number" json:"bill_number"`
-	Notes       string `gorm:"column:notes" json:"notes"`
-	Items       string `gorm:"column:items" json:"items"`
+	CounterName   string `gorm:"-" json:"counter_name,omitempty"`
+	BillNumber    string `gorm:"column:bill_number" json:"bill_number"`
+	DisplayNumber *int64 `gorm:"column:display_number" json:"display_number,omitempty"`
+	Notes         string `gorm:"column:notes" json:"notes"`
+	Items         string `gorm:"column:items" json:"items"`
 	// ItemCount counts bill_items rows (the live item store). The legacy
 	// Items JSON snapshot is empty for those bills, so list consumers must
 	// read this instead of parsing Items (audit G-03); fall back to the
@@ -394,10 +395,33 @@ func (e *PricingCurrencyInUseError) Error() string {
 // bills copy settlement_addr and tipping_addr at open time; when an owner
 // rotates a wallet those rows have to follow, and any still-active crypto quote
 // was signed for the old recipient so it is expired.
-func UpdateBusinessChanges(before, business *Business) error {
+//
+// Each underLock runs with the row as it is stored at that moment, held until
+// the save is done, for values that are merged into the stored one. It sets
+// both before and business.
+func UpdateBusinessChanges(before, business *Business, underLock ...func(stored *Business)) error {
 	settlementChanged := before.SettlementAddr != business.SettlementAddr
 	tippingChanged := before.TippingAddr != business.TippingAddr
+	openStatuses := []BillStatus{BillStatusOpen, BillStatusPartial}
 	if err := db.Transaction(func(tx *gorm.DB) error {
+		// Bills before the venue, as a payment locks them.
+		if settlementChanged || tippingChanged {
+			var openBills []uint
+			if err := tx.Model(&Bill{}).Clauses(clause.Locking{Strength: "UPDATE"}).
+				Where("business_id = ? AND status IN ?", business.ID, openStatuses).
+				Order("id").Pluck("id", &openBills).Error; err != nil {
+				return fmt.Errorf("lock open bills: %w", err)
+			}
+		}
+		if len(underLock) > 0 {
+			var stored Business
+			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&stored, business.ID).Error; err != nil {
+				return err
+			}
+			for _, merge := range underLock {
+				merge(&stored)
+			}
+		}
 		if pricingCurrency(before) != pricingCurrency(business) {
 			if err := refusePricingCurrencyInUseTx(tx, business.ID); err != nil {
 				return err
@@ -415,7 +439,6 @@ func UpdateBusinessChanges(before, business *Business) error {
 			strings.EqualFold(strings.TrimSpace(saved.SettlementAddr), strings.TrimSpace(saved.TippingAddr)) {
 			return ErrPayoutWalletsMatch
 		}
-		openStatuses := []BillStatus{BillStatusOpen, BillStatusPartial}
 		if settlementChanged {
 			if err := tx.Model(&Bill{}).
 				Where("business_id = ? AND status IN ?", business.ID, openStatuses).
@@ -473,14 +496,6 @@ func refusePricingCurrencyInUseTx(tx *gorm.DB, businessID uint) error {
 	}
 	if bills > 0 || drawers > 0 {
 		return &PricingCurrencyInUseError{OpenBills: bills, DrawerOpen: drawers > 0}
-	}
-	return nil
-}
-
-// UpdateBusinessDesignOnly persists only the design_* columns.
-func UpdateBusinessDesignOnly(business *Business) error {
-	if err := db.Model(business).Select(businessDesignColumns).Updates(business).Error; err != nil {
-		return fmt.Errorf("failed to update design settings: %w", err)
 	}
 	return nil
 }
@@ -1475,11 +1490,12 @@ func applyBillTotals(bill *Bill, items []BillItem, business *Business) {
 	}
 
 	bill.Subtotal = subtotalCents
+	taxRate, serviceFeeRate := bill.PriceRates(business)
 	var grossTotal int64
 	bill.TaxAmount, bill.ServiceFeeAmount, grossTotal = computeBillTotals(
 		bill.Subtotal,
-		business.TaxRate,
-		business.ServiceFeeRate,
+		taxRate,
+		serviceFeeRate,
 		business.DefaultCurrency,
 	)
 	// Keep TotalAmount net of any loyalty redemption already applied to this bill.
@@ -1537,6 +1553,10 @@ func createBillTx(tx *gorm.DB, bill *Bill, items []BillItem) error {
 		return fmt.Errorf("failed to generate bill public token: %w", err)
 	}
 
+	if err := keepBillRatesTx(tx, bill); err != nil {
+		return err
+	}
+
 	// Generate unique bill number if not provided
 	if bill.BillNumber == "" {
 		billNumber, err := generateUniqueBillNumber(bill.BusinessID)
@@ -1568,6 +1588,9 @@ func createBillTx(tx *gorm.DB, bill *Bill, items []BillItem) error {
 	}
 	bill.Items = string(itemsJSON)
 
+	if err := AssignBillDisplayNumberTx(tx, bill); err != nil {
+		return err
+	}
 	if err := tx.Create(bill).Error; err != nil {
 		if (bill.TableID != 0 || bill.CounterID != nil) && isActiveBillIndexViolation(err) {
 			return ErrActiveBillExists
@@ -2075,10 +2098,13 @@ func GetPublicBillByToken(token string) (*Bill, []BillItem, error) {
 			"bills.business_id",
 			"bills.table_id",
 			"bills.bill_number",
+			"bills.display_number",
 			"bills.public_token",
 			"bills.subtotal",
 			"bills.tax_amount",
 			"bills.service_fee_amount",
+			"bills.tax_rate",
+			"bills.service_fee_rate",
 			"bills.total_amount",
 			"bills.paid_amount",
 			"bills.tip_amount",
@@ -2208,6 +2234,7 @@ func GetGuestPluginCheckoutBillByToken(token string) (*Bill, *Table, error) {
 			"bills.business_id",
 			"bills.table_id",
 			"bills.bill_number",
+			"bills.display_number",
 			"bills.total_amount",
 			"bills.paid_amount",
 			"bills.status",
@@ -2303,6 +2330,33 @@ func activeBillStatusStrings() []string {
 		values = append(values, string(status))
 	}
 	return values
+}
+
+// lockBillRowTx locks the bill before the payments, requests and shares on it,
+// the order everything that settles or refunds a bill keeps. A bill that does
+// not exist is not an error here.
+func lockBillRowTx(tx *gorm.DB, billID uint) error {
+	var ids []uint
+	if err := tx.Model(&Bill{}).Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("id = ?", billID).Pluck("id", &ids).Error; err != nil {
+		return fmt.Errorf("failed to lock bill: %w", err)
+	}
+	return nil
+}
+
+// LockTableForNewBillTx is the first step of opening a bill at a table. A guest
+// who orders there locks the same row, so whoever comes second finds the bill
+// instead of failing on the index that allows one per table.
+func LockTableForNewBillTx(tx *gorm.DB, tableID uint) error {
+	if tableID == 0 {
+		return nil
+	}
+	var ids []uint
+	if err := tx.Model(&Table{}).Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("id = ?", tableID).Pluck("id", &ids).Error; err != nil {
+		return fmt.Errorf("failed to lock table for a new bill: %w", err)
+	}
+	return nil
 }
 
 func lockCounterForBillCreationTx(tx *gorm.DB, bill *Bill) error {
@@ -2479,7 +2533,9 @@ func applyBillStatusFilter(query *gorm.DB, status string) *gorm.DB {
 	if status == BillListRefunded {
 		// Starts from the few refunded payments, not from every bill. A refund
 		// made at the payment provider leaves its payment "reversed". So does a
-		// payment that failed and was made again; then nothing is missing.
+		// payment that failed and was made again; then nothing is missing. One
+		// refunded in part there stays confirmed: provider_refunded_cents tells,
+		// written as in the condition of idx_payments_provider_refunded.
 		return query.Where("bills.status IN ?", []BillStatus{BillStatusPaid, BillStatusClosed, BillStatusVoided}).
 			Where(`bills.id IN (
 				SELECT payments.bill_id FROM payments WHERE payments.status = ?
@@ -2489,6 +2545,8 @@ func applyBillStatusFilter(query *gorm.DB, status string) *gorm.DB {
 				SELECT payments.bill_id FROM payments
 				JOIN bills AS refunded_bill ON refunded_bill.id = payments.bill_id
 				WHERE payments.status = ? AND refunded_bill.paid_amount < refunded_bill.total_amount
+				UNION ALL
+				SELECT payments.bill_id FROM payments WHERE payments.provider_refunded_cents > 0
 			)`, PaymentStatusRefunded, AltPaymentStatusRefunded, PaymentStatusReversed)
 	}
 
@@ -2569,6 +2627,7 @@ func getBillListRowsByBusinessIDFilteredPaginated(businessID uint, filters BillL
 			bills.counter_id,
 			COALESCE(tables.name, '') AS table_name,
 			bills.bill_number,
+			bills.display_number,
 			bills.notes,
 			bills.items,
 			(SELECT COUNT(*) FROM bill_items WHERE bill_items.bill_id = bills.id) AS item_count,
@@ -2627,6 +2686,18 @@ func getBillListRowsByBusinessIDFilteredPaginated(businessID uint, filters BillL
 			rows[i].CounterName = names[*rows[i].CounterID]
 		}
 	}
+	var reopened []uint
+	for i := range rows {
+		if ReopenedWithoutPlace(rows[i].TableID, rows[i].CounterID, rows[i].SettledAt, rows[i].ClosedAt) {
+			reopened = append(reopened, rows[i].ID)
+		}
+	}
+	places := FormerPlaces(db, reopened)
+	for i := range rows {
+		if place := places[rows[i].ID]; place != "" {
+			rows[i].CounterName = place
+		}
+	}
 	return &PaginatedResult[BillListRow]{Data: rows, Total: total, Page: p.Page, PageSize: p.PageSize, TotalPages: totalPages}, nil
 }
 
@@ -2666,10 +2737,13 @@ func GetPublicGuestOpenBillByTableID(tableID uint) (*Bill, []BillItem, error) {
 		"bills.business_id",
 		"bills.table_id",
 		"bills.bill_number",
+		"bills.display_number",
 		"bills.public_token",
 		"bills.subtotal",
 		"bills.tax_amount",
 		"bills.service_fee_amount",
+		"bills.tax_rate",
+		"bills.service_fee_rate",
 		"bills.total_amount",
 		"bills.paid_amount",
 		"bills.tip_amount",
@@ -2728,6 +2802,7 @@ func GetOpenBillSummaryByTableID(tableID uint) (*Bill, error) {
 		"bills.business_id",
 		"bills.table_id",
 		"bills.bill_number",
+		"bills.display_number",
 		"bills.public_token",
 		"bills.total_amount",
 		"bills.paid_amount",
@@ -2780,10 +2855,11 @@ var ErrBillStale = errors.New("bill changed since it was loaded")
 // lines. Payment/status columns are not compared, so a concurrent payment does
 // not conflict with an item edit.
 func UpdateBillWithHistory(bill *Bill, items []BillItem, historyEvents []BillHistoryEvent) error {
-	return db.Transaction(func(tx *gorm.DB) error {
+	err := db.Transaction(func(tx *gorm.DB) error {
 		var current Bill
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-			Select("id", "status", "items").First(&current, bill.ID).Error; err != nil {
+			Select("id", "business_id", "table_id", "counter_id", "bill_number", "display_number", "status", "items", "total_amount", "paid_amount").
+			First(&current, bill.ID).Error; err != nil {
 			return fmt.Errorf("failed to load bill for update: %w", err)
 		}
 		// Re-check status under lock: the handler validated against a snapshot
@@ -2802,10 +2878,27 @@ func UpdateBillWithHistory(bill *Bill, items []BillItem, historyEvents []BillHis
 		if err := updateBillTx(tx, bill, items); err != nil {
 			return err
 		}
+		before := current.TotalAmount
+		current.TotalAmount = bill.TotalAmount
+		if err := keepRoomForUSDCTx(tx, &current, before, time.Now()); err != nil {
+			return err
+		}
+		if err := UpdateRefundAlertOfDearerBillTx(tx, &current, before); err != nil {
+			return err
+		}
 		written := bill.Items
 		bill.loadedItemsRaw = &written
 		return createBillHistoryEventsTx(tx, bill, historyEvents)
 	})
+	return PauseUSDCAfterRefusal(err, actorOfHistory(historyEvents))
+}
+
+// actorOfHistory names who made a change that these events describe.
+func actorOfHistory(events []BillHistoryEvent) string {
+	if len(events) == 0 {
+		return ""
+	}
+	return events[0].Actor
 }
 
 // BillItemsMutation edits a bill loaded under FOR UPDATE. It receives the
@@ -2822,6 +2915,7 @@ func UpdateBillWithHistoryFn(billID uint, mutate BillItemsMutation) (*Bill, []Bi
 	var (
 		updated Bill
 		items   []BillItem
+		events  []BillHistoryEvent
 	)
 	err := db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&updated, billID).Error; err != nil {
@@ -2837,36 +2931,27 @@ func UpdateBillWithHistoryFn(billID uint, mutate BillItemsMutation) (*Bill, []Bi
 		if err != nil {
 			return fmt.Errorf("failed to parse bill items: %w", err)
 		}
-		next, events, err := mutate(tx, &updated, current)
-		if err != nil {
+		beforeTotal := updated.TotalAmount
+		var next []BillItem
+		if next, events, err = mutate(tx, &updated, current); err != nil {
 			return err
 		}
 		if err := updateBillTx(tx, &updated, next); err != nil {
+			return err
+		}
+		if err := keepRoomForUSDCTx(tx, &updated, beforeTotal, time.Now()); err != nil {
+			return err
+		}
+		if err := UpdateRefundAlertOfDearerBillTx(tx, &updated, beforeTotal); err != nil {
 			return err
 		}
 		items = next
 		return createBillHistoryEventsTx(tx, &updated, events)
 	})
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, PauseUSDCAfterRefusal(err, actorOfHistory(events))
 	}
 	return &updated, items, nil
-}
-
-// ReplaceBillItemsWithHistoryFn is UpdateBillWithHistoryFn for a caller that
-// built the new items from loaded, as returned by GetBillByID. When the lines
-// changed since, it returns ErrBillStale without calling mutate.
-func ReplaceBillItemsWithHistoryFn(loaded *Bill, mutate BillItemsMutation) (*Bill, []BillItem, error) {
-	expected := loaded.Items
-	if loaded.loadedItemsRaw != nil {
-		expected = *loaded.loadedItemsRaw
-	}
-	return UpdateBillWithHistoryFn(loaded.ID, func(tx *gorm.DB, bill *Bill, items []BillItem) ([]BillItem, []BillHistoryEvent, error) {
-		if bill.Items != expected {
-			return nil, nil, ErrBillStale
-		}
-		return mutate(tx, bill, items)
-	})
 }
 
 // detachVoidedOrderLineTx drops a voided bill line from its kitchen ticket and
@@ -2927,7 +3012,7 @@ func detachVoidedOrderLineTx(tx *gorm.DB, bill *Bill, targetItem BillItem, actor
 	}
 
 	// When cancelled, the bill lines are removed by the caller, so do not call
-	// settleBillAfterCancelTx.
+	// SettleBillAfterCancelTx.
 	itemsJSON, err := json.Marshal(kept)
 	if err != nil {
 		return nil, false, fmt.Errorf("failed to marshal items: %w", err)
@@ -2938,6 +3023,18 @@ func detachVoidedOrderLineTx(tx *gorm.DB, bill *Bill, targetItem BillItem, actor
 		"updated_at": now,
 	}
 	if cancelled {
+		// A delivery without an order would keep its driver, its fee and a guest
+		// who waits. Its own cancel ends all of that.
+		var deliveries int64
+		if err := tx.Model(&DeliveryOrder{}).
+			Where("order_id = ? AND status NOT IN ?", order.ID,
+				[]DeliveryStatus{DeliveryStatusDelivered, DeliveryStatusCancelled, DeliveryStatusFailed}).
+			Count(&deliveries).Error; err != nil {
+			return nil, false, fmt.Errorf("failed to check delivery of voided line: %w", err)
+		}
+		if deliveries > 0 {
+			return nil, false, ErrDeliveryLinkedCancel
+		}
 		updates["status"] = OrderStatusOrderCancelled
 		updates["cancelled_by"] = actor
 		updates["cancelled_at"] = now
@@ -2958,16 +3055,29 @@ func detachVoidedOrderLineTx(tx *gorm.DB, bill *Bill, targetItem BillItem, actor
 
 	// Approval consumed stock for the ordered quantity, which a later edit of
 	// the bill line does not change, so restore from the order lines.
-	for _, item := range removed {
+	if err := restoreOrderItemsStockTx(tx, &order, removed, actor); err != nil {
+		return nil, false, err
+	}
+	return removed, cancelled, nil
+}
+
+// restoreOrderItemsStockTx puts back the stock of units taken off an order.
+func restoreOrderItemsStockTx(tx *gorm.DB, order *Order, items []OrderItem, actor string) error {
+	if len(items) > 1 {
+		if err := lockStockOfOrdersTx(tx, order.BusinessID, order.ID); err != nil {
+			return err
+		}
+	}
+	for _, item := range items {
 		menuItemID := strings.TrimSpace(item.MenuItemID)
 		if menuItemID == "" {
 			menuItemID = item.MenuItemName
 		}
-		if err := RestoreOrderLineInventoryTx(tx, &order, menuItemID, item.Quantity, actor); err != nil {
-			return nil, false, err
+		if err := RestoreOrderLineInventoryTx(tx, order, menuItemID, item.Quantity, actor); err != nil {
+			return err
 		}
 	}
-	return removed, cancelled, nil
+	return nil
 }
 
 // findOrderLineForBillItem returns the index of the order line a bill line was
@@ -3042,8 +3152,8 @@ func AdjustBillItem(
 	return bill, items, err
 }
 
-// AdjustBillItemWithOrderChange is AdjustBillItem that also returns what a void
-// did to the line's kitchen order, or nil when no order changed.
+// AdjustBillItemWithOrderChange is AdjustBillItem that also returns what the
+// edit did to the line's kitchen order, or nil when no order changed.
 func AdjustBillItemWithOrderChange(
 	billID uint,
 	itemID string,
@@ -3055,7 +3165,7 @@ func AdjustBillItemWithOrderChange(
 ) (*Bill, []BillItem, *OrderTicketChange, error) {
 	var updatedBill *Bill
 	var updatedItems []BillItem
-	// Set when a void took a line off a kitchen ticket.
+	// Set when the edit changed a kitchen order.
 	var ticketChange *OrderTicketChange
 
 	err := db.Transaction(func(tx *gorm.DB) error {
@@ -3230,7 +3340,8 @@ func AdjustBillItemWithOrderChange(
 			if err := ApplyBillTotals(tx, &bill, items, &business); err != nil {
 				return err
 			}
-			if err := updateWaitingOrderQuantityTx(tx, bill.ID, items, editedItem); err != nil {
+			orderChange, err := updateOrderQuantityTx(tx, bill.ID, items, targetItem, editedItem, actor)
+			if err != nil {
 				return err
 			}
 
@@ -3253,6 +3364,19 @@ func AdjustBillItemWithOrderChange(
 					"total_after":          bill.TotalAmount,
 				},
 			}
+			if orderChange.changed {
+				ticketChange = &OrderTicketChange{
+					BusinessID:   bill.BusinessID,
+					OrderID:      *editedItem.OrderID,
+					OrderWaiting: orderChange.waiting,
+					Actor:        actor,
+				}
+			}
+			if len(orderChange.removed) > 0 {
+				// For the kitchen's change ticket, as with a void.
+				historyEvent.Details["order_id"] = *editedItem.OrderID
+				historyEvent.Details["order_items"] = orderChange.removed
+			}
 		}
 
 		if err := updateBillTx(tx, &bill, items); err != nil {
@@ -3260,11 +3384,28 @@ func AdjustBillItemWithOrderChange(
 		}
 		if ticketChange != nil && ticketChange.OrderCancelled {
 			// Voiding an order's last dish cancels it.
-			if err := settleBillAfterCancelTx(tx, bill.ID); err != nil {
+			if err := SettleBillAfterCancelTx(tx, bill.ID); err != nil {
 				return err
 			}
 			if err := tx.First(&bill, bill.ID).Error; err != nil {
 				return fmt.Errorf("failed to reload bill after cancelling its order: %w", err)
+			}
+		}
+		if err := keepRoomForUSDCTx(tx, &bill, beforeTotal, time.Now()); err != nil {
+			return err
+		}
+		if err := UpdateRefundAlertOfDearerBillTx(tx, &bill, beforeTotal); err != nil {
+			return err
+		}
+		if voidItem {
+			left := items
+			if ticketChange != nil && ticketChange.OrderCancelled {
+				if left, err = parseBillSnapshotTx(tx, bill.ID, bill.Items); err != nil {
+					return err
+				}
+			}
+			if err := firstReductionLimit(limits).checkDiscountsCovered(itemsBefore, left); err != nil {
+				return err
 			}
 		}
 
@@ -3281,9 +3422,9 @@ func AdjustBillItemWithOrderChange(
 		return nil
 	})
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, PauseUSDCAfterRefusal(err, actor)
 	}
-	if ticketChange != nil {
+	if ticketChange != nil && !ticketChange.OrderWaiting {
 		notifyOrderTicketChanged(*ticketChange)
 	}
 
@@ -3295,6 +3436,13 @@ func CloseBill(billID uint) error {
 	return CloseBillWithHistory(billID, nil)
 }
 
+// CloseBillTx is CloseBill inside the caller's transaction. It writes nothing
+// when it refuses.
+func CloseBillTx(tx *gorm.DB, billID uint) error {
+	_, err := closeBillWithHistoryTx(tx, billID, nil)
+	return err
+}
+
 // CloseBillWithHistory closes a bill and appends history events atomically.
 //
 // The UPDATE is scoped to rows still in the `open` state so a concurrent
@@ -3303,26 +3451,29 @@ func CloseBill(billID uint) error {
 // RowsAffected is 0 we return ErrBillNotOpen so callers can map the race
 // to a 409 instead of reporting misleading success.
 func CloseBillWithHistory(billID uint, historyEvents []BillHistoryEvent) error {
-	now := time.Now()
-	tx := db.Begin()
-	if tx.Error != nil {
-		return fmt.Errorf("failed to begin transaction: %w", tx.Error)
+	var calledOff []DeliveryOrder
+	if err := db.Transaction(func(tx *gorm.DB) (err error) {
+		calledOff, err = closeBillWithHistoryTx(tx, billID, historyEvents)
+		return err
+	}); err != nil {
+		return err
 	}
-	defer func() {
-		if r := recover(); r != nil {
-			tx.Rollback()
-		}
-	}()
+	notifyDeliveriesCalledOff(calledOff)
+	return nil
+}
+
+// closeBillWithHistoryTx returns the deliveries that it called off.
+func closeBillWithHistoryTx(tx *gorm.DB, billID uint, historyEvents []BillHistoryEvent) ([]DeliveryOrder, error) {
+	now := time.Now()
 
 	var current Bill
 	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
 		Where("id = ? AND status = ?", billID, BillStatusOpen).
 		First(&current).Error; err != nil {
-		tx.Rollback()
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return ErrBillNotOpen
+			return nil, ErrBillNotOpen
 		}
-		return fmt.Errorf("failed to load bill for close: %w", err)
+		return nil, fmt.Errorf("failed to load bill for close: %w", err)
 	}
 
 	var liveKitchen int64
@@ -3331,12 +3482,10 @@ func CloseBillWithHistory(billID uint, historyEvents []BillHistoryEvent) error {
 			OrderStatusApproved, OrderStatusInKitchen, OrderStatusOrderReady,
 		}).
 		Count(&liveKitchen).Error; err != nil {
-		tx.Rollback()
-		return fmt.Errorf("failed to check kitchen tickets: %w", err)
+		return nil, fmt.Errorf("failed to check kitchen tickets: %w", err)
 	}
 	if liveKitchen > 0 {
-		tx.Rollback()
-		return ErrBillHasLiveKitchenTickets
+		return nil, ErrBillHasLiveKitchenTickets
 	}
 
 	terminalStatus := BillStatusClosed
@@ -3347,11 +3496,17 @@ func CloseBillWithHistory(billID uint, historyEvents []BillHistoryEvent) error {
 	if remaining > 0 {
 		// Leftover money is settle, not abandon. Closing after a kitchen bump
 		// used to flip $37.82 unpaid to abandoned and free the table (#704 / 762).
-		tx.Rollback()
-		return ErrBillHasUnpaidRemaining
+		return nil, ErrBillHasUnpaidRemaining
 	} else if current.TotalAmount == 0 && !billCoveredByPoints(&current) {
-		// Empty $0 walk-ins are voids, not closed service (#712/#704).
-		terminalStatus = BillStatusVoided
+		// Empty $0 walk-ins are voids, not closed service (#712/#704). Dishes that
+		// an offer covers in full were served, so that check closes.
+		lines, err := allBillLinesTx(tx, &current)
+		if err != nil {
+			return nil, err
+		}
+		if CountDishLines(lines) == 0 {
+			terminalStatus = BillStatusVoided
+		}
 	}
 
 	closeUpdates := map[string]interface{}{
@@ -3369,49 +3524,37 @@ func CloseBillWithHistory(billID uint, historyEvents []BillHistoryEvent) error {
 		Where("id = ? AND status = ? AND total_amount = ? AND paid_amount = ?", billID, BillStatusOpen, current.TotalAmount, current.PaidAmount).
 		Updates(closeUpdates)
 	if result.Error != nil {
-		tx.Rollback()
-		return fmt.Errorf("failed to close bill: %w", result.Error)
+		return nil, fmt.Errorf("failed to close bill: %w", result.Error)
 	}
 	if result.RowsAffected == 0 {
-		tx.Rollback()
-		return ErrBillNotOpen
+		return nil, ErrBillNotOpen
 	}
 	if err := syncCounterOccupancyForBillTx(tx, billID); err != nil {
-		tx.Rollback()
-		return fmt.Errorf("failed to release counter after closing bill: %w", err)
+		return nil, fmt.Errorf("failed to release counter after closing bill: %w", err)
 	}
 
 	var bill Bill
 	if err := tx.First(&bill, billID).Error; err != nil {
-		tx.Rollback()
-		return fmt.Errorf("failed to load bill after close: %w", err)
+		return nil, fmt.Errorf("failed to load bill after close: %w", err)
+	}
+	// B-7: a closed bill can never have its pending orders approved (409
+	// forever) — cancel them in the same transaction.
+	calledOff, err := cancelPendingOrdersForClosedBillTx(tx, &bill, "system", false)
+	if err != nil {
+		return nil, err
 	}
 	// A close that waits behind a guest payment request must not leave durable
 	// capacity reserved on a terminal bill. Expire pending requests and release
 	// split holds in the same transaction as the status transition.
 	if err := releaseBillReservationsTx(tx, bill.ID, now); err != nil {
-		tx.Rollback()
-		return err
+		return nil, err
 	}
 	if terminalStatus == BillStatusVoided {
 		if err := ReturnRedeemedPointsTx(tx, &bill); err != nil {
-			tx.Rollback()
-			return err
+			return nil, err
 		}
 	}
-	// B-7: a closed bill can never have its pending orders approved (409
-	// forever) — cancel them in the same transaction.
-	if err := cancelPendingOrdersForClosedBillTx(tx, &bill, "system"); err != nil {
-		tx.Rollback()
-		return err
-	}
-
-	if err := createBillHistoryEventsTx(tx, &bill, historyEvents); err != nil {
-		tx.Rollback()
-		return err
-	}
-
-	return tx.Commit().Error
+	return calledOff, createBillHistoryEventsTx(tx, &bill, historyEvents)
 }
 
 // AbandonUnpaidOpenBill terminals an unpaid open check as abandoned. Delivery
@@ -3420,70 +3563,76 @@ func CloseBillWithHistory(billID uint, historyEvents []BillHistoryEvent) error {
 // (#704 / 762). Kitchen and remaining stay gated so a delivered-but-unpaid
 // dine-in check cannot be written off through this helper.
 func AbandonUnpaidOpenBill(billID uint, actor, reason string) error {
+	return db.Transaction(func(tx *gorm.DB) error { return AbandonUnpaidOpenBillTx(tx, billID, actor, reason) })
+}
+
+// AbandonUnpaidOpenBillTx is AbandonUnpaidOpenBill inside the caller's
+// transaction. It writes nothing when it refuses. Deliveries of the orders that
+// still wait on the bill are called off without telling anybody, so the caller
+// makes sure that there are none.
+func AbandonUnpaidOpenBillTx(tx *gorm.DB, billID uint, actor, reason string) error {
 	now := time.Now()
 	trimmedReason := strings.TrimSpace(reason)
 	if trimmedReason == "" {
 		trimmedReason = "unpaid check abandoned"
 	}
-	return db.Transaction(func(tx *gorm.DB) error {
-		var bill Bill
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-			Where("id = ? AND status = ?", billID, BillStatusOpen).
-			First(&bill).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return ErrBillNotOpen
-			}
-			return fmt.Errorf("failed to lock bill for abandon: %w", err)
+	var bill Bill
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("id = ? AND status = ?", billID, BillStatusOpen).
+		First(&bill).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ErrBillNotOpen
 		}
-		liveKitchen, err := countLiveKitchenTicketsTx(tx, bill.ID)
-		if err != nil {
-			return err
-		}
-		if liveKitchen > 0 {
-			return ErrBillHasLiveKitchenTickets
-		}
-		remaining := bill.TotalAmount - bill.PaidAmount
-		if remaining < 0 {
-			remaining = 0
-		}
-		if remaining <= 0 {
-			return ErrBillHasUnpaidRemaining
-		}
-		if bill.PaidAmount > 0 {
-			return ErrBillHasUnpaidRemaining
-		}
-		if err := tx.Model(&Bill{}).
-			Where("id = ? AND status = ? AND paid_amount = 0", bill.ID, BillStatusOpen).
-			Updates(map[string]interface{}{
-				"status":       BillStatusAbandoned,
-				"abandoned_at": gorm.Expr("COALESCE(abandoned_at, ?)", now),
-				"closed_at":    gorm.Expr("COALESCE(closed_at, ?)", now),
-				"updated_at":   now,
-			}).Error; err != nil {
-			return fmt.Errorf("failed to abandon unpaid bill: %w", err)
-		}
-		if err := ReturnRedeemedPointsTx(tx, &bill); err != nil {
-			return err
-		}
-		event := BillHistoryEvent{
-			BillID:     bill.ID,
-			BusinessID: bill.BusinessID,
-			EventType:  BillHistoryEventBillAbandoned,
-			Actor:      actor,
-			Reason:     trimmedReason,
-			Details: map[string]interface{}{
-				"source": "abandon_unpaid_open",
-			},
-			CreatedAt: now,
-		}
-		if err := tx.Create(&event).Error; err != nil {
-			return fmt.Errorf("failed to record abandon history: %w", err)
-		}
-		if err := cancelPendingOrdersForClosedBillTx(tx, &bill, actor); err != nil {
-			return err
-		}
-		return nil
-	})
+		return fmt.Errorf("failed to lock bill for abandon: %w", err)
+	}
+	liveKitchen, err := countLiveKitchenTicketsTx(tx, bill.ID)
+	if err != nil {
+		return err
+	}
+	if liveKitchen > 0 {
+		return ErrBillHasLiveKitchenTickets
+	}
+	remaining := bill.TotalAmount - bill.PaidAmount
+	if remaining < 0 {
+		remaining = 0
+	}
+	if remaining <= 0 {
+		return ErrBillHasUnpaidRemaining
+	}
+	if bill.PaidAmount > 0 {
+		return ErrBillHasUnpaidRemaining
+	}
+	if err := tx.Model(&Bill{}).
+		Where("id = ? AND status = ? AND paid_amount = 0", bill.ID, BillStatusOpen).
+		Updates(map[string]interface{}{
+			"status":       BillStatusAbandoned,
+			"abandoned_at": gorm.Expr("COALESCE(abandoned_at, ?)", now),
+			"closed_at":    gorm.Expr("COALESCE(closed_at, ?)", now),
+			"updated_at":   now,
+		}).Error; err != nil {
+		return fmt.Errorf("failed to abandon unpaid bill: %w", err)
+	}
+	if _, err := cancelPendingOrdersForClosedBillTx(tx, &bill, actor, false); err != nil {
+		return err
+	}
+	if err := ReturnRedeemedPointsTx(tx, &bill); err != nil {
+		return err
+	}
+	event := BillHistoryEvent{
+		BillID:     bill.ID,
+		BusinessID: bill.BusinessID,
+		EventType:  BillHistoryEventBillAbandoned,
+		Actor:      actor,
+		Reason:     trimmedReason,
+		Details: map[string]interface{}{
+			"source": "abandon_unpaid_open",
+		},
+		CreatedAt: now,
+	}
+	if err := tx.Create(&event).Error; err != nil {
+		return fmt.Errorf("failed to record abandon history: %w", err)
+	}
+	return nil
 }
 
 // Payment operations
@@ -3502,6 +3651,11 @@ var ErrPaymentRequestAlreadyPending = errors.New("a payment request for this bil
 // keeps the amount from being free. No staff were told, and the reservation ends
 // within AlternativePaymentRequestTTL, so the guest is told to try again.
 var ErrOnlineCheckoutInProgress = errors.New("another guest is paying this bill online")
+
+// ErrUSDCPaymentInProgress is ErrOnlineCheckoutInProgress when an opened USDC
+// payment is the reason. That one ends after about half an hour.
+var ErrUSDCPaymentInProgress = fmt.Errorf("%w in USDC", ErrOnlineCheckoutInProgress)
+
 var ErrBillNotOpen = errors.New("bill is not open")
 var ErrBillHasLiveKitchenTickets = errors.New("bill has live kitchen tickets")
 var ErrBillHasUnpaidRemaining = errors.New("bill has unpaid remaining")
@@ -3708,6 +3862,12 @@ type ConfirmedPaymentInput struct {
 	// else already paid the share, the payment is recorded as reversed without
 	// touching the bill, and ApplyConfirmedPayment returns ErrSplitShareDoublePaid.
 	SplitShare *SplitSharePayment
+	// HeldShareID is the held share this payment settles, when its caller settles
+	// the share itself. The payment uses the room that the share reserves.
+	HeldShareID uint
+	// CheckoutGuestSession is the guest who started the card checkout that was
+	// paid (guestsession.Fingerprint). What they opened in USDC before gives way.
+	CheckoutGuestSession *string
 }
 
 func effectivePaymentStatus(status PaymentStatus) PaymentStatus {
@@ -3929,6 +4089,11 @@ func applyConfirmedPaymentTx(tx *gorm.DB, input ConfirmedPaymentInput, closingSt
 		}
 	}
 
+	if input.Amount > 0 && billStatusIsActive(updatedBill.Status) {
+		if err := refuseSettlementWithoutRoomTx(tx, &updatedBill, input, now); err != nil {
+			return nil, nil, false, err
+		}
+	}
 	if err := applyBillPaymentAmounts(tx, &updatedBill, input.Amount, input.TipAmount, closingStaffID, now); err != nil {
 		return nil, nil, false, err
 	}
@@ -4113,31 +4278,9 @@ func createConfirmedAlternativePayment(payment *AlternativePayment, closingStaff
 			}
 			paidShare = share
 		}
-		activeHeldCents, err := activeHeldSplitCentsTx(tx, updatedBill.ID, now)
-		if err != nil {
-			return fmt.Errorf("failed to total active split holds: %w", err)
+		if err := makeRoomForStaffPaymentTx(tx, &updatedBill, payment.Amount, holds, now); err != nil {
+			return err
 		}
-		if paidShare == nil && activeHeldCents > 0 {
-			remaining := updatedBill.TotalAmount - updatedBill.PaidAmount
-			availableWithoutHeld := remaining - activeHeldCents
-			if availableWithoutHeld < 0 {
-				availableWithoutHeld = 0
-			}
-			if payment.Amount > availableWithoutHeld {
-				switch {
-				case payment.Amount > remaining:
-					// Releasing holds would not make room for it.
-					return ErrPaymentExceedsRemaining
-				case !holds.release:
-					return ErrSplitAmountUnavailable
-				default:
-					if err := releaseHoldsForStaffPaymentTx(tx, updatedBill.ID, now); err != nil {
-						return err
-					}
-				}
-			}
-		}
-
 		if err := requireChargeableAmountsTx(tx, &updatedBill, payment.Amount, payment.TipAmountCents); err != nil {
 			return err
 		}
@@ -4192,13 +4335,24 @@ func createConfirmedAlternativePayment(payment *AlternativePayment, closingStaff
 		return nil
 	})
 	if err != nil {
-		return nil, false, err
+		return nil, false, PauseUSDCAfterRefusal(err, staffPaymentActor(payment.ConfirmedBy, closingStaffID))
 	}
 
 	return &updatedBill, applied, nil
 }
 
 func ConfirmPendingAlternativePayment(billID, requestID uint, confirmedBy string, closingStaffID *uint) (*AlternativePayment, *Bill, error) {
+	return confirmPendingAlternativePayment(billID, requestID, confirmedBy, closingStaffID, false)
+}
+
+// ConfirmPendingAlternativePaymentReleasingHolds is ConfirmPendingAlternativePayment
+// after staff chose to take money that guests hold in shares (see
+// CreateConfirmedAlternativePaymentReleasingHolds).
+func ConfirmPendingAlternativePaymentReleasingHolds(billID, requestID uint, confirmedBy string, closingStaffID *uint) (*AlternativePayment, *Bill, error) {
+	return confirmPendingAlternativePayment(billID, requestID, confirmedBy, closingStaffID, true)
+}
+
+func confirmPendingAlternativePayment(billID, requestID uint, confirmedBy string, closingStaffID *uint, releaseHolds bool) (*AlternativePayment, *Bill, error) {
 	var payment AlternativePayment
 	var updatedBill Bill
 	now := time.Now()
@@ -4227,6 +4381,15 @@ func ConfirmPendingAlternativePayment(billID, requestID uint, confirmedBy string
 
 		splitShare, err := lockBillSplitShareForAlternativePaymentTx(tx, payment, now)
 		if err != nil {
+			return err
+		}
+		// A late card or PayPal checkout is refunded, so a guest who left one open
+		// and went to the counter does not have to wait for it to end.
+		holds := staffPaymentHolds{release: releaseHolds}
+		if splitShare != nil {
+			holds = staffPaymentHolds{shareID: splitShare.ID}
+		}
+		if err := makeRoomForStaffPaymentTx(tx, &updatedBill, payment.Amount, holds, now); err != nil {
 			return err
 		}
 		// A guest tip on the pending request stands unless the held share
@@ -4288,7 +4451,7 @@ func ConfirmPendingAlternativePayment(billID, requestID uint, confirmedBy string
 		return nil
 	})
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, PauseUSDCAfterRefusal(err, staffPaymentActor(confirmedBy, closingStaffID))
 	}
 
 	return &payment, &updatedBill, nil
@@ -4332,6 +4495,9 @@ func CreateOrderTx(tx *gorm.DB, order *Order, items []OrderItem) error {
 	}
 	order.Items = string(itemsJSON)
 
+	if err := AssignOrderNumberTx(tx, order); err != nil {
+		return err
+	}
 	// Select only the columns Order owns so a hydrated Bill/Business relation on
 	// the struct is never upserted as a side effect of the insert.
 	if err := tx.Omit("Bill", "Business").Create(order).Error; err != nil {
@@ -4519,6 +4685,7 @@ func preloadOrderListBillSummary(tx *gorm.DB) *gorm.DB {
 		"table_id",
 		"counter_id",
 		"bill_number",
+		"display_number",
 		"notes",
 		"subtotal",
 		"tax_amount",
@@ -4533,6 +4700,7 @@ func preloadOrderListBillSummary(tx *gorm.DB) *gorm.DB {
 		"created_at",
 		"updated_at",
 		"closed_at",
+		"settled_at",
 		"feedback_email_sent_at",
 	)
 }
@@ -4697,17 +4865,27 @@ func GetOrdersByBusinessIDPaginated(businessID uint, status string, p Pagination
 // UpdateOrderStatus updates the status of an order and records bill history
 // when relevant. Delivery-linked orders cannot be cancelled through this
 // public entry point — the delivery lifecycle owns those (it uses
-// CancelDeliveryLinkedOrder, the cancel-side analogue of
+// CancelDeliveryLinkedOrderTx, the cancel-side analogue of
 // ApproveDeliveryLinkedOrder). limits narrows which orders a cancel may touch.
 func UpdateOrderStatus(orderID uint, status OrderStatus, actor string, reason string, limits ...BillReductionLimit) error {
-	return updateOrderStatus(orderID, status, actor, reason, false, limits...)
+	var committed func()
+	if err := db.Transaction(func(tx *gorm.DB) (err error) {
+		committed, err = updateOrderStatusTx(tx, orderID, status, actor, reason, false, limits...)
+		return err
+	}); err != nil {
+		return PauseUSDCAfterRefusal(err, actor)
+	}
+	committed()
+	return nil
 }
 
-// CancelDeliveryLinkedOrder is the delivery lifecycle's internal entry point
-// for propagating a delivery cancellation onto the kitchen order. It bypasses
-// the delivery-linkage cancel guard that UpdateOrderStatus enforces.
-func CancelDeliveryLinkedOrder(orderID uint, actor string, reason string) error {
-	return updateOrderStatus(orderID, OrderStatusOrderCancelled, actor, reason, true)
+// CancelDeliveryLinkedOrderTx cancels the order of a delivery inside the
+// transaction that calls the delivery off, past the guard UpdateOrderStatus has
+// for such orders. The caller holds the row locks of the bill and the delivery,
+// and has checked that the bill keeps room for USDC payments. It calls
+// committed after its commit.
+func CancelDeliveryLinkedOrderTx(tx *gorm.DB, orderID uint, actor string, reason string) (committed func(), err error) {
+	return updateOrderStatusTx(tx, orderID, OrderStatusOrderCancelled, actor, reason, true)
 }
 
 // lockOrderBillTx locks the bill an order belongs to and returns its id (0
@@ -4728,20 +4906,13 @@ func lockOrderBillTx(tx *gorm.DB, orderID uint) (uint, error) {
 	return ref.BillID, nil
 }
 
-var errBillNotOpenForOrder = errors.New("bill is not open for approved order items")
+// ErrBillNotOpenForOrder is returned when the dishes of an order would have to go
+// on a bill that takes no more.
+var ErrBillNotOpenForOrder = errors.New("bill is not open for approved order items")
 
-func updateOrderStatus(orderID uint, status OrderStatus, actor string, reason string, allowDeliveryLinkedCancel bool, limits ...BillReductionLimit) error {
-	// Start a transaction
-	tx := db.Begin()
-	if tx.Error != nil {
-		return fmt.Errorf("failed to begin transaction: %w", tx.Error)
-	}
-	defer func() {
-		if r := recover(); r != nil {
-			tx.Rollback()
-		}
-	}()
-
+// updateOrderStatusTx does the work of UpdateOrderStatus. The caller rolls back
+// on an error, and calls committed after its commit.
+func updateOrderStatusTx(tx *gorm.DB, orderID uint, status OrderStatus, actor string, reason string, allowDeliveryLinkedCancel bool, limits ...BillReductionLimit) (committed func(), err error) {
 	// Approve and cancel rewrite the bill, so they lock it before the order:
 	// lock order is bill -> order, the same as a line void (AdjustBillItem)
 	// and a floor merge, which lock the check and then its tickets. Taking
@@ -4751,8 +4922,7 @@ func updateOrderStatus(orderID uint, status OrderStatus, actor string, reason st
 	if writesBill {
 		billID, err := lockOrderBillTx(tx, orderID)
 		if err != nil {
-			tx.Rollback()
-			return err
+			return nil, err
 		}
 		lockedBillID = billID
 	}
@@ -4762,31 +4932,26 @@ func updateOrderStatus(orderID uint, status OrderStatus, actor string, reason st
 	// GORM v2 silently ignores (B-1) — the SELECT ran unlocked.
 	var currentOrder Order
 	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&currentOrder, orderID).Error; err != nil {
-		tx.Rollback()
-		return fmt.Errorf("failed to get order: %w", err)
+		return nil, fmt.Errorf("failed to get order: %w", err)
 	}
 	if writesBill && currentOrder.BillID != lockedBillID {
 		// A merge moved the ticket between the bill lock and the order lock.
-		tx.Rollback()
-		return fmt.Errorf("%w: order %d moved to another check concurrently", ErrInvalidStatusTransition, orderID)
+		return nil, fmt.Errorf("%w: order %d moved to another check concurrently", ErrInvalidStatusTransition, orderID)
 	}
 
 	// Guard: no-op if order is already in the requested state
 	if currentOrder.Status == status {
-		tx.Rollback()
-		return nil
+		return func() {}, nil
 	}
 
 	// Validate state machine transition
 	if err := ValidateTransition(currentOrder.Status, status); err != nil {
-		tx.Rollback()
-		return err
+		return nil, err
 	}
 
 	if status == OrderStatusOrderCancelled {
 		if err := firstReductionLimit(limits).CheckOrderCancelTx(tx, &currentOrder); err != nil {
-			tx.Rollback()
-			return err
+			return nil, err
 		}
 	}
 
@@ -4816,12 +4981,10 @@ func updateOrderStatus(orderID uint, status OrderStatus, actor string, reason st
 		Where("id = ? AND status = ?", orderID, currentOrder.Status).
 		Updates(updates)
 	if statusUpdate.Error != nil {
-		tx.Rollback()
-		return fmt.Errorf("failed to update order status: %w", statusUpdate.Error)
+		return nil, fmt.Errorf("failed to update order status: %w", statusUpdate.Error)
 	}
 	if statusUpdate.RowsAffected == 0 {
-		tx.Rollback()
-		return fmt.Errorf("%w: order %d changed concurrently (expected status %q)", ErrInvalidStatusTransition, orderID, currentOrder.Status)
+		return nil, fmt.Errorf("%w: order %d changed concurrently (expected status %q)", ErrInvalidStatusTransition, orderID, currentOrder.Status)
 	}
 
 	historyBill := &Bill{ID: currentOrder.BillID, BusinessID: currentOrder.BusinessID}
@@ -4834,225 +4997,35 @@ func updateOrderStatus(orderID uint, status OrderStatus, actor string, reason st
 		// checkout; appending here would double-bill and erase the fee.
 		var deliveryLinked int64
 		if err := tx.Model(&DeliveryOrder{}).Where("order_id = ?", orderID).Count(&deliveryLinked).Error; err != nil {
-			tx.Rollback()
-			return fmt.Errorf("failed to check delivery linkage: %w", err)
+			return nil, fmt.Errorf("failed to check delivery linkage: %w", err)
 		}
 		if deliveryLinked > 0 {
-			tx.Rollback()
-			return errors.New("delivery-linked orders must be approved through the delivery lifecycle")
+			return nil, errors.New("delivery-linked orders must be approved through the delivery lifecycle")
 		}
 
 		// Parse order items from JSON
 		var orderItems []OrderItem
 		if currentOrder.Items != "" {
 			if err := json.Unmarshal([]byte(currentOrder.Items), &orderItems); err != nil {
-				tx.Rollback()
-				return fmt.Errorf("failed to unmarshal order items: %w", err)
+				return nil, fmt.Errorf("failed to unmarshal order items: %w", err)
 			}
 		}
 
-		// Read bill with a real FOR UPDATE lock to prevent concurrent modification
-		var bill Bill
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&bill, currentOrder.BillID).Error; err != nil {
-			tx.Rollback()
-			return fmt.Errorf("failed to get bill for integration: %w", err)
-		}
-		// A guest can pay a share (status partial) or the whole bill (paid)
-		// while this order is still pending. A paid bill takes the order only
-		// when it already charges it (checked below); every other status stays
-		// rejected with the same error.
-		if bill.Status != BillStatusOpen && bill.Status != BillStatusPartial && bill.Status != BillStatusPaid {
-			tx.Rollback()
-			return errBillNotOpenForOrder
-		}
-
-		// Parse existing bill items from JSON
-		billItems, err := parseBillSnapshotTx(tx, bill.ID, bill.Items)
+		bill, billItems, billedItems, alreadyBilled, err := orderOnBillTx(tx, &currentOrder, orderItems)
 		if err != nil {
-			tx.Rollback()
-			return err
+			return nil, err
 		}
-		existingItemCount := len(billItems)
-		alreadyBilled := false
-		for i := range billItems {
-			if billItems[i].OrderID != nil && *billItems[i].OrderID == currentOrder.ID {
-				alreadyBilled = true
-				break
-			}
-		}
-		if !alreadyBilled {
-			// An order from 1.0.3 can be for lines the bill already charges.
-			linkedItems, linked, err := linkPendingOrderToBillLinesTx(tx, &currentOrder, orderItems)
-			if err != nil {
-				tx.Rollback()
-				return err
-			}
-			orderItems, alreadyBilled = linkedItems, linked
-		} else if takeBillQuantities(orderItems, linesOfOrder(billItems, currentOrder.ID)) {
-			// Changed on the bill by a version that did not tell the order.
-			if err := saveOrderItemsTx(tx, &currentOrder, orderItems); err != nil {
-				tx.Rollback()
-				return err
-			}
-		}
-		if !alreadyBilled && bill.Status == BillStatusPaid {
-			tx.Rollback()
-			return errBillNotOpenForOrder
-		}
+		orderItems = billedItems
 
 		if err := DeductApprovedOrderInventoryTx(tx, &currentOrder, orderItems, actor); err != nil {
-			tx.Rollback()
-			return err
+			return nil, err
 		}
 
 		if !alreadyBilled {
-			// Stamp each new bill item with the approving order's ID so a later cancel
-			// of this order can remove exactly its items. Shared pointer is safe — all
-			// items in this loop belong to the same order and currentOrder is not mutated.
-			approvedOrderID := currentOrder.ID
-			// One instant for both copies of the line. The JSON snapshot on
-			// bills.items is what Bill.MarshalJSON puts on the wire, so leaving
-			// CreatedAt zero here rendered every approved line — bundle parents
-			// and their children included — at 0001-01-01T00:00:00Z next to
-			// correctly stamped lines from the bill create/update paths (#708).
-			itemStamp := now.UTC()
-
-			// Convert order items to bill items
-			for _, orderItem := range orderItems {
-				itemType := strings.TrimSpace(orderItem.ItemType)
-				if itemType == "" {
-					itemType = "menu_item"
-				}
-				menuItemID := strings.TrimSpace(orderItem.MenuItemID)
-				if menuItemID == "" {
-					menuItemID = orderItem.MenuItemName
-				}
-				billItem := BillItem{
-					ID:                 normalizeBillItemUUID(orderItem.ID),
-					MenuItemID:         menuItemID,
-					Name:               orderItem.MenuItemName,
-					Price:              orderItem.Price,
-					Quantity:           orderItem.Quantity,
-					Options:            orderItem.Options,
-					ItemType:           itemType,
-					BundleID:           orderItem.BundleID,
-					ParentBundleID:     orderItem.ParentBundleID,
-					BundleOccurrenceID: orderItem.BundleOccurrenceID,
-					SourceOfferID:      orderItem.SourceOfferID,
-					OrderID:            &approvedOrderID,
-					Subtotal:           orderItem.Subtotal,
-					CreatedAt:          itemStamp,
-				}
-				billItems = append(billItems, billItem)
-			}
-			if err := stampBillItemsForPersist(tx, billItems, currentOrder.BusinessID, itemStamp); err != nil {
-				tx.Rollback()
-				return err
-			}
-
-			// Calculate new bill totals
-			newSubtotal := bill.Subtotal
-			orderSubtotalCents := int64(0)
-			itemNames := make([]string, 0, len(orderItems))
-			for _, orderItem := range orderItems {
-				itemCents := normalizeMoneyCents(orderItem.Subtotal)
-				newSubtotal += itemCents
-				orderSubtotalCents += itemCents
-				itemNames = append(itemNames, orderItem.MenuItemName)
-			}
-			if newSubtotal < 0 {
-				newSubtotal = 0
-			}
-
-			// Update bill with new items and totals
-			billItemsJSON, err := json.Marshal(billItems)
+			orderSubtotalCents, itemNames, err := chargeOrderTx(tx, bill, billItems, &currentOrder, orderItems, now)
 			if err != nil {
-				tx.Rollback()
-				return fmt.Errorf("failed to marshal bill items: %w", err)
+				return nil, err
 			}
-
-			// Get business to use configured tax and service fee rates
-			var business Business
-			if err := tx.First(&business, currentOrder.BusinessID).Error; err != nil {
-				tx.Rollback()
-				return fmt.Errorf("failed to get business for tax/service fee rates: %w", err)
-			}
-
-			newTaxAmount, newServiceFeeAmount, newGrossTotal := computeBillTotals(
-				newSubtotal,
-				business.TaxRate,
-				business.ServiceFeeRate,
-				business.DefaultCurrency,
-			)
-			// Approving an order onto a bill that already has a loyalty redemption
-			// must keep the total net of that discount — otherwise the discount is
-			// silently erased the moment a new order lands on the bill.
-			deliveryCharges, err := BillDeliveryChargesTx(tx, &bill)
-			if err != nil {
-				tx.Rollback()
-				return err
-			}
-			newTotalAmount := NetBillTotalCents(newGrossTotal, bill.LoyaltyDiscountCents) + deliveryCharges
-
-			// Same paid-vs-total rule as settledBillStatusTx: the
-			// share already collected may now cover the larger total, fall
-			// short of it, or be only rounding dust.
-			approvedBillStatus := BillStatusOpen
-			if bill.PaidAmount > billPaymentAmountTolerance {
-				if bill.PaidAmount >= newTotalAmount-billPaymentAmountTolerance {
-					approvedBillStatus = BillStatusPaid
-				} else {
-					approvedBillStatus = BillStatusPartial
-				}
-			}
-
-			billUpdates := map[string]interface{}{
-				"items":              string(billItemsJSON),
-				"subtotal":           newSubtotal,
-				"tax_amount":         newTaxAmount,
-				"service_fee_amount": newServiceFeeAmount,
-				"total_amount":       newTotalAmount,
-				"status":             approvedBillStatus,
-				"updated_at":         time.Now(),
-			}
-
-			if err := tx.Model(&Bill{}).Where("id = ?", currentOrder.BillID).Updates(billUpdates).Error; err != nil {
-				tx.Rollback()
-				return fmt.Errorf("failed to update bill with approved order items: %w", err)
-			}
-
-			// Append only the new items from this order to the relational table.
-			// Reuse the exact BillItem values already written to the JSON snapshot
-			// (billItems[existingItemCount:]) so the relational rows carry the SAME
-			// normalized UUIDs. normalizeBillItemUUID is non-deterministic for the
-			// synthetic, non-UUID order-line IDs (e.g. "bundle-5-..."), so normalizing
-			// a second time here would assign different IDs and silently diverge the
-			// JSON snapshot from the relational rows — breaking itemized splitting,
-			// which keys items by ID.
-			newBillItems := billItems[existingItemCount:]
-			newRelItems := make([]BillItem, len(newBillItems))
-			for i := range newBillItems {
-				rel := newBillItems[i]
-				rel.BillID = currentOrder.BillID
-				if rel.CreatedAt.IsZero() {
-					rel.CreatedAt = now
-				}
-				newRelItems[i] = rel
-			}
-			if len(newRelItems) > 0 {
-				if err := tx.Create(&newRelItems).Error; err != nil {
-					tx.Rollback()
-					return fmt.Errorf("failed to create bill items relation: %w", err)
-				}
-			}
-			// The tax or service rate was lowered since the guests paid.
-			if approvedBillStatus == BillStatusPaid {
-				if err := finishBillPaidWithoutPaymentTx(tx, currentOrder.BillID); err != nil {
-					tx.Rollback()
-					return err
-				}
-			}
-
 			historyEvents = append(historyEvents, BillHistoryEvent{
 				BillID:      currentOrder.BillID,
 				BusinessID:  currentOrder.BusinessID,
@@ -5084,45 +5057,40 @@ func updateOrderStatus(orderID uint, status OrderStatus, actor string, reason st
 		// Symmetric to the approve-path delivery guard above (B-2/X-3):
 		// cancelling a delivery-linked order kitchen-side only would leave the
 		// delivery leg live — no driver release, no guest email, prepaid money
-		// in limbo. The lifecycle bypasses via CancelDeliveryLinkedOrder.
+		// in limbo. The lifecycle bypasses via CancelDeliveryLinkedOrderTx.
 		if !allowDeliveryLinkedCancel {
 			var deliveryLinked int64
 			if err := tx.Model(&DeliveryOrder{}).Where("order_id = ?", orderID).Count(&deliveryLinked).Error; err != nil {
-				tx.Rollback()
-				return fmt.Errorf("failed to check delivery linkage: %w", err)
+				return nil, fmt.Errorf("failed to check delivery linkage: %w", err)
 			}
 			if deliveryLinked > 0 {
-				tx.Rollback()
-				return ErrDeliveryLinkedCancel
+				return nil, ErrDeliveryLinkedCancel
 			}
 		}
 
 		// Lock the bill FOR UPDATE before touching inventory or bill items. The
 		// cancel path does a read-modify-write of the bill's items JSON, totals and
-		// status (settleBillAfterCancelTx); without this lock a concurrent
+		// status (SettleBillAfterCancelTx); without this lock a concurrent
 		// approve of a sibling order on the same bill (which locks the bill at
 		// business.go:3335, appends its items and recomputes totals) would be
 		// clobbered by this cancel's blind write, undercharging the guest and
 		// diverging the JSON snapshot from the relational bill_items. Lock order is
 		// bill -> inventory, matching the approve path, so the two never deadlock.
+		var billBefore Bill
 		if currentOrder.BillID != 0 {
-			var lockBill Bill
-			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&lockBill, currentOrder.BillID).Error; err != nil {
-				tx.Rollback()
-				return fmt.Errorf("failed to lock bill for order cancel: %w", err)
+			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&billBefore, currentOrder.BillID).Error; err != nil {
+				return nil, fmt.Errorf("failed to lock bill for order cancel: %w", err)
 			}
 		}
 
 		if err := RestoreCancelledOrderInventoryTx(tx, &currentOrder, actor); err != nil {
-			tx.Rollback()
-			return err
+			return nil, err
 		}
 
 		// A waiting order from 1.0.3 is not linked to the lines that charge it.
 		if currentOrder.Status == OrderStatusPending {
 			if err := linkCancelledOrderTx(tx, &currentOrder); err != nil {
-				tx.Rollback()
-				return err
+				return nil, err
 			}
 		}
 
@@ -5130,14 +5098,18 @@ func updateOrderStatus(orderID uint, status OrderStatus, actor string, reason st
 		// this, cancelling an order whose items live on the bill leaves the guest
 		// charged for a cancelled order — inventory is restored but the money is
 		// not. No-op for an order the bill does not charge yet.
-		if err := settleBillAfterCancelTx(tx, currentOrder.BillID); err != nil {
-			tx.Rollback()
-			return err
+		if err := SettleBillAfterCancelTx(tx, currentOrder.BillID); err != nil {
+			return nil, err
+		}
+		// Calling off a delivery checked this before it cancelled anything.
+		if !allowDeliveryLinkedCancel {
+			if err := keepRoomForUSDCSinceTx(tx, &billBefore, now); err != nil {
+				return nil, err
+			}
 		}
 
 		if err := cancelUnprintedKitchenJobsTx(tx, currentOrder.ID); err != nil {
-			tx.Rollback()
-			return err
+			return nil, err
 		}
 
 		historyEvents = append(historyEvents, BillHistoryEvent{
@@ -5156,35 +5128,250 @@ func updateOrderStatus(orderID uint, status OrderStatus, actor string, reason st
 	}
 
 	if err := createBillHistoryEventsTx(tx, historyBill, historyEvents); err != nil {
-		tx.Rollback()
-		return err
+		return nil, err
 	}
 
 	if status == OrderStatusOrderCancelled {
 		if err := voidBillEmptiedByCancelTx(tx, &currentOrder, actor); err != nil {
-			tx.Rollback()
-			return err
+			return nil, err
 		}
 	}
 
-	// Commit transaction
-	if err := tx.Commit().Error; err != nil {
-		return fmt.Errorf("failed to commit transaction: %w", err)
+	return func() {
+		for _, event := range historyEvents {
+			if event.EventType == BillHistoryEventOrderCanceled {
+				notifyOrderTicketChanged(OrderTicketChange{
+					BusinessID:     currentOrder.BusinessID,
+					OrderID:        currentOrder.ID,
+					BillEventID:    event.ID,
+					OrderCancelled: true,
+					Actor:          actor,
+				})
+			}
+		}
+	}, nil
+}
+
+// orderOnBillTx loads the bill of an order that starts, and its lines, and tells
+// whether they charge the order already. It returns the order's items, which take
+// over what was changed on the bill. A bill that takes no more dishes is refused,
+// unless it is paid and charges them. The caller holds the row locks of the bill
+// and the order.
+func orderOnBillTx(tx *gorm.DB, order *Order, orderItems []OrderItem) (*Bill, []BillItem, []OrderItem, bool, error) {
+	// Read bill with a real FOR UPDATE lock to prevent concurrent modification
+	var bill Bill
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&bill, order.BillID).Error; err != nil {
+		return nil, nil, nil, false, fmt.Errorf("failed to get bill for integration: %w", err)
+	}
+	// A guest can pay a share (status partial) or the whole bill (paid)
+	// while this order is still pending. A paid bill takes the order only
+	// when it already charges it (checked below); every other status stays
+	// rejected with the same error.
+	if bill.Status != BillStatusOpen && bill.Status != BillStatusPartial && bill.Status != BillStatusPaid {
+		return nil, nil, nil, false, ErrBillNotOpenForOrder
 	}
 
-	for _, event := range historyEvents {
-		if event.EventType == BillHistoryEventOrderCanceled {
-			notifyOrderTicketChanged(OrderTicketChange{
-				BusinessID:     currentOrder.BusinessID,
-				OrderID:        currentOrder.ID,
-				BillEventID:    event.ID,
-				OrderCancelled: true,
-				Actor:          actor,
-			})
+	// Parse existing bill items from JSON
+	billItems, err := parseBillSnapshotTx(tx, bill.ID, bill.Items)
+	if err != nil {
+		return nil, nil, nil, false, err
+	}
+	alreadyBilled := false
+	for i := range billItems {
+		if billItems[i].OrderID != nil && *billItems[i].OrderID == order.ID {
+			alreadyBilled = true
+			break
+		}
+	}
+	if !alreadyBilled {
+		// An order from 1.0.3 can be for lines the bill already charges.
+		linkedItems, linked, err := linkPendingOrderToBillLinesTx(tx, order, orderItems)
+		if err != nil {
+			return nil, nil, nil, false, err
+		}
+		orderItems, alreadyBilled = linkedItems, linked
+	} else if takeBillQuantities(orderItems, linesOfOrder(billItems, order.ID)) {
+		// Changed on the bill by a version that did not tell the order.
+		if err := saveOrderItemsTx(tx, order, orderItems); err != nil {
+			return nil, nil, nil, false, err
+		}
+	}
+	if !alreadyBilled && bill.Status == BillStatusPaid {
+		return nil, nil, nil, false, ErrBillNotOpenForOrder
+	}
+	return &bill, billItems, orderItems, alreadyBilled, nil
+}
+
+// chargeOrderTx puts the dishes of an order on its bill, as orderOnBillTx loaded
+// it, and returns what they cost in cents and their names. The caller holds the
+// row locks of the bill and the order.
+func chargeOrderTx(tx *gorm.DB, bill *Bill, billItems []BillItem, order *Order, orderItems []OrderItem, now time.Time) (int64, []string, error) {
+	existingItemCount := len(billItems)
+	// Stamp each new bill item with the approving order's ID so a later cancel
+	// of this order can remove exactly its items. Shared pointer is safe — all
+	// items in this loop belong to the same order and order is not mutated.
+	approvedOrderID := order.ID
+	// One instant for both copies of the line. The JSON snapshot on
+	// bills.items is what Bill.MarshalJSON puts on the wire, so leaving
+	// CreatedAt zero here rendered every approved line — bundle parents
+	// and their children included — at 0001-01-01T00:00:00Z next to
+	// correctly stamped lines from the bill create/update paths (#708).
+	itemStamp := now.UTC()
+
+	// Convert order items to bill items
+	for _, orderItem := range orderItems {
+		itemType := strings.TrimSpace(orderItem.ItemType)
+		if itemType == "" {
+			itemType = "menu_item"
+		}
+		menuItemID := strings.TrimSpace(orderItem.MenuItemID)
+		if menuItemID == "" {
+			menuItemID = orderItem.MenuItemName
+		}
+		billItem := BillItem{
+			ID:                 normalizeBillItemUUID(orderItem.ID),
+			MenuItemID:         menuItemID,
+			Name:               orderItem.MenuItemName,
+			Price:              orderItem.Price,
+			Quantity:           orderItem.Quantity,
+			Options:            orderItem.Options,
+			ItemType:           itemType,
+			BundleID:           orderItem.BundleID,
+			ParentBundleID:     orderItem.ParentBundleID,
+			BundleOccurrenceID: orderItem.BundleOccurrenceID,
+			SourceOfferID:      orderItem.SourceOfferID,
+			DiscountTerms:      orderItem.DiscountTerms,
+			OrderID:            &approvedOrderID,
+			Subtotal:           orderItem.Subtotal,
+			CreatedAt:          itemStamp,
+		}
+		billItems = append(billItems, billItem)
+	}
+	if err := stampBillItemsForPersist(tx, billItems, order.BusinessID, itemStamp); err != nil {
+		return 0, nil, err
+	}
+
+	// Calculate new bill totals
+	newSubtotal := bill.Subtotal
+	orderSubtotalCents := int64(0)
+	itemNames := make([]string, 0, len(orderItems))
+	for _, orderItem := range orderItems {
+		itemCents := normalizeMoneyCents(orderItem.Subtotal)
+		newSubtotal += itemCents
+		orderSubtotalCents += itemCents
+		itemNames = append(itemNames, orderItem.MenuItemName)
+	}
+	if newSubtotal < 0 {
+		newSubtotal = 0
+	}
+
+	// Update bill with new items and totals
+	billItemsJSON, err := json.Marshal(billItems)
+	if err != nil {
+		return 0, nil, fmt.Errorf("failed to marshal bill items: %w", err)
+	}
+
+	// The rates of a bill that has none stored, and the currency.
+	var business Business
+	if err := tx.First(&business, order.BusinessID).Error; err != nil {
+		return 0, nil, fmt.Errorf("failed to get business for tax/service fee rates: %w", err)
+	}
+
+	taxRate, serviceFeeRate := bill.PriceRates(&business)
+	newTaxAmount, newServiceFeeAmount, newGrossTotal := computeBillTotals(
+		newSubtotal,
+		taxRate,
+		serviceFeeRate,
+		business.DefaultCurrency,
+	)
+	// Approving an order onto a bill that already has a loyalty redemption
+	// must keep the total net of that discount — otherwise the discount is
+	// silently erased the moment a new order lands on the bill.
+	deliveryCharges, err := BillDeliveryChargesTx(tx, bill)
+	if err != nil {
+		return 0, nil, err
+	}
+	newTotalAmount := NetBillTotalCents(newGrossTotal, bill.LoyaltyDiscountCents) + deliveryCharges
+
+	// Same paid-vs-total rule as settledBillStatus: the
+	// share already collected may now cover the larger total, fall
+	// short of it, or be only rounding dust.
+	approvedBillStatus := BillStatusOpen
+	if bill.PaidAmount > billPaymentAmountTolerance {
+		if bill.PaidAmount >= newTotalAmount-billPaymentAmountTolerance {
+			approvedBillStatus = BillStatusPaid
+			waits, err := billWaitsForOrderTx(tx, bill.ID, order.ID)
+			if err != nil {
+				return 0, nil, err
+			}
+			if waits {
+				approvedBillStatus = BillStatusPartial
+			}
+		} else {
+			approvedBillStatus = BillStatusPartial
 		}
 	}
 
-	return nil
+	billUpdates := map[string]interface{}{
+		"items":              string(billItemsJSON),
+		"subtotal":           newSubtotal,
+		"tax_amount":         newTaxAmount,
+		"service_fee_amount": newServiceFeeAmount,
+		"total_amount":       newTotalAmount,
+		"status":             approvedBillStatus,
+		"updated_at":         time.Now(),
+	}
+
+	if err := tx.Model(&Bill{}).Where("id = ?", order.BillID).Updates(billUpdates).Error; err != nil {
+		return 0, nil, fmt.Errorf("failed to update bill with approved order items: %w", err)
+	}
+	charged := *bill
+	charged.TotalAmount = newTotalAmount
+	if err := keepRoomForUSDCTx(tx, &charged, bill.TotalAmount, now); err != nil {
+		return 0, nil, err
+	}
+
+	// Append only the new items from this order to the relational table.
+	// Reuse the exact BillItem values already written to the JSON snapshot
+	// (billItems[existingItemCount:]) so the relational rows carry the SAME
+	// normalized UUIDs. normalizeBillItemUUID is non-deterministic for the
+	// synthetic, non-UUID order-line IDs (e.g. "bundle-5-..."), so normalizing
+	// a second time here would assign different IDs and silently diverge the
+	// JSON snapshot from the relational rows — breaking itemized splitting,
+	// which keys items by ID.
+	newBillItems := billItems[existingItemCount:]
+	newRelItems := make([]BillItem, len(newBillItems))
+	for i := range newBillItems {
+		rel := newBillItems[i]
+		rel.BillID = order.BillID
+		if rel.CreatedAt.IsZero() {
+			rel.CreatedAt = now
+		}
+		newRelItems[i] = rel
+	}
+	if len(newRelItems) > 0 {
+		if err := tx.Create(&newRelItems).Error; err != nil {
+			return 0, nil, fmt.Errorf("failed to create bill items relation: %w", err)
+		}
+	}
+	totalBefore := bill.TotalAmount
+	bill.TotalAmount = newTotalAmount
+	if err := UpdateRefundAlertOfDearerBillTx(tx, bill, totalBefore); err != nil {
+		return 0, nil, err
+	}
+	if approvedBillStatus == BillStatusPaid {
+		if err := finishBillPaidWithoutPaymentTx(tx, order.BillID); err != nil {
+			return 0, nil, err
+		}
+	}
+	// Only when the venue lowered its rates since the guests paid a bill that has
+	// none stored.
+	if bill.PaidAmount <= totalBefore {
+		if err := alertOverpaidBillTx(tx, bill); err != nil {
+			return 0, nil, err
+		}
+	}
+	return orderSubtotalCents, itemNames, nil
 }
 
 // CancelPendingGuestOrder atomically cancels a still-pending guest order and
@@ -5193,7 +5380,7 @@ func updateOrderStatus(orderID uint, status OrderStatus, actor string, reason st
 //
 // Guest checkout bills items immediately (atomic already_billed path), so cancel
 // must also remove this order's bill_items and recompute totals — otherwise the
-// guest remains charged for a cancelled pending order. settleBillAfterCancelTx
+// guest remains charged for a cancelled pending order. SettleBillAfterCancelTx
 // is a no-op when no rows exist for the order_id (legacy staff-pending-then-cancel).
 // The conditional UPDATE means a lost race with approval returns (false, nil)
 // and writes nothing.
@@ -5202,15 +5389,21 @@ func CancelPendingGuestOrder(order *Order, reason string, now time.Time) (bool, 
 		return false, errors.New("order is required")
 	}
 	updated := false
+	var billBefore Bill
+	var calledOff []DeliveryOrder
 	err := db.Transaction(func(tx *gorm.DB) error {
 		// Bill before order, as in updateOrderStatus: the conditional UPDATE
 		// below takes the order's row lock, so the bill lock must come first.
 		// Pinning bill_id makes a ticket a merge just moved a lost race.
 		if order.BillID != 0 {
-			var lockBill Bill
-			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id").First(&lockBill, order.BillID).Error; err != nil {
+			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&billBefore, order.BillID).Error; err != nil {
 				return fmt.Errorf("failed to lock bill for guest cancel: %w", err)
 			}
+			deliveries, err := lockLiveDeliveriesTx(tx, order.BillID)
+			if err != nil {
+				return err
+			}
+			calledOff = slices.DeleteFunc(deliveries, func(d DeliveryOrder) bool { return d.OrderID == nil || *d.OrderID != order.ID })
 		}
 		res := tx.Model(&Order{}).
 			Where("id = ? AND status = ? AND bill_id = ?", order.ID, OrderStatusPending, order.BillID).
@@ -5230,6 +5423,18 @@ func CancelPendingGuestOrder(order *Order, reason string, now time.Time) (bool, 
 		updated = true
 
 		if order.BillID != 0 {
+			// Staff may have made a delivery from the order.
+			bill := billBefore
+			for i := range calledOff {
+				if err := SaveCalledOffDeliveryTx(tx, &calledOff[i], DeliveryCallOff{
+					Status: DeliveryStatusCancelled, Kind: "cancelled", Reason: reason, Actor: "guest",
+				}, now); err != nil {
+					return err
+				}
+				if err := DropDeliveryChargesTx(tx, &bill, &calledOff[i], "guest"); err != nil {
+					return err
+				}
+			}
 			// Pending guest orders do not deduct inventory (deduction is on approve).
 			// Restore is still safe: no consumption rows → no-op.
 			if err := RestoreCancelledOrderInventoryTx(tx, order, "guest"); err != nil {
@@ -5245,7 +5450,13 @@ func CancelPendingGuestOrder(order *Order, reason string, now time.Time) (bool, 
 					return err
 				}
 			}
-			if err := settleBillAfterCancelTx(tx, order.BillID); err != nil {
+			if err := SettleBillAfterCancelTx(tx, order.BillID); err != nil {
+				return err
+			}
+			if err := askDeliveriesRefundTx(tx, calledOff, &bill); err != nil {
+				return err
+			}
+			if err := keepRoomForUSDCSinceTx(tx, &billBefore, now); err != nil {
 				return err
 			}
 		}
@@ -5267,6 +5478,9 @@ func CancelPendingGuestOrder(order *Order, reason string, now time.Time) (bool, 
 		}
 		return voidBillEmptiedByCancelTx(tx, order, "guest")
 	})
+	if err == nil && updated {
+		notifyDeliveriesCalledOff(calledOff)
+	}
 	return updated, err
 }
 
@@ -5315,7 +5529,7 @@ func CounterNames(db *gorm.DB, ids []uint) map[uint]string {
 }
 
 // LabelBillCounters puts the counter's name on takeaway bills, so staff can
-// tell two of them apart.
+// tell two of them apart, and the former place on bills reopened without one.
 func LabelBillCounters(db *gorm.DB, bills ...*Bill) {
 	var ids []uint
 	for _, bill := range bills {
@@ -5327,6 +5541,18 @@ func LabelBillCounters(db *gorm.DB, bills ...*Bill) {
 	for _, bill := range bills {
 		if bill.TableID == 0 && bill.CounterID != nil {
 			bill.CounterName = names[*bill.CounterID]
+		}
+	}
+	var reopened []uint
+	for _, bill := range bills {
+		if ReopenedWithoutPlace(bill.TableID, bill.CounterID, bill.SettledAt, bill.ClosedAt) {
+			reopened = append(reopened, bill.ID)
+		}
+	}
+	places := FormerPlaces(db, reopened)
+	for _, bill := range bills {
+		if place := places[bill.ID]; place != "" {
+			bill.CounterName = place
 		}
 	}
 }

@@ -41,6 +41,7 @@ func setupAnalyticsTestDBWithLogger(t testing.TB, gormLogger logger.Interface) *
 		&database.Business{},
 		&database.Bill{},
 		&database.Payment{},
+		&database.PaymentAdjustment{},
 		&database.AlternativePayment{},
 		&database.Menu{},
 		&database.Staff{},
@@ -1021,6 +1022,13 @@ func TestGetTipAnalyticsAttachesCRMGuestNames(t *testing.T) {
 	require.Len(t, report.TopTippers, 1)
 	assert.Equal(t, "Demo Guest 01", report.TopTippers[0].GuestName)
 	assert.Equal(t, "0x999999999999999999999999999999999999A009", report.TopTippers[0].PayerAddress)
+
+	// A guest who left the venue is not named any more.
+	require.NoError(t, db.GetGorm().Model(&database.CustomerBusiness{}).Where("customer_id = ?", customer.ID).Update("is_active", false).Error)
+	report, err = service.GetTipAnalytics(business.ID, "week", time.UTC)
+	require.NoError(t, err)
+	require.Len(t, report.TopTippers, 1)
+	assert.Empty(t, report.TopTippers[0].GuestName)
 }
 
 func TestGetTipAnalyticsUsesSingleRecognizedPaymentQuery(t *testing.T) {
@@ -1100,8 +1108,10 @@ func TestGetTipAnalyticsIncludesAlternativePaymentTips(t *testing.T) {
 
 	// Cash tip $4.50 + card tip $3.00 − card refund tip $3.00 = $4.50 net.
 	assert.InDelta(t, 4.5, report.TotalTips, 0.01)
-	assert.Equal(t, 2, report.TipCount)
-	assert.InDelta(t, 3.75, report.AverageTip, 0.01)
+	// The refunded tip is no tip any more, so it does not count in the average.
+	assert.Equal(t, 1, report.TipCount)
+	assert.InDelta(t, 4.5, report.AverageTip, 0.01)
+	assert.Equal(t, map[string]int{"0_5": 1}, report.TipDistribution)
 	assert.InDelta(t, 4.5, report.HourlyTips[fmt.Sprintf("%d", confirmedAt.Hour())], 0.01)
 	assert.InDelta(t, 3.0, report.HourlyTips[fmt.Sprintf("%d", refundConfirmedAt.Hour())], 0.01)
 	assert.InDelta(t, -3.0, report.HourlyTips[fmt.Sprintf("%d", refundedAt.Hour())], 0.01)
@@ -1147,19 +1157,60 @@ func TestGetTipAnalyticsUsesRecognizedTipEventsForReversals(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Zero(t, report.TotalTips)
-	assert.Equal(t, 1, report.TipCount)
-	assert.InDelta(t, 5.0, report.AverageTip, 0.01)
-	assert.InDelta(t, 12.5, report.AverageTipRate, 0.01)
-	assert.Equal(t, 1, report.TipDistribution["5_10"])
+	assert.Zero(t, report.TipCount)
+	assert.Zero(t, report.AverageTip)
+	assert.Zero(t, report.AverageTipRate)
+	assert.Empty(t, report.TipDistribution)
 	assert.InDelta(t, 5.0, report.HourlyTips[fmt.Sprintf("%d", confirmedAt.Hour())], 0.01)
 	assert.InDelta(t, -5.0, report.HourlyTips[fmt.Sprintf("%d", reversedAt.Hour())], 0.01)
 	assert.InDelta(t, -5.0, report.DailyComparison.Today, 0.01)
 	assert.InDelta(t, 5.0, report.DailyComparison.Yesterday, 0.01)
 	assert.InDelta(t, -200.0, report.DailyComparison.ChangePercentage, 0.01)
+	assert.Empty(t, report.TopTippers)
+
+	// The day of the sale alone still had the tip.
+	yesterday, err := service.GetTipAnalytics(business.ID, "yesterday", time.UTC)
+	require.NoError(t, err)
+	assert.Equal(t, 1, yesterday.TipCount)
+	assert.InDelta(t, 5.0, yesterday.AverageTip, 0.01)
+	assert.InDelta(t, 12.5, yesterday.AverageTipRate, 0.01)
+	assert.Equal(t, 1, yesterday.TipDistribution["5_10"])
+	require.Len(t, yesterday.TopTippers, 1)
+	assert.Equal(t, "0xtipper", yesterday.TopTippers[0].PayerAddress)
+	assert.InDelta(t, 5.0, yesterday.TopTippers[0].TotalTips, 0.01)
+	assert.Equal(t, 1, yesterday.TopTippers[0].TipCount)
+}
+
+// A tip that was refunded in part counts with what is left of it.
+func TestGetTipAnalyticsUsesNetTipOfPartlyRefundedPayment(t *testing.T) {
+	db := setupAnalyticsTestDB(t)
+	fixedNow := time.Date(2026, 5, 9, 12, 0, 0, 0, time.UTC)
+	service := NewAnalyticsService(db).WithClock(func() time.Time { return fixedNow })
+	business := createAnalyticsBusiness(t, db, "Partly Refunded Tip Restaurant")
+	paidAt, refundedAt := fixedNow.Add(-3*time.Hour), fixedNow.Add(-time.Hour)
+
+	// Paid 40.00 plus a tip of 12.00; 20.00 and 6.00 of it went back.
+	bill := createAnalyticsBill(t, db, business.ID, "TIP-PARTIAL", 4000, 2000, 600, database.BillStatusOpen, paidAt, refundedAt)
+	payment := database.Payment{
+		BillID: bill.ID, PayerAddr: "0xpartial", Amount: 2000, TipAmount: 600, TxHash: "plugin_partial_tip",
+		Status: database.PaymentStatusConfirmed, PaymentMethod: "stripe",
+		ConfirmedAt: &paidAt, CreatedAt: paidAt, UpdatedAt: refundedAt, ProviderRefundedCents: 2600,
+	}
+	require.NoError(t, db.GetGorm().Create(&payment).Error)
+	require.NoError(t, db.GetGorm().Create(&database.PaymentAdjustment{
+		BusinessID: business.ID, BillID: bill.ID, PaymentID: payment.ID, Kind: database.PaymentAdjustmentRefund,
+		AmountCents: -2000, TipCents: -600, OccurredAt: refundedAt, CreatedAt: refundedAt,
+	}).Error)
+
+	report, err := service.GetTipAnalytics(business.ID, "today", time.UTC)
+	require.NoError(t, err)
+	assert.InDelta(t, 6.0, report.TotalTips, 0.01)
+	assert.Equal(t, 1, report.TipCount)
+	assert.InDelta(t, 6.0, report.AverageTip, 0.01)
+	assert.InDelta(t, 30.0, report.AverageTipRate, 0.01)
+	assert.Equal(t, map[string]int{"5_10": 1}, report.TipDistribution)
 	require.Len(t, report.TopTippers, 1)
-	assert.Equal(t, "0xtipper", report.TopTippers[0].PayerAddress)
-	assert.InDelta(t, 5.0, report.TopTippers[0].TotalTips, 0.01)
-	assert.Equal(t, 1, report.TopTippers[0].TipCount)
+	assert.InDelta(t, 6.0, report.TopTippers[0].TotalTips, 0.01)
 }
 
 func TestGetTipAnalyticsQuarterUsesSQLRecognizedTipsWithoutEventCap(t *testing.T) {
@@ -1190,14 +1241,13 @@ func TestGetTipAnalyticsQuarterUsesSQLRecognizedTipsWithoutEventCap(t *testing.T
 	require.NoError(t, err)
 
 	assert.Zero(t, report.TotalTips)
-	assert.Equal(t, 1, report.TipCount)
-	assert.InDelta(t, 9.0, report.AverageTip, 0.01)
-	assert.InDelta(t, 15.0, report.AverageTipRate, 0.01)
-	assert.Equal(t, 1, report.TipDistribution["5_10"])
+	assert.Zero(t, report.TipCount)
+	assert.Zero(t, report.AverageTip)
+	assert.Zero(t, report.AverageTipRate)
+	assert.Empty(t, report.TipDistribution)
 	assert.InDelta(t, 9.0, report.HourlyTips[fmt.Sprintf("%d", confirmedAt.Hour())], 0.01)
 	assert.InDelta(t, -9.0, report.HourlyTips[fmt.Sprintf("%d", reversedAt.Hour())], 0.01)
-	require.Len(t, report.TopTippers, 1)
-	assert.Equal(t, "0xquartertipper", report.TopTippers[0].PayerAddress)
+	assert.Empty(t, report.TopTippers)
 }
 
 func TestGetTipAnalyticsTodayUsesSQLAggregatesAboveEventCap(t *testing.T) {
@@ -1261,7 +1311,7 @@ func TestExportSalesDataCSVUsesRecognizedPaymentEvents(t *testing.T) {
 	require.NoError(t, err)
 	csv := string(data)
 
-	assert.True(t, strings.HasPrefix(csv, "Recognized At,Bill Number,Bill ID,Source,Payment Method,Amount,Tip,Bill Status,Bill Total,Currency,Timezone\n"))
+	assert.True(t, strings.HasPrefix(csv, "Recognized At,Bill Number,Bill ID,Source,Payment Method,Amount,Tip,Bill Status,Bill Total,Currency,Timezone,Bill On Screen\n"))
 	assert.Contains(t, csv, "EXPORT-PARTIAL")
 	assert.Contains(t, csv, ",payment,crypto,10.00,0.00,partial,100.00")
 	assert.NotContains(t, csv, ",100.00,0.00,partial,[]")
@@ -1946,6 +1996,7 @@ func createAnalyticsBillItemsTable(t *testing.T, db *database.DB) {
 			bundle_id INTEGER,
 			parent_bundle_id INTEGER,
 			source_offer_id INTEGER,
+			discount_terms TEXT,
 			order_id INTEGER,
 			subtotal REAL NOT NULL,
 			created_at DATETIME

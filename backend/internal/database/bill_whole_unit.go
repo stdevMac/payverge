@@ -61,15 +61,15 @@ func roundLockedBillToWholeUnitsTx(tx *gorm.DB, bill *Bill, currency string, now
 	if total == bill.TotalAmount || total%100 != 0 || bill.PaidAmount%100 != 0 {
 		return nil
 	}
-	held, err := activeHeldSplitCentsTx(tx, bill.ID, now)
+	reserved, err := billReservationsTx(tx, bill, reservationsBeside{}, now)
 	if err != nil {
-		return fmt.Errorf("load split holds for whole-unit rounding: %w", err)
+		return fmt.Errorf("load reservations for whole-unit rounding: %w", err)
 	}
 	pending, err := activeOrdinaryPendingAlternativePaymentCentsTx(tx, bill.ID, nil, now)
 	if err != nil {
 		return fmt.Errorf("load pending payments for whole-unit rounding: %w", err)
 	}
-	committed := bill.PaidAmount + held + pending
+	committed := bill.PaidAmount + reserved.all() + pending
 	if total <= bill.PaidAmount || total < committed || committed >= bill.TotalAmount {
 		return nil
 	}

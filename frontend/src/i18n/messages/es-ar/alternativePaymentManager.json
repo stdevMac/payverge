@@ -35,6 +35,7 @@
     },
     "subtitle": "Gestioná efectivo, tarjetas y otros pagos no cripto para esta cuenta",
     "howItWorks": {
+      "step2": "Recibís solicitudes de pago en tiempo real",
       "step4": "La cuenta se completa automáticamente cuando está totalmente pagada",
       "step3": "Confirmá los pagos después de recibir efectivo, tarjeta u otros métodos"
     },

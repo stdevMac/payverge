@@ -558,6 +558,28 @@ func (s *BudgetStore) ReconcileConsumed(ctx context.Context, reservationID strin
 	})
 }
 
+// ChargeHold finalizes a reservation at the full amount it holds, for a call
+// that the provider may have worked on without giving an answer.
+func (s *BudgetStore) ChargeHold(ctx context.Context, reservationID string, now time.Time) error {
+	if s == nil || s.db == nil {
+		return fmt.Errorf("llm: budget store not configured")
+	}
+	var res aiSpendReservation
+	err := s.db.WithContext(ctx).Where("id = ?", reservationID).First(&res).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return ErrReservationNotFound
+	}
+	if err != nil {
+		return err
+	}
+	return s.Finalize(ctx, FinalizeParams{
+		ReservationID:  reservationID,
+		ActualMicroUSD: res.ConservativeMicroUSD,
+		ServedModel:    res.Model,
+		Now:            now,
+	})
+}
+
 // Release returns a reserved amount to the daily headroom (provider failure).
 // Idempotent for already-released or expired rows.
 func (s *BudgetStore) Release(ctx context.Context, reservationID string, now time.Time) error {

@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import React from "react";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ExtractedMenu } from "@/api/business";
 import MenuReviewEditor from "../MenuReviewEditor";
@@ -245,6 +245,49 @@ describe("a menu that has dishes already", () => {
   it("does not offer to skip when no name repeats", () => {
     renderOnto(["Breakfast"]);
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+  });
+
+  describe("with some of these dishes", () => {
+    const renderRepeated = () => {
+      const [mains] = menuWith("10").categories;
+      render(
+        <MenuReviewEditor
+          businessId={7}
+          extractedMenu={{
+            ...menuWith("10"),
+            categories: [
+              { ...mains, items: [...mains.items, { ...mains.items[0], name: "Stew" }] },
+            ],
+          }}
+          currency="ARS"
+          currentCategories={[{ name: "Lunch", items: [{ name: " soup" }] }]}
+          onImport={jest.fn()}
+          onCancel={jest.fn()}
+        />,
+      );
+      return userEvent.setup();
+    };
+    const importedDishes = () =>
+      importedItems().map((item: { name: string }) => item.name);
+
+    it("warns, and asks before it adds them again", async () => {
+      const user = renderRepeated();
+      expect(screen.getByText(new RegExp(`${K}.repeatedDishesOne Soup$`))).toBeInTheDocument();
+      await user.click(importButton());
+      const dialog = await screen.findByRole("dialog");
+      expect(mockImport).not.toHaveBeenCalled();
+      await user.click(within(dialog).getByRole("button", { name: `${K}.addRepeated` }));
+      await waitFor(() => expect(mockImport).toHaveBeenCalledTimes(1));
+      expect(importedDishes()).toEqual(["Soup", "Stew"]);
+    });
+
+    it("leaves them out when asked", async () => {
+      const user = renderRepeated();
+      await user.click(screen.getByRole("button", { name: `${K}.leaveOutRepeated` }));
+      await user.click(importButton());
+      await waitFor(() => expect(mockImport).toHaveBeenCalledTimes(1));
+      expect(importedDishes()).toEqual(["Stew"]);
+    });
   });
 
   it("does not import nothing", async () => {

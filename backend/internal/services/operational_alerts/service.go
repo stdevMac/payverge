@@ -2,9 +2,12 @@ package operational_alerts
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -115,7 +118,8 @@ type UpsertAlertInput struct {
 	// producers share one dedup key: the bill-scoped payment_refund_review row
 	// carries crypto settlement failures, tx-hash conflicts and wrong-amount
 	// transfers. When an active row exists for the key:
-	//   - the same MergeKey refreshes the row, as an upsert without it does;
+	//   - the same MergeKey refreshes the row, as an upsert without it does,
+	//     but keeps the refund request that settling the bill added to it;
 	//   - an event that outranks the row becomes the headline, and the row's
 	//     previous headline is kept in metadata.followup_events;
 	//   - any other event leaves the row's priority, title, body and metadata
@@ -403,6 +407,16 @@ func (s *Service) ResolveAlertForResource(ctx context.Context, businessID uint, 
 // the other alerts is what raised it, and only staff can say the money is
 // settled.
 func (s *Service) ResolveAlertsForResources(ctx context.Context, businessID uint, resourceType database.OperationalAlertResourceType, resourceIDs []uint, actor Actor, reason string) error {
+	return s.resolveAlertsForResources(ctx, businessID, resourceType, resourceIDs, resourceType == database.OperationalAlertResourceTypeDelivery, actor, reason)
+}
+
+// ResolveAlertsOfPaidBill resolves the alerts of a bill that a payment settled.
+// Its refund review stays: a cancel beside the payment can have raised it.
+func (s *Service) ResolveAlertsOfPaidBill(ctx context.Context, businessID, billID uint, actor Actor, reason string) error {
+	return s.resolveAlertsForResources(ctx, businessID, database.OperationalAlertResourceTypeBill, []uint{billID}, true, actor, reason)
+}
+
+func (s *Service) resolveAlertsForResources(ctx context.Context, businessID uint, resourceType database.OperationalAlertResourceType, resourceIDs []uint, keepRefundReview bool, actor Actor, reason string) error {
 	ctx, cancel := database.Detached(ctx, database.DetachedStepLimit)
 	defer cancel()
 	if len(resourceIDs) == 0 {
@@ -412,17 +426,18 @@ func (s *Service) ResolveAlertsForResources(ctx context.Context, businessID uint
 	for _, id := range resourceIDs {
 		ids = append(ids, int64(id))
 	}
-	var alertIDs []uint
-	if err := s.db.WithContext(ctx).
+	query := s.db.WithContext(ctx).
 		Model(&database.OperationalAlert{}).
 		Where("business_id = ? AND resource_type = ? AND resource_id IN ? AND status IN ?",
 			businessID, resourceType, ids, []database.OperationalAlertStatus{
 				database.OperationalAlertStatusOpen,
 				database.OperationalAlertStatusClaimed,
-			}).
-		Where("NOT (resource_type = ? AND alert_type = ?)",
-			database.OperationalAlertResourceTypeDelivery, database.OperationalAlertTypePaymentRefundReview).
-		Order("id ASC").
+			})
+	if keepRefundReview {
+		query = query.Where("alert_type <> ?", database.OperationalAlertTypePaymentRefundReview)
+	}
+	var alertIDs []uint
+	if err := query.Order("id ASC").
 		Pluck("id", &alertIDs).Error; err != nil {
 		return err
 	}
@@ -583,6 +598,10 @@ func (s *Service) CreateOrderNewAlert(ctx context.Context, order database.Order)
 	if tableName := s.orderTableName(ctx, order); tableName != "" {
 		metadata["table_name"] = tableName
 	}
+	if order.CreatedBy != "guest" && order.ClientRequestID != nil {
+		// The browser that sent the order leaves out its own toast.
+		metadata["client_key"] = *order.ClientRequestID
+	}
 	_, err := s.UpsertAlert(ctx, UpsertAlertInput{
 		BusinessID:   order.BusinessID,
 		AlertType:    database.OperationalAlertTypeOrderNew,
@@ -697,19 +716,26 @@ func (s *Service) CreateDeliveryNewAlert(ctx context.Context, delivery database.
 	return err
 }
 
-func (s *Service) CreateBillNewAlert(ctx context.Context, bill database.Bill) error {
+// CreateBillNewAlert announces a new bill. clientKey, which may be empty, lets
+// the browser that created the bill leave out its own toast.
+func (s *Service) CreateBillNewAlert(ctx context.Context, bill database.Bill, clientKey string) error {
+	metadata := map[string]any{
+		"bill_id":        bill.ID,
+		"bill_number":    bill.BillNumber,
+		"display_number": bill.DisplayNumber,
+	}
+	if clientKey != "" {
+		metadata["client_key"] = clientKey
+	}
 	_, err := s.UpsertAlert(ctx, UpsertAlertInput{
 		BusinessID:   bill.BusinessID,
 		AlertType:    database.OperationalAlertTypeBillNew,
 		ResourceType: database.OperationalAlertResourceTypeBill,
 		ResourceID:   bill.ID,
 		Priority:     database.OperationalAlertPriorityNormal,
-		Title:        fmt.Sprintf("New bill #%s", bill.BillNumber),
+		Title:        fmt.Sprintf("New bill #%s", bill.Label()),
 		Body:         "A new bill was created",
-		Metadata: map[string]any{
-			"bill_id":     bill.ID,
-			"bill_number": bill.BillNumber,
-		},
+		Metadata:     metadata,
 	})
 	return err
 }
@@ -726,6 +752,7 @@ func (s *Service) CreatePaymentRequestedAlertForResource(ctx context.Context, bi
 	}
 	metadata["bill_id"] = bill.ID
 	metadata["bill_number"] = bill.BillNumber
+	metadata["display_number"] = bill.DisplayNumber
 	_, err := s.UpsertAlert(ctx, UpsertAlertInput{
 		BusinessID:   bill.BusinessID,
 		AlertType:    database.OperationalAlertTypePaymentRequested,
@@ -733,7 +760,7 @@ func (s *Service) CreatePaymentRequestedAlertForResource(ctx context.Context, bi
 		ResourceID:   resourceID,
 		Priority:     database.OperationalAlertPriorityNormal,
 		Title:        "Payment requested",
-		Body:         fmt.Sprintf("Payment requested for bill #%s", bill.BillNumber),
+		Body:         fmt.Sprintf("Payment requested for bill #%s", bill.Label()),
 		Metadata:     metadata,
 	})
 	return err
@@ -751,6 +778,7 @@ func (s *Service) CreatePaymentReceivedAlertForResource(ctx context.Context, bil
 	}
 	metadata["bill_id"] = bill.ID
 	metadata["bill_number"] = bill.BillNumber
+	metadata["display_number"] = bill.DisplayNumber
 	_, err := s.UpsertAlert(ctx, UpsertAlertInput{
 		BusinessID:   bill.BusinessID,
 		AlertType:    database.OperationalAlertTypePaymentReceived,
@@ -758,7 +786,7 @@ func (s *Service) CreatePaymentReceivedAlertForResource(ctx context.Context, bil
 		ResourceID:   resourceID,
 		Priority:     database.OperationalAlertPriorityNormal,
 		Title:        "Payment received",
-		Body:         fmt.Sprintf("Payment received for bill #%s", bill.BillNumber),
+		Body:         fmt.Sprintf("Payment received for bill #%s", bill.Label()),
 		Metadata:     metadata,
 	})
 	return err
@@ -768,48 +796,50 @@ func (s *Service) CreatePaymentReceivedAlertForResource(ctx context.Context, bil
 // for manual reconciliation. We do not auto-reverse partial refunds (a full
 // reversal over-reverses; a partial mutation would desync the Payment row vs
 // accounting), so the operator must reconcile via a manual ledger entry / the
-// PSP dashboard. resourceID should be the local Payment row id when known,
-// otherwise the bill id.
-func (s *Service) CreatePaymentRefundReviewAlert(ctx context.Context, bill database.Bill, resourceID uint, metadata map[string]any) error {
+// PSP dashboard. paymentID is the local Payment row, or 0 when there is none:
+// then every transaction_hash in metadata has an alert of its own, so one that
+// was refunded never hides another that was not.
+func (s *Service) CreatePaymentRefundReviewAlert(ctx context.Context, bill database.Bill, paymentID uint, metadata map[string]any) error {
 	ctx, cancel := database.Detached(ctx, database.DetachedStepLimit)
 	defer cancel()
-	if resourceID == 0 {
-		resourceID = bill.ID
-	}
 	if metadata == nil {
 		metadata = map[string]any{}
 	}
+	resourceType, resourceID := database.OperationalAlertResourceTypePayment, paymentID
+	if paymentID == 0 {
+		hash, _ := metadata["transaction_hash"].(string)
+		resourceType, resourceID = database.OperationalAlertResourceTypeProviderPayment, providerPaymentResourceID(bill.ID, hash)
+		if err := s.takeOverLatePaymentAlert(ctx, bill, hash, resourceID); err != nil {
+			return err
+		}
+	}
 	metadata["bill_id"] = bill.ID
 	metadata["bill_number"] = bill.BillNumber
+	metadata["display_number"] = bill.DisplayNumber
 	title := "Partial refund needs manual reconciliation"
-	body := fmt.Sprintf("A partial provider refund was received for bill #%s. Reconcile it manually (manual ledger entry / PSP dashboard) — automatic reversal was skipped to avoid over-reversing the books.", bill.BillNumber)
+	body := fmt.Sprintf("A partial provider refund was received for bill #%s. Reconcile it manually (manual ledger entry / PSP dashboard) — automatic reversal was skipped to avoid over-reversing the books.", bill.Label())
 	if applied, _ := metadata["ledger_applied"].(bool); applied {
 		// Asking for a manual reversal here would get the guest refunded twice.
 		metadata["reason"] = "provider_change_recorded"
 		title = "Provider refund or dispute recorded"
-		body = fmt.Sprintf("A refund or dispute at the payment provider changed a payment on bill #%s. The bill is already up to date, so do not refund it again. If the bill was invoiced, check whether it needs a credit note.", bill.BillNumber)
+		body = fmt.Sprintf("A refund or dispute at the payment provider changed a payment on bill #%s. The bill is already up to date, so do not refund it again. If the bill was invoiced, check whether it needs a credit note.", bill.Label())
 	} else if refunded, late := metadata["auto_refunded"].(bool); late {
 		// An online payment the bill could not take, such as one that arrives
 		// after staff took the whole balance. Nothing partial happened.
 		if refunded {
-			// Nothing to do for staff, so it must not take the place of an open
-			// alert about other money, such as a refund that failed.
-			if other, err := s.otherRefundReviewOpen(ctx, bill.BusinessID, resourceID, metadata["provider_payment_id"]); err != nil || other {
-				return err
-			}
 			metadata["reason"] = "late_payment_refunded"
 			title = "Late online payment refunded"
-			body = fmt.Sprintf("An online payment could not be added to bill #%s, for example because the bill was already paid. The guest was refunded automatically, so do not refund it again.", bill.BillNumber)
+			body = fmt.Sprintf("An online payment could not be added to bill #%s, for example because the bill was already paid. The guest was refunded automatically, so do not refund it again.", bill.Label())
 		} else {
 			metadata["reason"] = "late_payment_refund_failed"
 			title = "Refund a late online payment"
-			body = fmt.Sprintf("An online payment could not be added to bill #%s, for example because the bill was already paid, and the automatic refund failed. Check the payment in the provider's dashboard and refund it there if it is not refunded yet.", bill.BillNumber)
+			body = fmt.Sprintf("An online payment could not be added to bill #%s, for example because the bill was already paid, and the automatic refund failed. Check the payment in the provider's dashboard and refund it there if it is not refunded yet.", bill.Label())
 		}
 	}
 	_, err := s.UpsertAlert(ctx, UpsertAlertInput{
 		BusinessID:   bill.BusinessID,
 		AlertType:    database.OperationalAlertTypePaymentRefundReview,
-		ResourceType: database.OperationalAlertResourceTypePayment,
+		ResourceType: resourceType,
 		ResourceID:   resourceID,
 		Priority:     database.OperationalAlertPriorityHigh,
 		Title:        title,
@@ -819,19 +849,43 @@ func (s *Service) CreatePaymentRefundReviewAlert(ctx context.Context, bill datab
 	return err
 }
 
-// otherRefundReviewOpen reports whether staff still have a refund review open on
-// this resource that is about another provider payment.
-func (s *Service) otherRefundReviewOpen(ctx context.Context, businessID, resourceID uint, providerPaymentID any) (bool, error) {
-	var open []database.OperationalAlert
-	if err := s.db.WithContext(ctx).Select("id", "metadata").
-		Where("business_id = ? AND alert_type = ? AND resource_type = ? AND resource_id = ? AND status IN ?",
-			businessID, database.OperationalAlertTypePaymentRefundReview,
-			database.OperationalAlertResourceTypePayment, resourceID,
-			[]database.OperationalAlertStatus{database.OperationalAlertStatusOpen, database.OperationalAlertStatusClaimed}).
-		Limit(1).Find(&open).Error; err != nil {
-		return false, err
+// takeOverLatePaymentAlert moves an active alert that version 1.3.1 or older
+// filed under the bill's id to the key of its payment, so the event at hand
+// updates it instead of opening a second one.
+func (s *Service) takeOverLatePaymentAlert(ctx context.Context, bill database.Bill, transactionHash string, resourceID uint) error {
+	if transactionHash == "" {
+		return nil
 	}
-	return len(open) == 1 && decodeAlertMetadata(open[0].Metadata)["provider_payment_id"] != providerPaymentID, nil
+	active := s.db.WithContext(ctx).Model(&database.OperationalAlert{}).
+		Where("business_id = ? AND alert_type = ? AND resource_type = ? AND resource_id = ? AND status IN ?",
+			bill.BusinessID, database.OperationalAlertTypePaymentRefundReview,
+			database.OperationalAlertResourceTypePayment, bill.ID,
+			[]database.OperationalAlertStatus{database.OperationalAlertStatusOpen, database.OperationalAlertStatusClaimed}).
+		Session(&gorm.Session{})
+	var old []database.OperationalAlert
+	if err := active.Select("id", "metadata").Limit(1).Find(&old).Error; err != nil {
+		return err
+	}
+	// The id may also be that of a payment, or the alert about another one.
+	if len(old) == 0 || decodeAlertMetadata(old[0].Metadata)["transaction_hash"] != transactionHash {
+		return nil
+	}
+	err := active.Where("id = ?", old[0].ID).Updates(map[string]any{
+		"resource_type": database.OperationalAlertResourceTypeProviderPayment,
+		"resource_id":   resourceID,
+	}).Error
+	if isUniqueViolation(err) {
+		// The payment has an alert under its own key already; that one is updated.
+		return nil
+	}
+	return err
+}
+
+// providerPaymentResourceID makes the resource id of a payment that has no
+// payments row. It keeps to 53 bits, which JSON numbers hold exactly.
+func providerPaymentResourceID(billID uint, transactionHash string) uint {
+	sum := sha256.Sum256(fmt.Appendf(nil, "%d:%s", billID, transactionHash))
+	return uint(binary.BigEndian.Uint64(sum[:8])>>11 | 1)
 }
 
 // CreateInterruptedRefundAlert flags a card refund that staff started and
@@ -842,6 +896,7 @@ func (s *Service) CreateInterruptedRefundAlert(ctx context.Context, bill databas
 	}
 	metadata["bill_id"] = bill.ID
 	metadata["bill_number"] = bill.BillNumber
+	metadata["display_number"] = bill.DisplayNumber
 	metadata["payment_id"] = paymentID
 	metadata["reason"] = "refund_interrupted"
 	_, err := s.UpsertAlert(ctx, UpsertAlertInput{
@@ -851,7 +906,7 @@ func (s *Service) CreateInterruptedRefundAlert(ctx context.Context, bill databas
 		ResourceID:   paymentID,
 		Priority:     database.OperationalAlertPriorityHigh,
 		Title:        "Refund was not finished",
-		Body:         fmt.Sprintf("A refund on bill #%s was interrupted, so the guest may not have the money back yet. Refund the payment again from the bill: Payverge asks the provider first, so the guest is not refunded twice. If that does not work, check the payment in the provider's dashboard and refund it there.", bill.BillNumber),
+		Body:         fmt.Sprintf("A refund on bill #%s was interrupted, so the guest may not have the money back yet. Refund the payment again from the bill: Payverge asks the provider first, so the guest is not refunded twice. If that does not work, check the payment in the provider's dashboard and refund it there.", bill.Label()),
 		Metadata:     metadata,
 	})
 	return err
@@ -906,6 +961,7 @@ func (s *Service) CreateCryptoSettlementReviewAlert(ctx context.Context, bill da
 	metadata["reason"] = CryptoReviewReasonSettlementFailed
 	metadata["bill_id"] = bill.ID
 	metadata["bill_number"] = bill.BillNumber
+	metadata["display_number"] = bill.DisplayNumber
 	metadata["transaction_hash"] = txHash
 	_, err := s.UpsertAlert(ctx, UpsertAlertInput{
 		BusinessID:   bill.BusinessID,
@@ -913,15 +969,167 @@ func (s *Service) CreateCryptoSettlementReviewAlert(ctx context.Context, bill da
 		ResourceType: database.OperationalAlertResourceTypeBill,
 		ResourceID:   bill.ID,
 		Priority:     database.OperationalAlertPriorityUrgent,
-		Title:        "Verified crypto payment failed to settle",
+		Title:        cryptoSettlementFailedTitle,
 		Body: fmt.Sprintf(
-			"A verified on-chain USDC transfer for bill %s (tx %s) could not be recorded as a payment. Reconcile manually before closing the bill.",
-			bill.BillNumber, txHash,
+			cryptoSettlementFailedStart+"%s (tx %s) could not be recorded as a payment. "+cryptoSettlementFailedEnd,
+			bill.Label(), txHash,
 		),
 		Metadata: metadata,
 		MergeKey: cryptoReviewMergeKey(CryptoReviewReasonSettlementFailed, txHash),
 	})
 	return err
+}
+
+const (
+	cryptoSettlementFailedTitle = "Verified crypto payment failed to settle"
+	// Where the text about the transfer starts and ends. What is around it in an
+	// alert is about something else.
+	cryptoSettlementFailedStart = "A verified on-chain USDC transfer for bill "
+	cryptoSettlementFailedEnd   = "Reconcile manually before closing the bill."
+)
+
+// ResolveCryptoSettlementReview ends what CreateCryptoSettlementReviewAlert said
+// about a transfer that is recorded as a payment after all. The row of the bill
+// is shared, so it is resolved only when it says nothing else; otherwise the next
+// event, or the refund it also asks for, becomes its headline. A refund is asked
+// for as the bill is now, whatever an earlier event said.
+func (s *Service) ResolveCryptoSettlementReview(ctx context.Context, bill database.Bill, txHash string) error {
+	ctx, cancel := database.Detached(ctx, database.DetachedStepLimit)
+	defer cancel()
+	key := cryptoReviewMergeKey(CryptoReviewReasonSettlementFailed, txHash)
+	var changed *database.OperationalAlert
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		ofBill := tx.Where("business_id = ? AND alert_type = ? AND resource_type = ? AND resource_id = ? AND status IN ?",
+			bill.BusinessID, database.OperationalAlertTypePaymentRefundReview, database.OperationalAlertResourceTypeBill, bill.ID,
+			[]database.OperationalAlertStatus{database.OperationalAlertStatusOpen, database.OperationalAlertStatusClaimed}).
+			Limit(1).Session(&gorm.Session{})
+		var active []database.OperationalAlert
+		if err := ofBill.Find(&active).Error; err != nil || len(active) == 0 {
+			return err
+		}
+		// Settling a bill locks it before its alert.
+		var now database.Bill
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&now, bill.ID).Error; err != nil {
+			return err
+		}
+		active = nil
+		if err := ofBill.Clauses(clause.Locking{Strength: "UPDATE"}).Find(&active).Error; err != nil || len(active) == 0 {
+			return err
+		}
+		refund, err := database.RefundRequestNowTx(tx, &now, &active[0])
+		if err != nil {
+			return err
+		}
+		updates, found := withoutSettledTransfer(active[0], now, key, refund)
+		if !found {
+			return nil
+		}
+		if updates == nil {
+			_, err := NewService(tx).ResolveAlert(ctx, active[0].ID, Actor{Name: "payment"}, "payment_settled")
+			return err
+		}
+		changed = &database.OperationalAlert{}
+		updates["updated_at"] = time.Now()
+		if err := tx.Model(&database.OperationalAlert{}).Where("id = ?", active[0].ID).Updates(updates).Error; err != nil {
+			return err
+		}
+		if err := tx.First(changed, active[0].ID).Error; err != nil {
+			return err
+		}
+		return recordEventTx(tx, changed.ID, changed.BusinessID, database.OperationalAlertEventTypeStatusChanged,
+			Actor{Name: "payment"}, map[string]any{"reason": "payment_settled", "transaction_hash": txHash})
+	})
+	if err == nil && changed != nil {
+		publishAlert("alert.updated", *changed)
+	}
+	return err
+}
+
+// withoutSettledTransfer takes the event with this merge key off an alert, and
+// every refund request but refund, the one that is right now, if any. It returns
+// what is left to write, nil when nothing is, and whether the alert had the event.
+func withoutSettledTransfer(alert database.OperationalAlert, bill database.Bill, key, refund string) (updates map[string]any, found bool) {
+	meta := decodeAlertMetadata(alert.Metadata)
+	events := takeFollowUpEvents(meta)
+	isHeadline := meta[mergeKeyMetadataKey] == key
+	var others []any
+	for _, event := range events {
+		m, _ := event.(map[string]any)
+		if m[mergeKeyMetadataKey] == key {
+			found = true
+			continue
+		}
+		if database.IsRefundRequest(m["reason"]) {
+			continue
+		}
+		if body, ok := m["body"].(string); ok {
+			m["body"], _ = database.CutRefundRequest(body)
+		}
+		others = append(others, event)
+	}
+	if !isHeadline && !found {
+		return nil, false
+	}
+	title, priority := alert.Title, alert.Priority
+	body, _ := database.CutRefundRequest(alert.Body)
+	if isHeadline {
+		before, rest, _ := strings.Cut(body, cryptoSettlementFailedStart)
+		_, after, _ := strings.Cut(rest, cryptoSettlementFailedEnd)
+		body = strings.TrimSpace(strings.TrimSpace(before) + " " + strings.TrimSpace(after))
+		for _, field := range []string{mergeKeyMetadataKey, "transaction_hash", "quote_id", "cause"} {
+			delete(meta, field)
+		}
+	}
+	// Without a headline of its own, the refund or the next event becomes it.
+	if isHeadline && title == cryptoSettlementFailedTitle || body == "" {
+		switch refundTitle, reason, cents, isRefund := database.RefundAskedIn(refund); {
+		case isRefund:
+			title, priority = refundTitle, database.OperationalAlertPriorityHigh
+			meta["reason"], meta["overpaid_cents"] = reason, cents
+		case len(others) == 0:
+			return nil, true
+		default:
+			var next map[string]any
+			next, others = takeNextHeadline(others)
+			title, _ = next["title"].(string)
+			body, _ = next["body"].(string)
+			if body == "" { // recorded by 1.3.1 or older
+				body = fmt.Sprintf("%s: bill %s, transfer %v.", title, bill.Label(), next["transaction_hash"])
+			}
+			rank, _ := next["priority"].(string)
+			priority = database.OperationalAlertPriority(rank)
+			for _, field := range []string{"title", "body", "priority", "recorded_at"} {
+				delete(next, field)
+			}
+			meta = next
+		}
+	}
+	body = strings.TrimSpace(body + " " + refund)
+	if len(others) > 0 {
+		meta[followUpEventsMetadataKey] = others
+	}
+	raw, err := marshalMetadata(meta)
+	if err != nil {
+		return nil, false // it was read from JSON, so it can be written
+	}
+	return map[string]any{"title": title, "body": body, "priority": priority, "metadata": raw}, true
+}
+
+// takeNextHeadline takes the most urgent event off a trail, the latest of equals.
+func takeNextHeadline(events []any) (map[string]any, []any) {
+	best, bestRank := 0, -1
+	for i, event := range events {
+		m, _ := event.(map[string]any)
+		priority, _ := m["priority"].(string)
+		if rank := alertPriorityRank[database.OperationalAlertPriority(priority)]; rank >= bestRank {
+			best, bestRank = i, rank
+		}
+	}
+	next, _ := events[best].(map[string]any)
+	if next == nil {
+		next = map[string]any{}
+	}
+	return next, slices.Delete(slices.Clone(events), best, best+1)
 }
 
 // CreateCryptoTxHashConflictAlert flags a guest attempt to settle a bill with
@@ -944,27 +1152,29 @@ func (s *Service) CreateCryptoTxHashConflictAlert(ctx context.Context, bill data
 	metadata["reason"] = CryptoReviewReasonTxHashConflict
 	metadata["bill_id"] = bill.ID
 	metadata["bill_number"] = bill.BillNumber
+	metadata["display_number"] = bill.DisplayNumber
 	metadata["transaction_hash"] = txHash
 
 	title := "Crypto payment reused on another bill"
 	body := fmt.Sprintf(
 		"Someone tried to settle bill %s with on-chain transfer %s, which is already recorded as a payment. The bill was not marked paid. Do not settle or refund anything by hand on the strength of this transfer; check who paid first.",
-		bill.BillNumber, txHash,
+		bill.Label(), txHash,
 	)
 	if holder != nil && holder.BusinessID != 0 && holder.BusinessID == bill.BusinessID {
 		metadata["recorded_bill_id"] = holder.BillID
 		metadata["recorded_bill_number"] = holder.BillNumber
+		metadata["recorded_display_number"] = holder.DisplayNumber
 		metadata["recorded_payment_id"] = holder.PaymentID
 		if holder.BillID == bill.ID {
 			title = "Crypto payment presented twice"
 			body = fmt.Sprintf(
 				"Someone presented on-chain transfer %s for bill %s again under a different payment quote. It is already recorded on this bill, so it was not counted a second time. Do not settle or refund anything by hand on the strength of this transfer.",
-				txHash, bill.BillNumber,
+				txHash, bill.Label(),
 			)
 		} else {
 			body = fmt.Sprintf(
 				"Someone tried to settle bill %s with on-chain transfer %s, which already paid bill %s. Bill %s was not marked paid. Do not settle or refund anything with this transfer: it belongs to bill %s.",
-				bill.BillNumber, txHash, holder.BillNumber, bill.BillNumber, holder.BillNumber,
+				bill.Label(), txHash, database.BillLabel(holder.DisplayNumber, holder.BillNumber), bill.Label(), database.BillLabel(holder.DisplayNumber, holder.BillNumber),
 			)
 		}
 	}
@@ -1001,6 +1211,7 @@ func (s *Service) CreateCryptoAmountMismatchAlert(ctx context.Context, bill data
 	metadata["reason"] = CryptoReviewReasonAmountMismatch
 	metadata["bill_id"] = bill.ID
 	metadata["bill_number"] = bill.BillNumber
+	metadata["display_number"] = bill.DisplayNumber
 	metadata["transaction_hash"] = txHash
 	_, err := s.UpsertAlert(ctx, UpsertAlertInput{
 		BusinessID:   bill.BusinessID,
@@ -1011,7 +1222,7 @@ func (s *Service) CreateCryptoAmountMismatchAlert(ctx context.Context, bill data
 		Title:        "Crypto transfer with the wrong amount",
 		Body: fmt.Sprintf(
 			"A guest presented on-chain transfer %s for bill %s. It went to the venue wallet but not for the quoted amount, so it was not recorded as a payment. It may belong to another guest. Before settling or refunding anything by hand, check on a block explorer that the guest's own wallet sent it, and check that no bill has since recorded it as a payment.",
-			txHash, bill.BillNumber,
+			txHash, bill.Label(),
 		),
 		Metadata: metadata,
 		MergeKey: cryptoReviewMergeKey(CryptoReviewReasonAmountMismatch, txHash),
@@ -1444,17 +1655,21 @@ func mergeAlertEvent(existing database.OperationalAlert, in UpsertAlertInput, pr
 		if existingRank > newRank {
 			headPriority = existing.Priority
 		}
+		// Settling the bill keeps the refund it added right, so that stays too.
+		if _, refund := database.CutRefundRequest(existing.Body); refund != "" {
+			headBody += " " + refund
+		}
 	case newRank > existingRank:
 		// This event outranks the row: it becomes the headline and the row's
 		// previous headline joins the trail.
-		followUps = appendFollowUpEvent(followUps, followUpEvent(existing.Title, existing.Priority, existingMeta, existing.LastEventAt))
+		followUps = appendFollowUpEvent(followUps, followUpEvent(existing.Title, existing.Body, existing.Priority, existingMeta, existing.LastEventAt))
 	default:
 		// The row's headline stays; this event joins the trail.
 		headPriority = existing.Priority
 		headTitle = existing.Title
 		headBody = existing.Body
 		headMeta = existingMeta
-		followUps = appendFollowUpEvent(followUps, followUpEvent(in.Title, priority, incomingMeta, now))
+		followUps = appendFollowUpEvent(followUps, followUpEvent(in.Title, in.Body, priority, incomingMeta, now))
 	}
 	if len(followUps) > 0 {
 		headMeta[followUpEventsMetadataKey] = followUps
@@ -1492,8 +1707,8 @@ func takeFollowUpEvents(meta map[string]any) []any {
 	return list
 }
 
-func followUpEvent(title string, priority database.OperationalAlertPriority, meta map[string]any, at time.Time) map[string]any {
-	event := make(map[string]any, len(meta)+3)
+func followUpEvent(title, body string, priority database.OperationalAlertPriority, meta map[string]any, at time.Time) map[string]any {
+	event := make(map[string]any, len(meta)+4)
 	for k, v := range meta {
 		if k == followUpEventsMetadataKey {
 			continue
@@ -1501,6 +1716,7 @@ func followUpEvent(title string, priority database.OperationalAlertPriority, met
 		event[k] = v
 	}
 	event["title"] = title
+	event["body"] = body
 	event["priority"] = priority
 	event["recorded_at"] = at.UTC().Format(time.RFC3339)
 	return event

@@ -106,6 +106,8 @@ const labels: StaffTodayHomeLabels = {
   claiming: "Claiming…",
   claimPending: "Waiting for your manager",
   claimSuccess: "Claim sent",
+  overlap: "You already work then",
+  overlapError: "Check your shifts",
   seeAllOpen: "See all open shifts",
   pendingTitle: "Your pending requests",
   pendingCoverage: "{count} coverage",
@@ -257,6 +259,19 @@ it("shows a claimed shift as waiting, not as free to claim again", async () => {
   renderHome();
   expect(await screen.findByText("Waiting for your manager")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Claim" })).not.toBeInTheDocument();
+});
+
+it("warns that a shift double-books me and claims it knowingly", async () => {
+  const { coverageApi } = jest.requireMock("@/api/coverage");
+  const shift = { position_id: 1, starts_at: "2026-07-01T16:00:00Z", ends_at: "2026-07-01T22:00:00Z", break_minutes: 0 };
+  coverageApi.listOpen.mockResolvedValueOnce({
+    open_shifts: [{ ...shift, shift_id: 2, double_books: true }, { ...shift, shift_id: 3 }],
+  });
+  coverageApi.claim.mockResolvedValue({});
+  renderHome();
+  expect(await screen.findAllByText("You already work then")).toHaveLength(1);
+  fireEvent.click(screen.getAllByRole("button", { name: "Claim" })[0]);
+  await waitFor(() => expect(coverageApi.claim).toHaveBeenCalledWith("42", 2, true));
 });
 
 it("picks today's checklist by the venue's date, not the phone's", async () => {

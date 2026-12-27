@@ -145,3 +145,10 @@ describe("GuestReservationForm — party/date regression locks", () => {
     });
   });
 });
+
+it("keeps the arrow of the booking policy beside a long word", async () => {
+  const { container } = await renderForm();
+  const summary = container.querySelector("details summary")!;
+  expect(summary.querySelector("svg")).toHaveClass("shrink-0");
+  expect(summary.querySelector("span")).toHaveClass("min-w-0");
+});

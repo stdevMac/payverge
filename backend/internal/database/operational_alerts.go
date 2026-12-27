@@ -79,6 +79,11 @@ const (
 	// a webhook_events row when the provider event names no bill (for example
 	// a card dispute whose capture was never recorded).
 	OperationalAlertResourceTypeWebhookEvent OperationalAlertResourceType = "webhook_event"
+	// OperationalAlertResourceTypeProviderPayment scopes a payment-review alert
+	// to a payment at the provider that has no payments row, such as a late one
+	// the bill could not take. Its resource id is made from the provider's
+	// payment id, so it names no row.
+	OperationalAlertResourceTypeProviderPayment OperationalAlertResourceType = "provider_payment"
 )
 
 type OperationalAlertStatus string

@@ -47,7 +47,7 @@ See `TRADEMARKS.md`.
 | --- | --- |
 | `frontend/public/images/plugins/{stripe,paypal,mercadopago,telegram,trustpilot}-logo.png`, `mercadopago.png`, `usdc*.png` | Provider and token logos, used to identify integrations |
 | `frontend/src/components/legal-brand-icons/GoogleG.tsx` | The Google "G" mark on the Google sign-in buttons, used unmodified as Google's sign-in branding guidelines require (<https://developers.google.com/identity/branding-guidelines>). |
-| `frontend/public/images/provider-icons/*.svg` | Hand-drawn badges (brand colour plus initials) for Careem, Deliveroo, DoorDash, OpenTable, Resy, Talabat, Uber Eats and Zomato. They are not the companies' real logos, but they use those companies' names. |
+| `frontend/public/images/provider-icons/*.svg` | Hand-drawn badges (brand colour plus initials) for Careem, Deliveroo, DoorDash, OpenTable, PedidosYa, Rappi, Resy, Talabat, Uber Eats and Zomato. They are not the companies' real logos, but they use those companies' names. |
 
 The other files in `images/plugins/` are project-made illustrations for
 Payverge's own plugins: `cross-chain*`, `cross_chain_payment-logo`,

@@ -568,6 +568,10 @@ func main() {
 	} else if fpSHA != "" {
 		logger.Logger.Infof("Schema fingerprint matches the genesis baseline (SHA-256 %s)", fpSHA)
 	}
+	if _, err := database.LinkOrdersFromBeforeLinks(); err != nil {
+		// The next change of such a bill links its order as well.
+		logger.Logger.Warnf("Could not link waiting orders to their bills: %v", err)
+	}
 	// The suppression table is versioned schema. Attach it only after
 	// migration verification so every application email, including the explicit
 	// Postmark rollback transport, fails closed for bounced/complained addresses.
@@ -936,6 +940,7 @@ func main() {
 	// Initialize Delivery Service
 	deliveryService := services.NewDeliveryService(db.GetDB(), notificationManager)
 	server.SetDeliveryService(deliveryService)
+	database.SetDeliveryCalledOffPublisher(deliveryService.DeliveryCalledOffWithBill)
 	logger.Logger.Info("Delivery service initialized")
 
 	// Initialize AI Service (OpenRouter provider behind the neutral llm interface)
@@ -2337,6 +2342,14 @@ func main() {
 			server.RequireOperationalBusiness(),
 			server.RoleBasedAccessMiddleware("printers:write"),
 			printerHandlers.CreatePrinter)
+		protectedRoutes.GET("/businesses/:id/printers/language",
+			server.RequireOperationalBusiness(),
+			server.RoleBasedAccessMiddleware("printers:read"),
+			printerHandlers.GetPrintLanguage)
+		protectedRoutes.PUT("/businesses/:id/printers/language",
+			server.RequireOperationalBusiness(),
+			server.RoleBasedAccessMiddleware("printers:write"),
+			printerHandlers.UpdatePrintLanguage)
 		protectedRoutes.PATCH("/businesses/:id/printers/:printerId",
 			server.RequireOperationalBusiness(),
 			server.RoleBasedAccessMiddleware("printers:write"),
@@ -2413,6 +2426,7 @@ func main() {
 		// Crypto Payment routes (public for guests)
 		publicRoutes.POST("/guest/bill/:bill_token/crypto-payment", guestOrderRateLimiter.RateLimit(), paymentHandler.ProcessCryptoPayment)
 		publicRoutes.POST("/guest/bill/:bill_token/crypto-quote", guestOrderRateLimiter.RateLimit(), paymentHandler.IssueCryptoQuote)
+		publicRoutes.POST("/guest/bill/:bill_token/crypto-quote/submitted", guestOrderRateLimiter.RateLimit(), paymentHandler.ReportCryptoQuoteSubmitted)
 		publicRoutes.POST("/guest/bill/:bill_token/cross-chain-payment", guestOrderRateLimiter.RateLimit(), paymentHandler.ProcessCrossChainPayment)
 
 		// Public Delivery Routes (for guests)
@@ -2494,7 +2508,9 @@ func main() {
 		cashRegisterRoutes := protectedRoutes.Group("/businesses/:id/cash-register")
 		cashRegisterRoutes.Use(server.RequireOperationalBusiness())
 		{
-			cashRegisterRoutes.GET("/current", server.RoleBasedAccessMiddleware(string(server.PermCashRegisterRead)), cashRegisterHandler.GetCurrent)
+			// Whoever takes payments needs to know whether the drawer is open; the
+			// handler keeps its totals to cash_register:read.
+			cashRegisterRoutes.GET("/current", server.RoleBasedAnyAccessMiddleware(string(server.PermCashRegisterRead), string(server.PermBillsPayment)), cashRegisterHandler.GetCurrent)
 			cashRegisterRoutes.POST("/sessions", server.RoleBasedAccessMiddleware(string(server.PermCashRegisterOperate)), cashRegisterHandler.OpenSession)
 			cashRegisterRoutes.GET("/sessions", server.RoleBasedAccessMiddleware(string(server.PermCashRegisterRead)), cashRegisterHandler.ListSessions)
 			cashRegisterRoutes.GET("/sessions/:sessionId", server.RoleBasedAccessMiddleware(string(server.PermCashRegisterRead)), cashRegisterHandler.GetSession)
@@ -2967,6 +2983,7 @@ func main() {
 		protectedRoutes.GET("/businesses/:id/crm/customers/:customerBusinessId", server.RequireOperationalBusiness(), server.RoleBasedAccessMiddleware("crm:read"), crmHandler.GetCustomerDetails)
 		protectedRoutes.PUT("/businesses/:id/crm/customers/:customerBusinessId/notes", server.RequireOperationalBusiness(), server.RoleBasedAccessMiddleware("crm:write"), crmHandler.UpdateCustomerNotes)
 		protectedRoutes.PUT("/businesses/:id/crm/customers/:customerBusinessId/allergies", server.RequireOperationalBusiness(), server.RoleBasedAccessMiddleware("crm:write"), crmHandler.UpdateCustomerAllergies)
+		protectedRoutes.PUT("/businesses/:id/crm/customers/:customerBusinessId/phone", server.RequireOperationalBusiness(), server.RoleBasedAccessMiddleware("crm:write"), crmHandler.UpdateCustomerContactPhone)
 		protectedRoutes.PUT("/businesses/:id/crm/customers/:customerBusinessId/loyalty-points", server.RequireOperationalBusiness(), server.RoleBasedAccessMiddleware("crm:write"), crmHandler.AdjustCustomerLoyaltyPoints)
 		protectedRoutes.PUT("/businesses/:id/crm/customers/:customerBusinessId/tags", server.RequireOperationalBusiness(), server.RoleBasedAccessMiddleware("crm:write"), crmHandler.UpdateCustomerTags)
 		// Soft-unlink from this business only (not global hard delete) — L5-9.

@@ -3,6 +3,7 @@ package handlers
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"log"
 	"net/http"
 	"strconv"
@@ -17,6 +18,12 @@ import (
 )
 
 type CoverageHandler struct{ db *database.DB }
+
+// respondOwnRequest answers staff who try to approve what they asked for
+// themselves.
+func respondOwnRequest(c *gin.Context, message string) {
+	server.RespondWithError(c, http.StatusForbidden, "own_request", message)
+}
 
 func NewCoverageHandler(db *database.DB) *CoverageHandler { return &CoverageHandler{db: db} }
 
@@ -82,10 +89,18 @@ func coverageError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, database.ErrCoverageNotFound):
 		server.RespondWithError(c, http.StatusNotFound, server.ErrCodeNotFound, "Coverage record not found")
+	case errors.Is(err, database.ErrStaffNotFound):
+		server.RespondWithError(c, http.StatusNotFound, server.ErrCodeNotFound, "Staff member not found")
+	case errors.Is(err, database.ErrOwnRequest):
+		respondOwnRequest(c, "The owner or another manager approves your own shift changes")
 	case errors.Is(err, database.ErrShiftNotOpen):
 		server.RespondWithError(c, http.StatusConflict, server.ErrCodeConflict, "Shift is not open")
 	case errors.Is(err, database.ErrNotEligible):
 		server.RespondWithError(c, http.StatusForbidden, server.ErrCodeForbidden, "You are not eligible for this position")
+	case errors.Is(err, database.ErrShiftOverlap):
+		// Like the shift editor: a warning. The client shows it and may ask again
+		// with allow_overlap.
+		server.RespondWithError(c, http.StatusConflict, "shift_overlap", "Already works an overlapping shift")
 	case errors.Is(err, database.ErrSelfCoverage):
 		server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "Cannot cover your own shift")
 	case errors.Is(err, database.ErrNotYourShift):
@@ -105,6 +120,20 @@ func coverageError(c *gin.Context, err error) {
 	}
 }
 
+// takeShiftDTO is the optional body of a claim or an accepted swap.
+type takeShiftDTO struct {
+	// AllowOverlap: the person saw that they already work then (double_books).
+	AllowOverlap bool `json:"allow_overlap"`
+}
+
+func bindTakeShift(c *gin.Context) (in takeShiftDTO, ok bool) {
+	if err := c.ShouldBindJSON(&in); err != nil && !errors.Is(err, io.EOF) {
+		server.RespondBindError(c, err)
+		return in, false
+	}
+	return in, true
+}
+
 func (h *CoverageHandler) ClaimOpenShift(c *gin.Context) {
 	businessID, ok := parseBusinessID(c)
 	if !ok {
@@ -119,7 +148,11 @@ func (h *CoverageHandler) ClaimOpenShift(c *gin.Context) {
 		server.RespondWithError(c, http.StatusForbidden, server.ErrCodeForbidden, "Only staff can claim shifts")
 		return
 	}
-	claim, err := h.db.ClaimOpenShift(businessID, shiftID, staffID, callerActor(c))
+	in, ok := bindTakeShift(c)
+	if !ok {
+		return
+	}
+	claim, err := h.db.ClaimOpenShift(businessID, shiftID, staffID, in.AllowOverlap, callerActor(c))
 	if err != nil {
 		coverageError(c, err)
 		return
@@ -192,7 +225,11 @@ func (h *CoverageHandler) AcceptSwap(c *gin.Context) {
 		server.RespondWithError(c, http.StatusForbidden, server.ErrCodeForbidden, "Only staff can accept swaps")
 		return
 	}
-	sw, err := h.db.AcceptSwap(businessID, swapID, staffID, callerActor(c))
+	in, ok := bindTakeShift(c)
+	if !ok {
+		return
+	}
+	sw, err := h.db.AcceptSwap(businessID, swapID, staffID, in.AllowOverlap, callerActor(c))
 	if err != nil {
 		coverageError(c, err)
 		return
@@ -204,6 +241,9 @@ func (h *CoverageHandler) AcceptSwap(c *gin.Context) {
 type decisionDTO struct {
 	Kind     string `json:"kind"`     // swap | open_claim
 	Decision string `json:"decision"` // approve | deny
+	// AllowOverlap: the approver saw that the taker already works then
+	// (double_books).
+	AllowOverlap bool `json:"allow_overlap"`
 }
 
 // Decide is the polymorphic coverage-approval endpoint (locked route
@@ -231,7 +271,7 @@ func (h *CoverageHandler) Decide(c *gin.Context) {
 	decider := callerStaffID(c) // 0 for owner; audited via callerActor
 	switch in.Kind {
 	case database.SwapKindSwap:
-		sw, err := h.db.DecideSwap(businessID, reqID, decider, approve, callerActor(c))
+		sw, err := h.db.DecideSwap(businessID, reqID, decider, approve, in.AllowOverlap, callerActor(c))
 		if err != nil {
 			coverageError(c, err)
 			return
@@ -246,7 +286,7 @@ func (h *CoverageHandler) Decide(c *gin.Context) {
 		}
 		c.JSON(http.StatusOK, gin.H{"success": true, "data": sw})
 	case "open_claim":
-		cl, err := h.db.DecideClaim(businessID, reqID, decider, approve, callerActor(c))
+		cl, err := h.db.DecideClaim(businessID, reqID, decider, approve, in.AllowOverlap, callerActor(c))
 		if err != nil {
 			coverageError(c, err)
 			return

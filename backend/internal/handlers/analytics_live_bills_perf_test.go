@@ -92,6 +92,7 @@ func setupAnalyticsLiveBillsPerfDB(t testing.TB, gormLogger logger.Interface) (*
 		&database.Table{},
 		&database.Bill{},
 		&database.Payment{},
+		&database.PaymentAdjustment{},
 		&database.AlternativePayment{},
 		&database.BusinessRevenueAggregate{},
 	))
@@ -265,6 +266,7 @@ func TestAnalyticsPopularItemsClampsOversizedLimit(t *testing.T) {
 			bundle_id INTEGER,
 			parent_bundle_id INTEGER,
 			source_offer_id INTEGER,
+			discount_terms TEXT,
 			order_id INTEGER,
 			subtotal REAL NOT NULL,
 			created_at DATETIME

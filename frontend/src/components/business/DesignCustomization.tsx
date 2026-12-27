@@ -432,7 +432,6 @@ export default function DesignCustomization({
                   onChange={(e) => updateSetting("font_family", e.target.value)}
                   className="max-w-xs"
                   classNames={selectClassNames}
-                  disallowEmptySelection
                 >
                   {FONT_OPTIONS.map((font) => (
                     <SelectItem key={font.value} value={font.value}>
@@ -456,7 +455,6 @@ export default function DesignCustomization({
                     selectedKeys={[designSettings.corner_radius || "medium"]}
                     onChange={(e) => updateSetting("corner_radius", e.target.value)}
                     classNames={selectClassNames}
-                    disallowEmptySelection
                   >
                     {RADIUS_OPTIONS.map((value) => (
                       <SelectItem key={value} value={value}>
@@ -478,7 +476,6 @@ export default function DesignCustomization({
                     selectedKeys={[designSettings.shadow_intensity || "subtle"]}
                     onChange={(e) => updateSetting("shadow_intensity", e.target.value)}
                     classNames={selectClassNames}
-                    disallowEmptySelection
                   >
                     {SHADOW_OPTIONS.map((value) => (
                       <SelectItem key={value} value={value}>
@@ -507,7 +504,6 @@ export default function DesignCustomization({
                     selectedKeys={[designSettings.hero_layout || "centered"]}
                     onChange={(e) => updateSetting("hero_layout", e.target.value)}
                     classNames={selectClassNames}
-                    disallowEmptySelection
                   >
                     <SelectItem key="centered" value="centered">{t("heroLayout.centered")}</SelectItem>
                     <SelectItem key="split-left" value="split-left">{t("heroLayout.splitLeft")}</SelectItem>
@@ -527,7 +523,6 @@ export default function DesignCustomization({
                     selectedKeys={[designSettings.section_density || "comfortable"]}
                     onChange={(e) => updateSetting("section_density", e.target.value)}
                     classNames={selectClassNames}
-                    disallowEmptySelection
                   >
                     <SelectItem key="comfortable" value="comfortable">{t("sectionDensityOptions.comfortable")}</SelectItem>
                     <SelectItem key="compact" value="compact">{t("sectionDensityOptions.compact")}</SelectItem>
@@ -549,7 +544,6 @@ export default function DesignCustomization({
                     selectedKeys={[designSettings.menu_layout || "grid"]}
                     onChange={(e) => updateSetting("menu_layout", e.target.value)}
                     classNames={selectClassNames}
-                    disallowEmptySelection
                   >
                     <SelectItem key="grid" value="grid">{t("menuLayout.grid")}</SelectItem>
                     <SelectItem key="list" value="list">{t("menuLayout.list")}</SelectItem>
@@ -568,7 +562,6 @@ export default function DesignCustomization({
                     selectedKeys={[designSettings.header_style || "banner"]}
                     onChange={(e) => updateSetting("header_style", e.target.value)}
                     classNames={selectClassNames}
-                    disallowEmptySelection
                   >
                     <SelectItem key="banner" value="banner">{t("headerStyle.banner")}</SelectItem>
                     <SelectItem key="minimal" value="minimal">{t("headerStyle.minimal")}</SelectItem>

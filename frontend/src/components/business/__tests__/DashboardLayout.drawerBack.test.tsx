@@ -19,10 +19,12 @@ jest.mock("../DashboardSidebar", () => ({
     sidebarOpen,
     setSidebarOpen,
     setActiveTab,
+    onOpenOpsAssistant,
   }: {
     sidebarOpen: boolean;
     setSidebarOpen: (open: boolean) => void;
     setActiveTab: (tab: string) => void;
+    onOpenOpsAssistant?: () => void;
   }) =>
     sidebarOpen ? (
       <aside data-testid="drawer">
@@ -35,6 +37,7 @@ jest.mock("../DashboardSidebar", () => ({
           bills
         </button>
         <button onClick={() => setSidebarOpen(false)}>close</button>
+        <button onClick={onOpenOpsAssistant}>assistant</button>
       </aside>
     ) : null,
 }));
@@ -51,7 +54,20 @@ jest.mock("../LegacyOfflineQueueNotice", () => ({
   LegacyOfflineQueueNotice: () => null,
 }));
 jest.mock("@/hooks/useInstance", () => ({
-  useInstance: () => ({ instance: null, isOff: () => true }),
+  useInstance: () => ({ instance: null, isOff: () => false }),
+}));
+jest.mock("@/components/opsAssistant/OpsAssistantWidget", () => ({
+  __esModule: true,
+  // Tells what lies over it when it is asked to open.
+  default: ({ openSignal }: { openSignal?: number }) =>
+    openSignal ? (
+      <p>
+        assistant{" "}
+        {global.document.querySelector("[data-testid=drawer]")
+          ? "behind"
+          : "in front"}
+      </p>
+    ) : null,
 }));
 jest.mock("../commandPalette/CommandPaletteProvider", () => ({
   CommandPaletteProvider: ({ children }: { children: React.ReactNode }) => (
@@ -131,4 +147,13 @@ it("choosing a section opens it, and Back returns to the page before", async () 
   act(() => window.history.back());
   await settle();
   expect(window.history.state).toEqual({ page: "kitchen" });
+});
+
+it("the assistant opens after the menu is gone", async () => {
+  openDrawer();
+  fireEvent.click(screen.getByRole("button", { name: "assistant" }));
+  await settle();
+  expect(screen.queryByTestId("drawer")).toBeNull();
+  expect(screen.getByText("assistant in front")).toBeInTheDocument();
+  expect(window.location.search).toBe("?tab=kitchen");
 });

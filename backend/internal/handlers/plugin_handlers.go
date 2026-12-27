@@ -611,10 +611,6 @@ func authoritativeGuestPluginChargeAmount(bill *database.Bill, tipAmountCents in
 	if tipAmountCents < 0 {
 		return 0, database.ErrInvalidTipAmount
 	}
-	if bill.Status == database.BillStatusClosed || bill.Status == database.BillStatusPaid {
-		return 0, database.ErrBillNotPayable
-	}
-
 	baseAmount := bill.TotalAmount - bill.PaidAmount
 	if baseAmount <= 0 {
 		return 0, errPluginCheckoutBillFullyPaid
@@ -1003,6 +999,9 @@ func (ph *PluginHandlers) EnableBusinessPlugin(c *gin.Context) {
 		server.RespondWithError(c, http.StatusNotFound, server.ErrCodeBusinessNotFound, "Plugin not found")
 		return
 	}
+	if refuseStaffPluginChange(c, plugin) {
+		return
+	}
 
 	// Preserve stored secrets when the client round-trips a masked/blank secret.
 	// Enabling an already-configured plugin (e.g. re-enable after a disable, or a
@@ -1088,6 +1087,9 @@ func (ph *PluginHandlers) DisableBusinessPlugin(c *gin.Context) {
 		return
 	}
 
+	if refuseStaffPluginChange(c, plugin) {
+		return
+	}
 	if err := ph.cleanupPluginConfiguration(businessID, plugin.Name); err != nil {
 		log.Printf("Plugin cleanup failed for business %d, plugin %s: %v", businessID, plugin.Name, err)
 	}
@@ -1134,6 +1136,9 @@ func (ph *PluginHandlers) UpdateBusinessPluginConfig(c *gin.Context) {
 	plugin, err := database.GetPluginByID(uint(pluginID))
 	if err != nil {
 		server.RespondWithError(c, http.StatusNotFound, server.ErrCodeBusinessNotFound, "Plugin not found")
+		return
+	}
+	if refuseStaffPluginChange(c, plugin) {
 		return
 	}
 
@@ -1730,6 +1735,14 @@ func (ph *PluginHandlers) CreatePluginPayment(c *gin.Context) {
 		cancelURL = normalized
 	}
 
+	// Before a split hold is extended or the bill is rounded. An abandoned bill
+	// is not listed: a payment for it is still booked.
+	switch bill.Status {
+	case database.BillStatusClosed, database.BillStatusPaid, database.BillStatusVoided:
+		server.RespondWithError(c, http.StatusConflict, server.ErrCodeConflict, "bill is not open")
+		return
+	}
+
 	tipAmountCents := dollarsToCents(request.TipAmount)
 	var splitShareID *uint
 	// Bills opened before tax and service were rounded for whole-unit
@@ -1753,8 +1766,6 @@ func (ph *PluginHandlers) CreatePluginPayment(c *gin.Context) {
 		switch {
 		case errors.Is(err, database.ErrInvalidTipAmount):
 			server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, err.Error())
-		case errors.Is(err, database.ErrBillNotPayable):
-			server.RespondWithError(c, http.StatusConflict, server.ErrCodeConflict, "bill is not open")
 		case errors.Is(err, errPluginCheckoutBillFullyPaid):
 			server.RespondWithError(c, http.StatusConflict, server.ErrCodeConflict, err.Error())
 		default:
@@ -1798,6 +1809,18 @@ func (ph *PluginHandlers) CreatePluginPayment(c *gin.Context) {
 		}
 	}
 
+	checkoutShareID := uint(0)
+	if splitShareID != nil {
+		checkoutShareID = *splitShareID
+	}
+	if err := database.RefuseGuestCheckout(bill.ID, billPortionCents, guestPayerSession(c), checkoutShareID, time.Now()); err != nil {
+		if !respondGuestPaymentRefused(c, err) {
+			log.Printf("Failed to check for room on bill %d: %v", bill.ID, err)
+			server.RespondWithError(c, http.StatusInternalServerError, "", "Payment processing failed")
+		}
+		return
+	}
+
 	// Prepare metadata with bill and business information
 	metadata := request.Metadata
 	if metadata == nil {
@@ -1805,6 +1828,7 @@ func (ph *PluginHandlers) CreatePluginPayment(c *gin.Context) {
 	}
 	metadata["bill_id"] = bill.ID
 	metadata["bill_number"] = bill.BillNumber
+	metadata[plugins.CheckoutBillLabelMetadataKey] = bill.Label()
 	metadata["business_name"] = business.Name
 	metadata["return_url"] = returnURL
 	metadata["cancel_url"] = cancelURL
@@ -2995,8 +3019,11 @@ func buildGuestBillRedirectURLForProvider(paymentStatus, paymentMethod, billID, 
 
 	// A delivery bill has no table: the guest came from the delivery's pay page.
 	var delivery database.DeliveryOrder
-	if err := database.GetDB().Select("delivery_number").
+	if err := database.GetDB().Select("delivery_number", "customer_locale").
 		Where("bill_id = ?", bill.ID).Take(&delivery).Error; err == nil && delivery.DeliveryNumber != "" {
+		if strings.TrimSpace(delivery.CustomerLocale) != "" {
+			params.Set("lang", services.NormalizeGuestLang(delivery.CustomerLocale))
+		}
 		return fmt.Sprintf("/delivery/%s/pay?%s", url.PathEscape(delivery.DeliveryNumber), params.Encode())
 	}
 
@@ -5335,7 +5362,7 @@ func (ph *PluginHandlers) updateBillPaymentStatus(billID uint, paymentID string,
 			return nil, false, fmt.Errorf("failed to reload bill of recorded plugin payment: %w", err)
 		}
 		flushPluginPendingMilestones(bill.BusinessID)
-		shareID, err := trackedPluginSplitShareID(billID, paymentID)
+		shareID, _, err := trackedPluginPayer(billID, paymentID)
 		if err != nil {
 			return nil, false, err
 		}
@@ -5373,10 +5400,11 @@ func (ph *PluginHandlers) updateBillPaymentStatus(billID uint, paymentID string,
 		return nil, false, fmt.Errorf("%w: bill %d is %s", database.ErrBillNotPayable, billID, bill.Status)
 	}
 
-	shareID, err := trackedPluginSplitShareID(billID, paymentID)
+	shareID, payer, err := trackedPluginPayer(billID, paymentID)
 	if err != nil {
 		return nil, false, err
 	}
+	paymentInput.CheckoutGuestSession = payer
 	if shareID != 0 {
 		paymentInput.SplitShare = &database.SplitSharePayment{ShareID: shareID, PaymentID: paymentID}
 	}
@@ -5488,6 +5516,7 @@ func enqueueTelegramPaymentReceivedNotification(bill *database.Bill, paymentID s
 		"payment_id":     paymentID,
 		"bill_id":        bill.ID,
 		"bill_number":    bill.BillNumber,
+		"display_number": bill.DisplayNumber,
 		"amount_cents":   paymentAmountCents,
 		"tip_cents":      tipAmountCents,
 		"currency":       currency,
@@ -5556,7 +5585,7 @@ func absorbMercadoPagoZeroDecimalDust(bill *database.Bill, currency, paymentID s
 	}
 
 	now := time.Now().UTC()
-	dustTxHash := fmt.Sprintf("plugin_mp_dust_%s", strings.TrimSpace(paymentID))
+	dustTxHash := database.MercadoPagoRoundingReference(strings.TrimSpace(paymentID))
 	dustInput := database.ConfirmedPaymentInput{
 		BillID:        bill.ID,
 		PayerAddr:     "system",
@@ -5564,7 +5593,7 @@ func absorbMercadoPagoZeroDecimalDust(bill *database.Bill, currency, paymentID s
 		TipAmount:     0,
 		TxHash:        dustTxHash,
 		Status:        database.PaymentStatusConfirmed,
-		PaymentMethod: "mercadopago_rounding",
+		PaymentMethod: database.PaymentMethodMercadoPagoRounding,
 	}
 	// Accounting visibility: expense write-off of uncollectible sub-unit remainder.
 	ref := fmt.Sprintf("mp_dust:bill:%d:pay:%s", bill.ID, strings.TrimSpace(paymentID))
@@ -5715,27 +5744,31 @@ func settlePluginSplitShareOrReverse(bill *database.Bill, shareID uint, paymentI
 		log.Printf("Failed to reverse double-paid split-share plugin payment %s on bill %d: %v", paymentID, bill.ID, err)
 		return fmt.Errorf("%w: %w", errPluginDoublePaymentNotReversed, err)
 	}
+	// The bill may be open again. bill still has the payment on it, so send its
+	// id, not the row.
+	events.GetHub().PublishJSON(bill.BusinessID, "bill.updated", gin.H{"bill_id": bill.ID, "source": "payment_undone"})
+	events.NotifyTableBillChanged(bill)
 	return splitErr
 }
 
-// trackedPluginSplitShareID returns the split share this payment is for, or 0
-// for a payment without one.
-func trackedPluginSplitShareID(billID uint, paymentID string) (uint, error) {
+// trackedPluginPayer returns the split share this payment is for, or 0 for a
+// payment without one, and the guest who started the checkout, or nil.
+func trackedPluginPayer(billID uint, paymentID string) (uint, *string, error) {
 	if strings.TrimSpace(paymentID) == "" {
-		return 0, nil
+		return 0, nil, nil
 	}
 	var tracker database.AlternativePayment
 	if err := database.GetDB().
-		Select("id", "bill_id", "participant_addr", "participant_name").
+		Select("id", "bill_id", "participant_addr", "participant_name", "payer_guest_session").
 		Where("bill_id = ? AND participant_addr = ?", billID, paymentID).
 		First(&tracker).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return 0, nil
+			return 0, nil, nil
 		}
-		return 0, fmt.Errorf("load split tracker of payment %s on bill %d: %w", paymentID, billID, err)
+		return 0, nil, fmt.Errorf("load split tracker of payment %s on bill %d: %w", paymentID, billID, err)
 	}
 	shareID, _ := splitShareIDFromPluginTrackerName(tracker.ParticipantName)
-	return shareID, nil
+	return shareID, tracker.PayerGuestSession, nil
 }
 
 // settleTrackedPluginSplitShare links a confirmed plugin payment to its split

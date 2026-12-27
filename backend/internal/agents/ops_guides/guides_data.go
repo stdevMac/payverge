@@ -111,7 +111,7 @@ func englishGuidePresentations() map[string]guidePresentation {
 		"fiscal-setup":           presentation("Configure fiscal receipts", "How do I configure official fiscal receipts?", "Open Fiscal"),
 		"plugins-connect":        presentation("Connect payments or an app", "How do I connect a payment provider or an app?", "Open Payments & apps"),
 		"settings-update":        presentation("Update business settings", "How do I update business settings?", "Open Settings"),
-		"support-contact":        presentation("Contact Payverge support", "How do I contact Payverge support?", "Open Overview"),
+		"support-contact":        presentation("Contact support", "How do I contact support?", "Open Overview"),
 	}
 }
 
@@ -142,7 +142,7 @@ func spanishGuidePresentations() map[string]guidePresentation {
 		"fiscal-setup":           presentation("Configurar comprobantes fiscales", "¿Cómo configuro la emisión de comprobantes fiscales?", "Abrir Facturas"),
 		"plugins-connect":        presentation("Conectar pagos o una app", "¿Cómo conecto un proveedor de pagos o una app?", "Abrir Pagos y apps"),
 		"settings-update":        presentation("Actualizar la configuración", "¿Cómo actualizo la configuración del negocio?", "Abrir Configuración"),
-		"support-contact":        presentation("Contactar con soporte", "¿Cómo contacto con el soporte de Payverge?", "Abrir Resumen"),
+		"support-contact":        presentation("Contactar con soporte", "¿Cómo contacto con soporte?", "Abrir Resumen"),
 	}
 }
 
@@ -279,7 +279,7 @@ func enGuides() []Guide {
 		case "support-contact":
 			out = append(out, withCopy(g,
 				[]string{"support", "contact support", "connect me with support", "human help", "conectame con soporte", "soporte", "help from payverge"},
-				"I can send a support request to the Payverge team. Write what is wrong and ask me to contact support. If your role cannot send requests, ask the owner or a manager. I will not change restaurant data.",
+				"I can send a support request to the people who run this server. Write what is wrong and ask me to contact support. If your role cannot send requests, ask the owner or a manager. I will not change restaurant data.",
 				[]string{"Write what is wrong", "Ask me to contact support in the same message", "Wait for the message that says the request was sent"}))
 		default:
 			out = append(out, g)
@@ -421,7 +421,7 @@ func esGuides() []Guide {
 		case "support-contact":
 			out = append(out, withCopy(g,
 				[]string{"soporte", "contactar soporte", "conéctame con soporte", "ayuda humana", "hablar con alguien"},
-				"Puedo enviar una solicitud de soporte al equipo de Payverge. Escribe qué pasa y pídeme contactar con soporte. Si tu rol no puede enviar solicitudes, pídeselo al dueño o a un gerente. No cambiaré datos del restaurante.",
+				"Puedo enviar una solicitud de soporte a quienes administran este servidor. Escribe qué pasa y pídeme contactar con soporte. Si tu rol no puede enviar solicitudes, pídeselo al dueño o a un gerente. No cambiaré datos del restaurante.",
 				[]string{"Escribe qué pasa", "Pídeme contactar con soporte en el mismo mensaje", "Espera el mensaje que confirma que se envió la solicitud"}))
 		}
 	}
@@ -507,7 +507,7 @@ func esARGuides() []Guide {
 			g.Steps = []string{"Abrí Configuración", "Editá la sección que necesitás", "Guardá los cambios", "Para los horarios o la dirección, abrí Página del local"}
 		case "support-contact":
 			g.Phrases = []string{"soporte", "contactar soporte", "conectame con soporte", "ayuda humana", "hablar con alguien"}
-			g.Answer = "Puedo enviar una solicitud de soporte al equipo de Payverge. Escribí qué pasa y pedime contactar con soporte. Si tu rol no puede enviar solicitudes, pedíselo al dueño o a un gerente. No voy a cambiar datos del restaurante."
+			g.Answer = "Puedo enviar una solicitud de soporte a quienes administran este servidor. Escribí qué pasa y pedime contactar con soporte. Si tu rol no puede enviar solicitudes, pedíselo al dueño o a un gerente. No voy a cambiar datos del restaurante."
 			g.Steps = []string{"Escribí qué pasa", "Pedime contactar con soporte en el mismo mensaje", "Esperá el mensaje que confirma que se envió la solicitud"}
 		}
 		out = append(out, g)

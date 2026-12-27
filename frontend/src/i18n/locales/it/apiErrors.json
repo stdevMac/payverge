@@ -6,6 +6,7 @@
   "AUTH_SESSION_UNKNOWN": "Questa sessione non è più attiva. Accedi di nuovo.",
   "AUTH_FORBIDDEN": "Non hai accesso a questa azione.",
   "DEMO_MODE_FORBIDDEN": "Questa azione è disattivata nella demo pubblica. Installa il tuo Payverge per usarla; la demo viene ripristinata ogni notte.",
+  "DEMO_MODE_RATE_LIMITED": "La demo pubblica limita la velocità con cui un visitatore può fare modifiche. Attendi un minuto e riprova.",
   "AUTH_NOT_ADMIN": "È richiesto l'accesso da amministratore.",
   "AUTH_INSUFFICIENT_ROLE": "Il tuo ruolo non consente questa azione.",
   "AUTH_INVALID_CREDENTIALS": "Email o password non validi.",
@@ -34,6 +35,8 @@
   "delivery_requires_zone_or_partner": "Attiva almeno una zona attiva o un link partner esterno per questa modalità di evasione.",
   "delivery_zone_priority_invalid": "La priorità della zona deve essere 1 o superiore.",
   "delivery_zone_priority_duplicate": "Due zone attive condividono la stessa priorità. Assegna a ciascuna zona una priorità unica.",
+  "delivery_zone_removed": "Una zona che hai modificato è stata eliminata in un'altra finestra. Rimuovila anche qui o ricarica la pagina.",
+  "partner_links_too_many": "Un link partner è stato aggiunto in un'altra finestra e il massimo è 5. Rimuovine uno qui o ricarica la pagina.",
   "delivery_zone_estimated_time_invalid": "Il tempo di consegna stimato della zona deve essere maggiore di zero.",
   "delivery_hours_invalid": "Gli orari di consegna devono usare il formato 24 ore HH:MM.",
   "PAYMENT_FAILED": "Il pagamento non è stato completato. Riprova.",
@@ -86,5 +89,10 @@
   "image_dimensions_too_large": "Questa immagine ha troppi pixel. Usane una di massimo {max_side} pixel per lato e {max_megapixels} megapixel.",
   "STAFF_ROLE_EXCEEDS_ACCESS": "Questo ruolo include permessi che non hai. Chiedi al proprietario di farlo.",
   "manager_required": "Chiedi a un responsabile di rimuoverlo",
+  "online_checkout_in_progress": "Un cliente sta pagando questo conto online. Attendi quel pagamento o riprova tra qualche minuto. Un pagamento in USDC può richiedere fino a mezz'ora.",
+  "delivery_moved": "Il conto di questa consegna è stato spostato su un altro tavolo nello stesso momento. Non è stato modificato nulla. Riprova.",
+  "pin_not_set": "Imposta prima il tuo PIN",
+  "owner_required": "Solo il proprietario può farlo",
+  "own_request": "Deve approvarlo il proprietario o un altro responsabile",
   "order_bill_not_open": "Il conto è già pagato o chiuso. Annulla questo ordine e inseriscilo in un nuovo conto."
 }

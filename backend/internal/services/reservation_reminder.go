@@ -235,7 +235,7 @@ func (s *ReservationReminderService) sendReminderEmail(
 	reservationDate, reservationTime := FormatReservationEmailDateTime(reservation.ReservationTime, business.Timezone, language)
 
 	// Build business address
-	businessAddress := FormatBusinessAddress(business)
+	businessAddress := FormatBusinessAddress(business, language)
 
 	// Generate URLs (carry booking language into confirmation/cancel pages)
 	detailsURL := BuildReservationDetailsURL(config.FrontendBaseURL(), reservation.ConfirmationCode, language)

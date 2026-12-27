@@ -9,17 +9,25 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stdevmac/payverge/backend/internal/config"
 	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/metrics"
 	"gorm.io/gorm"
 )
 
-const (
-	TelegramConnectionSuccessMessage   = "Connected to Payverge. Telegram notifications are now enabled for this business."
-	TelegramConnectionInvalidMessage   = "This Payverge connection link is invalid or expired. Generate a new link from your Payverge dashboard."
-	TelegramConnectionNoCommandMessage = "This Telegram update was received, but no Payverge connection command was found."
-	TelegramConnectionInvalidChatType  = "Telegram notifications can only be connected from a private chat or group, not a channel."
-)
+const TelegramConnectionInvalidChatType = "Telegram notifications can only be connected from a private chat or group, not a channel."
+
+func telegramConnectionSuccessMessage() string {
+	return "Connected to " + config.ProductName() + ". Telegram notifications are now enabled for this business."
+}
+
+func telegramConnectionInvalidMessage() string {
+	return "This " + config.ProductName() + " connection link is invalid or expired. Generate a new link from your dashboard."
+}
+
+func telegramConnectionNoCommandMessage() string {
+	return "This Telegram update was received, but no " + config.ProductName() + " connection command was found."
+}
 
 type TelegramReplySender interface {
 	SendTelegramMessage(chatID int64, text string) error
@@ -104,7 +112,7 @@ func (p *TelegramUpdateProcessor) ProcessUpdate(_ context.Context, update Telegr
 	token, ok := telegramStartToken(update)
 	if !ok {
 		metrics.TelegramConnectionFailures.WithLabelValues("missing_start_command").Inc()
-		return p.reply(chatID, TelegramConnectionNoCommandMessage)
+		return p.reply(chatID, telegramConnectionNoCommandMessage())
 	}
 
 	if !telegramChatTypeCanConnect(update) {
@@ -116,7 +124,7 @@ func (p *TelegramUpdateProcessor) ProcessUpdate(_ context.Context, update Telegr
 	if err != nil {
 		if errors.Is(err, database.ErrTelegramConnectionTokenUnavailable) {
 			metrics.TelegramConnectionFailures.WithLabelValues("invalid_or_expired_token").Inc()
-			return p.reply(chatID, TelegramConnectionInvalidMessage)
+			return p.reply(chatID, telegramConnectionInvalidMessage())
 		}
 		// Transient failure (DB/network): drop the receipt so Telegram's retry
 		// re-processes this update instead of having it deduped away. (TG-2)
@@ -128,7 +136,7 @@ func (p *TelegramUpdateProcessor) ProcessUpdate(_ context.Context, update Telegr
 
 	metrics.TelegramConnectionTokensConsumed.Inc()
 
-	return p.reply(chatID, TelegramConnectionSuccessMessage)
+	return p.reply(chatID, telegramConnectionSuccessMessage())
 }
 
 // effectiveMessage normalizes the several Telegram update shapes (message,

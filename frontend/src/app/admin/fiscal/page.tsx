@@ -27,6 +27,7 @@ import AdminLoadError from "@/components/admin/AdminLoadError";
 import { AdminPageFrame, formatAdminDate } from "@/components/admin/primitives";
 import { formatAdminCurrency } from "@/utils/adminCurrency";
 import Link from "next/link";
+import { receiptBillNumber } from "@/lib/operatorBillNumber";
 import { apiErrorDetail } from "@/utils/apiError";
 
 const PAGE_SIZE = 20;
@@ -172,7 +173,7 @@ export default function AdminFiscalPage() {
                             : `Business #${job.business_id}`}
                         </Link>
                       </td>
-                      <td className="py-2 pr-3">#{job.bill_id}</td>
+                      <td className="py-2 pr-3">#{receiptBillNumber(job)}</td>
                       <td className="py-2 pr-3">{job.action}</td>
                       <td className="py-2 pr-3"><Chip size="sm" variant="flat">{job.status}</Chip></td>
                       <td className="py-2 pr-3">{job.attempts}/{job.max_attempts}</td>

@@ -8,6 +8,7 @@ import GuestDeliveryOrder, {
   GuestDeliveryQuoteContext,
 } from "./GuestDeliveryOrder";
 import { DeliveryQuoteDto, DeliverySettingsDto } from "@/api/delivery";
+import { deliveryAddressText } from "@/lib/deliveryAddress";
 import { formatGuestCurrency } from "@/utils/guestCurrencyFormatter";
 import { addLocalDays, instantToWallTime } from "@/utils/zonedDateTime";
 import { localDateTimeInputValue } from "@/lib/localDate";
@@ -225,6 +226,11 @@ export default function DeliveryAvailableCard({
   const isFreeDelivery = liveQuote
     ? deliveryFee === 0
     : deliveryFee === 0 && zoneFees.every((fee) => fee === 0);
+  // Free here and paid there: name the lowest fee that is charged, not zero.
+  const lowestPaidZoneFee =
+    !liveQuote && deliveryFee === 0 && !isFreeDelivery
+      ? Math.min(...zoneFees.filter((fee) => fee > 0))
+      : null;
   const minTravelMinutes = liveQuote
     ? liveQuote.estimated_total_minutes
     : deliverySettings.estimated_delivery_minutes ||
@@ -235,9 +241,13 @@ export default function DeliveryAvailableCard({
   const minimumOrder = liveQuote
     ? liveQuote.minimum_order_amount
     : deliverySettings.minimum_order_amount;
+  const quotedAddress = deliveryAddressText(
+    fulfillmentContext?.delivery_address,
+    ctx?.currentLanguage,
+  );
   const deliveryAreaLabel = liveQuote
     ? liveQuote.zone?.name ||
-      fulfillmentContext?.delivery_address?.formatted_address ||
+      quotedAddress ||
       t("businessPage.delivery.localArea") ||
       "Local area"
     : t("businessPage.delivery.areaUnconfirmed") ||
@@ -361,15 +371,20 @@ export default function DeliveryAvailableCard({
                 <p className="text-sm font-medium">
                   {isFreeDelivery
                     ? t("businessPage.delivery.freeDelivery") || "Free delivery"
-                    : hasLiveQuote
-                      ? t("businessPage.delivery.feeWithAmount", {
-                          amount: fmtCurrency(deliveryFee, currency),
+                    : lowestPaidZoneFee !== null
+                      ? t("businessPage.delivery.freeInSomeAreas", {
+                          amount: fmtCurrency(lowestPaidZoneFee, currency),
                         }) ||
-                        `${fmtCurrency(deliveryFee, currency)} delivery fee`
-                      : t("businessPage.delivery.startingFeeLabel", {
-                          amount: fmtCurrency(deliveryFee, currency),
-                        }) ||
-                        `Starting at ${fmtCurrency(deliveryFee, currency)} delivery fee`}
+                        `Free delivery in some areas, from ${fmtCurrency(lowestPaidZoneFee, currency)} in others`
+                      : hasLiveQuote
+                        ? t("businessPage.delivery.feeWithAmount", {
+                            amount: fmtCurrency(deliveryFee, currency),
+                          }) ||
+                          `${fmtCurrency(deliveryFee, currency)} delivery fee`
+                        : t("businessPage.delivery.startingFeeLabel", {
+                            amount: fmtCurrency(deliveryFee, currency),
+                          }) ||
+                          `Starting at ${fmtCurrency(deliveryFee, currency)} delivery fee`}
                 </p>
                 {!hasLiveQuote ? (
                   <p className="text-xs text-gray-600">
@@ -434,12 +449,12 @@ export default function DeliveryAvailableCard({
                 ? t("businessPage.delivery.closedToday") ||
                   "Delivery is closed today."
                 : deliveryHours
-                ? t("businessPage.delivery.outsideHoursNotice", {
-                    time: deliveryHours.start,
-                  }) ||
-                  `Delivery is closed right now — it opens at ${deliveryHours.start}.`
-                : t("businessPage.deliveryQuote.outsideHours") ||
-                  "Delivery is not available at this time."}
+                  ? t("businessPage.delivery.outsideHoursNotice", {
+                      time: deliveryHours.start,
+                    }) ||
+                    `Delivery is closed right now — it opens at ${deliveryHours.start}.`
+                  : t("businessPage.deliveryQuote.outsideHours") ||
+                    "Delivery is not available at this time."}
             </p>
           ) : null}
 
@@ -449,12 +464,10 @@ export default function DeliveryAvailableCard({
               data-testid="delivery-quote-meta"
             >
               {[
-                fulfillmentContext?.delivery_address?.formatted_address
+                quotedAddress
                   ? t("businessPage.delivery.quotedForAddress", {
-                      address:
-                        fulfillmentContext.delivery_address.formatted_address,
-                    }) ||
-                    `Quoted for ${fulfillmentContext.delivery_address.formatted_address}.`
+                      address: quotedAddress,
+                    }) || `Quoted for ${quotedAddress}.`
                   : t("businessPage.delivery.addressQuote") ||
                     "Quote for your address",
                 t("businessPage.delivery.refreshQuoteHint") ||
@@ -470,7 +483,9 @@ export default function DeliveryAvailableCard({
             style={{
               background: `linear-gradient(135deg, ${designSettings.primary_color}, ${designSettings.secondary_color})`,
             }}
-            endContent={<ChevronRight className="w-5 h-5 shrink-0 rtl:rotate-180" />}
+            endContent={
+              <ChevronRight className="w-5 h-5 shrink-0 rtl:rotate-180" />
+            }
             onPress={() => setShowOrderModal(true)}
           >
             <span className="max-w-full whitespace-normal break-words text-center leading-snug line-clamp-2">

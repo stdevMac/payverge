@@ -317,6 +317,7 @@ func setupBillListTestTables(t *testing.T, gormDB *gorm.DB) {
 			bundle_id INTEGER,
 			parent_bundle_id INTEGER,
 			source_offer_id INTEGER,
+			discount_terms TEXT,
 			order_id INTEGER,
 			subtotal REAL NOT NULL,
 			created_at DATETIME
@@ -582,6 +583,7 @@ func createSQLiteBillItemsTable(t testing.TB) {
 			bundle_id integer,
 			parent_bundle_id integer,
 			source_offer_id integer,
+			discount_terms text,
 			order_id INTEGER,
 			subtotal real NOT NULL,
 			created_at datetime

@@ -155,6 +155,8 @@ const normalizeTimeseries = (
 export interface LiveBill {
   id: number
   bill_number: string
+  /** The venue's own number for this bill, the one to show. */
+  display_number?: number | null;
   /** 0 is the "no table" sentinel (delivery/counter bills). */
   table_id?: number
   /** Set for counter bills; tableless bills without one are deliveries. */
@@ -190,7 +192,10 @@ export interface DashboardSummary {
     revenue: Dollars
     tips: Dollars
     transactions: number
+    /** Bills with any payment today, part-paid ones included. */
     bills: number
+    /** Bills fully paid and closed today. */
+    closed_bills: number
     /** Tonight's kitchen tickets (pending / approved / in_kitchen). */
     order_count?: number
     /** Recognized (collected) tenders today, excluding live floor remaining. */
@@ -274,6 +279,7 @@ const normalizeDashboardSummary = (
     tips: asDollars(data?.today?.tips ?? 0),
     transactions: data?.today?.transactions ?? 0,
     bills: data?.today?.bills ?? 0,
+    closed_bills: data?.today?.closed_bills ?? data?.today?.bills ?? 0,
     order_count: data?.today?.order_count ?? 0,
     collected_revenue: asDollars(
       data?.today?.collected_revenue ?? data?.today?.revenue ?? 0,

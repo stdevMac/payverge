@@ -138,7 +138,6 @@ export default function WeeklyReportConfig({
                   {t("dayOfWeek")}
                 </label>
                 <Select
-                  disallowEmptySelection
                   aria-label={t("dayOfWeek")}
                   selectedKeys={[dayOfWeek.toString()]}
                   onChange={(e) =>
@@ -172,7 +171,6 @@ export default function WeeklyReportConfig({
                   {t("timeOfDay")}
                 </label>
                 <Select
-                  disallowEmptySelection
                   aria-label={t("timeOfDay")}
                   selectedKeys={[hour.toString()]}
                   onChange={(e) =>
@@ -206,7 +204,6 @@ export default function WeeklyReportConfig({
                   {t("timezone")}
                 </label>
                 <Select
-                  disallowEmptySelection
                   aria-label={t("timezone")}
                   selectedKeys={[timezone]}
                   onChange={(e) => e.target.value && setTimezone(e.target.value)}

@@ -302,6 +302,8 @@
     "toasts": {
       "notesSaved": "Notas guardadas",
       "notesError": "No se pudieron guardar las notas. Inténtalo de nuevo.",
+      "phoneSaved": "Teléfono guardado",
+      "phoneError": "No se pudo guardar el teléfono. Inténtalo de nuevo.",
       "allergiesSaved": "Alergias guardadas",
       "allergiesError": "No se pudieron guardar las alergias. Inténtalo de nuevo.",
       "pointsAdjusted": "Puntos de lealtad actualizados",
@@ -419,6 +421,9 @@
     "name": "Nombre",
     "email": "Email",
     "phone": "Teléfono",
+    "editPhone": "Editar teléfono",
+    "addPhone": "Añadir teléfono",
+    "phoneFromGuest": "Del cliente: {phone}",
     "loyaltyPoints": "Puntos de Lealtad",
     "totalSpent": "Total Gastado",
     "visits": "Visitas",
@@ -905,6 +910,13 @@
       "noShowManager": "Marcada como no presentado desde el gestor de reservas",
       "promotedFromManager": "Promovida desde el gestor de reservas",
       "statusChanged": "Estado cambiado de {from} a {to}"
+    },
+    "actors": {
+      "customer": "Cliente",
+      "owner": "Dueño",
+      "staff": "Personal n.º {id}",
+      "system": "Automático",
+      "demo": "Datos de demostración"
     },
     "loadError": {
       "title": "No se pudieron cargar las reservas",
@@ -1658,7 +1670,10 @@
         "failed": "Fallido",
         "refund_pending": "Reembolso sin terminar",
         "refunded": "Reembolsado",
-        "reversed": "Revertido"
+        "reversed": "Revertido",
+        "rejected": "Rechazado",
+        "cancelled": "Cancelado",
+        "expired": "Vencido"
       },
       "noPayments": "No se encontraron pagos",
       "summary": {
@@ -1679,6 +1694,7 @@
         "pageOf": "Página {current} de {total}"
       },
       "tipSuffix": "+{amount} de propina",
+      "refundedSuffix": "{amount} reembolsados",
       "notAvailable": "N/D",
       "viewOnExplorer": "Ver en el explorador de bloques",
       "loading": "Cargando historial de pagos...",
@@ -3086,7 +3102,9 @@
           "joined": "SE UNIÓ",
           "actions": "ACCIONES"
         },
-        "setPinNamed": "Crear o restablecer el PIN de {name}"
+        "setPinNamed": "Crear o restablecer el PIN de {name}",
+        "noPin": "Sin PIN",
+        "noPinHint": "No puede anular ni reembolsar hasta tener un PIN"
       },
       "invitations": {
         "title": "Pendientes de unirse",
@@ -3147,7 +3165,7 @@
       "roles": {
         "manager": {
           "label": "Gerente",
-          "description": "Lleva el día a día: menú, mesas, cuentas, caja, horarios y chat del equipo. También la configuración, los impuestos y las apps de pago, pero no la nómina ni las billeteras de cobro."
+          "description": "Lleva el día a día: menú, mesas, cuentas, caja, horarios y chat del equipo. También la configuración y los impuestos, pero no la nómina, los proveedores de pago ni las billeteras de cobro."
         },
         "server": {
           "label": "Mesero",
@@ -3271,7 +3289,7 @@
           "kitchen": "Puede ver órdenes y marcar elementos como listos. Acceso limitado a operaciones de cocina.",
           "host": "Puede gestionar asignación de mesas y ver información básica. Acceso a operaciones de recepción.",
           "server": "Puede tomar órdenes, gestionar cuentas, operar la caja y manejar servicio al cliente. Operaciones completas de servicio.",
-          "manager": "Lleva el restaurante: menú, equipo, caja, analíticas, configuración, impuestos y apps de pago. No puede cambiar la nómina ni las billeteras de cobro."
+          "manager": "Lleva el restaurante: menú, equipo, caja, analíticas, configuración e impuestos. No puede cambiar la nómina, los proveedores de pago ni las billeteras de cobro."
         },
         "labels": {
           "currentRole": "Rol Actual:"
@@ -3476,7 +3494,7 @@
       },
       "modal": {
         "orderNumber": "Pedido #{orderNumber}",
-        "billId": "ID de cuenta",
+        "billId": "Número de cuenta",
         "created": "Creado",
         "orderNotes": "Notas del pedido:",
         "itemsToPrepare": "Artículos para preparar:",
@@ -3892,7 +3910,7 @@
           "targetOccupied": "Esa mesa ya tiene una cuenta — elige una libre o une las mesas.",
           "noActiveBill": "Esta mesa no tiene una cuenta abierta para liberar o mover.",
           "mergePayments": "No se pueden unir cuentas con pagos — ciérralas primero.",
-          "mergePaymentInProgress": "Un cliente está pagando esta cuenta con cripto ahora mismo. Espera el pago o vuelve a intentarlo en 5 minutos.",
+          "mergePaymentInProgress": "Un cliente está pagando esta cuenta con cripto. Por ahora no se puede empezar otro pago con cripto en ella. Vuelve a intentarlo en unos minutos; puede tardar hasta 35.",
           "mergeLoyalty": "Las dos cuentas tienen un descuento de fidelidad. Quita uno de ellos antes de unirlas.",
           "reservationClaimed": "Otro compañero está trabajando esta reserva.",
           "sameTable": "Elige otra mesa.",
@@ -4570,6 +4588,7 @@
         "error": "No se pudo conectar con el proveedor de pagos. Inténtalo de nuevo."
       },
       "howToTurnOn": "Cómo activarlo",
+      "ownerOnly": "Solo el dueño puede cambiar esto",
       "cardsNotOffered": "Los pagos con tarjeta no están activados en este servidor. Puedes cobrar en efectivo."
     }
   },
@@ -4655,6 +4674,7 @@
       "invalidCurrentQuantity": "La cantidad actual no puede ser negativa.",
       "invalidReorderThreshold": "El umbral de reposición no puede ser negativo.",
       "ambiguousCostPerUnit": "Ese costo se puede leer de dos formas. Escribe {decimal} si es un decimal o {thousands} si son miles.",
+      "ambiguousQuantity": "Esa cantidad se puede leer de dos formas. Escribe {decimal} si es un decimal o {thousands} si son miles.",
       "invalidCostPerUnit": "Ingresa un costo de 0 o más. Escríbelo sin separador de miles, por ejemplo 1500, o 1500,50 si tu moneda tiene centavos.",
       "saveItem": "No se pudo guardar el artículo de inventario.",
       "deleteItem": "No se pudo eliminar el artículo de inventario.",
@@ -4811,6 +4831,7 @@
         "waste": "desperdicio",
         "restock": "reposición",
         "correction": "corrección",
+        "opening": "stock inicial",
         "orderConsumption": "consumo por pedido",
         "orderRestoration": "reposición por cancelación"
       },
@@ -5318,11 +5339,11 @@
       "totals": "Totales",
       "errors": {
         "periodInvalid": "La fecha de fin debe ser igual o posterior a la de inicio.",
-        "linesRequired": "Agrega al menos una línea con un monto bruto mayor que cero.",
+        "linesRequired": "Agrega al menos una línea con un monto bruto o un bono.",
         "staffRequired": "Selecciona un miembro del personal o ingresa el nombre del contratista en cada línea con pago.",
         "amountInvalid": "Ingresa un monto válido. Escríbelo sin separador de miles, por ejemplo 1500, o 1500,50 si tu moneda tiene centavos.",
         "periodOverlap": "Ya hay una nómina que cubre parte de estas fechas. Elige otras fechas o abre la nómina existente.",
-        "grossRequired": "Ingresa un monto bruto mayor que cero."
+        "grossRequired": "Ingresa un monto bruto o un bono mayor que cero."
       },
       "keepDraft": "Cerrar y conservar borrador",
       "draftSaved": "La nómina quedó guardada como borrador. Vuelve a marcarla como pagada, o cierra y termina después."
@@ -5437,7 +5458,7 @@
         "unknown": "Desconocido"
       },
       "csv": {
-        "billId": "ID de cuenta",
+        "billId": "Número de cuenta",
         "receiptType": "Tipo",
         "receiptNumber": "Número",
         "amount": "Monto",
@@ -5514,7 +5535,7 @@
       "title": "Emitir factura",
       "searchPlaceholder": "Buscar cuentas pagadas por número, mesa o cliente…",
       "empty": "No hay cuentas pagadas recientes.",
-      "loadError": "No se pudieron cargar las cuentas pagadas. Inténtalo de nuevo o emite por ID de cuenta.",
+      "loadError": "No se pudieron cargar las cuentas pagadas. Inténtalo de nuevo o emite por número de cuenta.",
       "retryLoad": "Intentar de nuevo",
       "bill": "Cuenta",
       "closedAt": "Cerrada",
@@ -5523,9 +5544,9 @@
       "issuing": "Emitiendo…",
       "success": "Emisión de factura en cola.",
       "error": "No se pudo emitir la factura.",
-      "issueById": "Emitir por ID de cuenta…",
-      "issueByIdHint": "Usa esto si la cuenta no aparece. Ingresa el ID interno desde la pestaña Cuentas.",
-      "billIdLabel": "ID de cuenta",
+      "issueById": "Emitir por número de cuenta…",
+      "issueByIdHint": "Usa esto si la cuenta no aparece. Ingresa el número de la cuenta que ves en la pestaña Cuentas.",
+      "billIdLabel": "Número de cuenta",
       "billIdPlaceholder": "ej. 1234",
       "issueByIdSubmit": "Emitir",
       "letterPreview": "Vista previa de letra",
@@ -5553,13 +5574,13 @@
           "exento": "Exento"
         }
       },
-      "emptyHint": "Prueba buscar por mesa o nombre del cliente, o emite por ID de cuenta abajo.",
+      "emptyHint": "Prueba buscar por mesa o nombre del cliente, o emite por número de cuenta abajo.",
       "alreadyIssued": "Ya facturada",
       "viewInvoice": "Ver factura",
       "alreadyIssuedError": "Esta cuenta ya tiene una factura. Usa Ver factura en esa cuenta en lugar de emitir una segunda.",
       "notConfiguredError": "La facturación electrónica no está configurada o está apagada. Configúrala en Facturación electrónica, en la pestaña Facturas, y después emite la factura.",
       "notPaidError": "Esta cuenta todavía no está pagada por completo. Solo se pueden facturar cuentas pagadas por completo.",
-      "billNotFound": "No encontramos una cuenta pagada con ese ID. Abre la pestaña Cuentas para confirmar el número.",
+      "billNotFound": "No encontramos una cuenta pagada con ese número. Compruébalo en la pestaña Cuentas.",
       "receiverInvalid": "Revisa que el número de documento del cliente esté bien escrito. Un DNI tiene 7 u 8 dígitos y un CUIT o CUIL tiene 11.",
       "receiverIdRequired": "Este importe requiere el DNI o CUIT del cliente. Agrégalo e intenta de nuevo.",
       "billReceiverUsed": "Se usarán los datos del cliente guardados en la cuenta. Si cambias un campo, se reemplazan todos.",

@@ -122,15 +122,5 @@ func computeTier(lifetimeSpentCents int64, program *database.LoyaltyProgram) str
 	if program == nil || len(program.Tiers) == 0 {
 		return ""
 	}
-	tiers := make([]database.LoyaltyTier, len(program.Tiers))
-	copy(tiers, program.Tiers)
-	sort.Slice(tiers, func(i, j int) bool {
-		return tiers[i].MinLifetimeSpentCents > tiers[j].MinLifetimeSpentCents
-	})
-	for _, t := range tiers {
-		if lifetimeSpentCents >= t.MinLifetimeSpentCents {
-			return t.Name
-		}
-	}
-	return ""
+	return database.LoyaltyTierForSpend(lifetimeSpentCents, program.Tiers)
 }

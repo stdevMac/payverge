@@ -23,6 +23,19 @@ const savedPreferences = (customer: Customer | null) => ({
   share_data_with_businesses: customer?.preferences?.share_data_with_businesses ?? false,
 });
 
+/** Money in a narrow tile: smaller when long, and never broken in the number. */
+function SpentAmount({ text }: { text: string }) {
+  const size =
+    text.length > 14 ? "text-xs" : text.length > 9 ? "text-sm" : "text-lg";
+  return (
+    <p
+      className={`flex min-h-7 items-center justify-center whitespace-nowrap font-semibold text-ink-900 ${size}`}
+    >
+      {text}
+    </p>
+  );
+}
+
 export default function CustomerProfile({ signOutPath }: CustomerProfileProps) {
   const { t, currentLanguage } = useGuestTranslation();
   const intlLocale = intlLocaleFor(currentLanguage);
@@ -234,21 +247,23 @@ export default function CustomerProfile({ signOutPath }: CustomerProfileProps) {
         <Card className="mb-6 shadow-sm">
           <CardBody className="p-4 sm:p-6">
             <div className="flex flex-col gap-4">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-3">
                   <Avatar
                     src={customer.profile_image_url}
                     name={customer.name}
-                    className="w-16 h-16"
+                    className="h-16 w-16 shrink-0"
                   />
-                  <div>
-                    <h1 className="text-xl font-semibold text-ink-900">
+                  <div className="min-w-0">
+                    <h1 className="break-words text-xl font-semibold text-ink-900">
                       {customer.name}
                     </h1>
-                    <p className="text-sm text-ink-600">{customer.email}</p>
+                    <p dir="auto" className="break-words text-sm text-ink-600">
+                      {customer.email}
+                    </p>
                   </div>
                 </div>
-                <div className="flex gap-2">
+                <div className="flex shrink-0 gap-2">
                   <Button
                     size="sm"
                     variant="light"
@@ -303,10 +318,10 @@ export default function CustomerProfile({ signOutPath }: CustomerProfileProps) {
               </CardBody>
             </Card>
             <Card className="shadow-sm">
-              <CardBody className="p-3 text-center">
+              <CardBody className="px-1 py-3 text-center">
                 <DollarSign className="w-5 h-5 text-ink-400 mx-auto mb-1" />
-                <p className="text-lg font-semibold text-ink-900">
-                  {(() => {
+                <SpentAmount
+                  text={(() => {
                     // Customers can spend across businesses with different
                     // currencies; if every business uses the same currency,
                     // format with that currency. Otherwise fall back to a
@@ -330,7 +345,7 @@ export default function CustomerProfile({ signOutPath }: CustomerProfileProps) {
                       { maximumFractionDigits: 0 },
                     ).format(total);
                   })()}
-                </p>
+                />
                 <p className="text-xs text-ink-600">{translate("spent")}</p>
               </CardBody>
             </Card>
@@ -410,7 +425,10 @@ export default function CustomerProfile({ signOutPath }: CustomerProfileProps) {
                     <p className="text-xs text-ink-500">
                       {translate("email")}
                     </p>
-                    <p className="text-sm font-medium text-ink-900 truncate">
+                    <p
+                      dir="auto"
+                      className="text-sm font-medium text-ink-900 truncate"
+                    >
                       {customer.email}
                     </p>
                   </div>
@@ -451,7 +469,10 @@ export default function CustomerProfile({ signOutPath }: CustomerProfileProps) {
                       <p className="text-xs text-ink-500">
                         {translate("wallet")}
                       </p>
-                      <p className="font-mono text-sm font-medium text-ink-900 truncate">
+                      <p
+                        dir="auto"
+                        className="font-mono text-sm font-medium text-ink-900 truncate"
+                      >
                         {customer.wallet_address.slice(0, 8)}...
                         {customer.wallet_address.slice(-6)}
                       </p>
@@ -516,12 +537,12 @@ export default function CustomerProfile({ signOutPath }: CustomerProfileProps) {
                         </p>
                       </div>
                       <div>
-                        <p className="text-lg font-semibold text-ink-900">
-                          {fmtCurrency(
+                        <SpentAmount
+                          text={fmtCurrency(
                             business.total_spent,
                             business.business?.default_currency || "USD",
                           )}
-                        </p>
+                        />
                         <p className="text-xs text-ink-600">
                           {translate("spent")}
                         </p>

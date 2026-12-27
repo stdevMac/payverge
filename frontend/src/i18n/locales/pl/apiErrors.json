@@ -6,6 +6,7 @@
   "AUTH_SESSION_UNKNOWN": "Ta sesja nie jest już aktywna. Zaloguj się ponownie.",
   "AUTH_FORBIDDEN": "Nie masz dostępu do tej czynności.",
   "DEMO_MODE_FORBIDDEN": "Ta czynność jest wyłączona w publicznym demo. Zainstaluj własny Payverge, aby z niej korzystać; demo jest resetowane co noc.",
+  "DEMO_MODE_RATE_LIMITED": "Publiczne demo ogranicza szybkość, z jaką jedna osoba może wprowadzać zmiany. Odczekaj minutę i spróbuj ponownie.",
   "AUTH_NOT_ADMIN": "Wymagany jest dostęp administratora.",
   "AUTH_INSUFFICIENT_ROLE": "Twoja rola nie pozwala na tę czynność.",
   "AUTH_INVALID_CREDENTIALS": "Nieprawidłowy e-mail lub hasło.",
@@ -34,6 +35,8 @@
   "delivery_requires_zone_or_partner": "Włącz co najmniej jedną aktywną strefę lub link partnera zewnętrznego dla tego trybu realizacji.",
   "delivery_zone_priority_invalid": "Priorytet strefy musi wynosić 1 lub więcej.",
   "delivery_zone_priority_duplicate": "Dwie aktywne strefy mają ten sam priorytet. Nadaj każdej strefie unikalny priorytet.",
+  "delivery_zone_removed": "Zmieniona strefa została usunięta w innym oknie. Usuń ją także tutaj lub odśwież stronę.",
+  "partner_links_too_many": "W innym oknie dodano link partnera, a może ich być najwyżej 5. Usuń jeden tutaj lub odśwież stronę.",
   "delivery_zone_estimated_time_invalid": "Szacowany czas dostawy strefy musi być większy od zera.",
   "delivery_hours_invalid": "Godziny dostawy muszą używać 24-godzinnego formatu HH:MM.",
   "PAYMENT_FAILED": "Nie udało się sfinalizować płatności. Spróbuj ponownie.",
@@ -86,5 +89,10 @@
   "image_dimensions_too_large": "Ten obraz ma za dużo pikseli. Użyj obrazu o boku do {max_side} pikseli i do {max_megapixels} megapikseli.",
   "STAFF_ROLE_EXCEEDS_ACCESS": "Ta rola zawiera uprawnienia, których nie masz. Poproś właściciela, aby to zrobił.",
   "manager_required": "Poproś kierownika o usunięcie tej pozycji",
+  "online_checkout_in_progress": "Gość płaci teraz ten rachunek online. Poczekaj na tę płatność lub spróbuj ponownie za kilka minut. Płatność w USDC może potrwać do pół godziny.",
+  "delivery_moved": "Rachunek tej dostawy został w tej samej chwili przeniesiony do innego stolika. Nic nie zmieniono. Spróbuj ponownie.",
+  "pin_not_set": "Najpierw ustaw własny PIN",
+  "owner_required": "Może to zrobić tylko właściciel",
+  "own_request": "Musi to zatwierdzić właściciel lub inny menedżer",
   "order_bill_not_open": "Rachunek jest już opłacony lub zamknięty. Anuluj to zamówienie i wprowadź je na nowy rachunek."
 }

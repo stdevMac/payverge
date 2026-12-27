@@ -123,6 +123,7 @@ type BillSplitReceiptItem struct {
 type BillSplitShareReceipt struct {
 	ShareID              uint                   `json:"share_id"`
 	BillNumber           string                 `json:"bill_number"`
+	DisplayNumber        *int64                 `json:"display_number,omitempty"`
 	DisplayName          string                 `json:"display_name"`
 	Mode                 BillSplitMode          `json:"mode"`
 	Status               BillSplitShareStatus   `json:"status"`
@@ -616,28 +617,19 @@ func releaseExpiredBillSplitSharesTx(tx *gorm.DB, now time.Time, billID *uint) (
 	return result.RowsAffected, nil
 }
 
-func activeHeldSplitCentsTx(tx *gorm.DB, billID uint, now time.Time) (int64, error) {
-	var heldCents int64
-	err := tx.Model(&BillSplitShare{}).
-		Select("COALESCE(SUM(amount_cents), 0)").
-		Where("bill_id = ? AND status = ? AND (hold_expires_at IS NULL OR hold_expires_at > ?)", billID, BillSplitShareStatusHeld, now).
-		Scan(&heldCents).Error
-	return heldCents, err
-}
-
-func releaseActiveBillSplitSharesTx(tx *gorm.DB, now time.Time, billID uint) (int64, error) {
-	result := tx.Model(&BillSplitShare{}).
-		Where("bill_id = ? AND status = ? AND (hold_expires_at IS NULL OR hold_expires_at > ?)", billID, BillSplitShareStatusHeld, now).
-		Updates(map[string]interface{}{
-			"status":          BillSplitShareStatusReleased,
-			"hold_expires_at": gorm.Expr("NULL"),
-			"released_at":     now,
-			"updated_at":      now,
-		})
-	if result.Error != nil {
-		return 0, result.Error
+// releaseActiveBillSplitSharesTx gives back every held share of a bill but keep.
+func releaseActiveBillSplitSharesTx(tx *gorm.DB, now time.Time, billID uint, keep ...uint) error {
+	held := tx.Model(&BillSplitShare{}).
+		Where("bill_id = ? AND status = ? AND (hold_expires_at IS NULL OR hold_expires_at > ?)", billID, BillSplitShareStatusHeld, now)
+	if len(keep) > 0 {
+		held = held.Where("id NOT IN ?", keep)
 	}
-	return result.RowsAffected, nil
+	return held.Updates(map[string]interface{}{
+		"status":          BillSplitShareStatusReleased,
+		"hold_expires_at": gorm.Expr("NULL"),
+		"released_at":     now,
+		"updated_at":      now,
+	}).Error
 }
 
 func existingItemFractionsTx(tx *gorm.DB, billID uint, now time.Time) (map[string]*big.Rat, error) {
@@ -678,7 +670,7 @@ func existingItemFractionsTx(tx *gorm.DB, billID uint, now time.Time) (map[strin
 	return totals, nil
 }
 
-func calculateItemSplitHoldAmountTx(tx *gorm.DB, bill Bill, input HoldBillSplitShareInput, now time.Time) (int64, []string, map[string]string, error) {
+func calculateItemSplitHoldAmountTx(tx *gorm.DB, bill Bill, input HoldBillSplitShareInput, reservedCents int64, now time.Time) (int64, []string, map[string]string, error) {
 	requested, orderedItemIDs, normalizedFractions, err := normalizeRequestedItemFractions(input.ClaimedItemIDs, input.ClaimedFractions)
 	if err != nil {
 		return 0, nil, nil, err
@@ -758,11 +750,7 @@ func calculateItemSplitHoldAmountTx(tx *gorm.DB, bill Bill, input HoldBillSplitS
 	// still available times the claimed part of the dish prices nobody has
 	// claimed yet, which is what the guest panel previews.
 	if bill.TotalAmount < fullGrossCents {
-		heldCents, err := activeHeldSplitCentsTx(tx, bill.ID, now)
-		if err != nil {
-			return 0, nil, nil, err
-		}
-		amount := discountedItemShareCents(bill.TotalAmount-bill.PaidAmount-heldCents, items, itemBaseByID, existingFractions, requested, currency)
+		amount := discountedItemShareCents(bill.TotalAmount-bill.PaidAmount-reservedCents, items, itemBaseByID, existingFractions, requested, currency)
 		if amount <= 0 {
 			return 0, nil, nil, ErrSplitAmountUnavailable
 		}
@@ -774,11 +762,7 @@ func calculateItemSplitHoldAmountTx(tx *gorm.DB, bill Bill, input HoldBillSplitS
 	// for their own items, while money paid without claiming items (custom
 	// shares, cash) still lowers everyone's share evenly (#521).
 	if bill.TotalAmount > 0 && bill.PaidAmount > 0 {
-		heldCents, err := activeHeldSplitCentsTx(tx, bill.ID, now)
-		if err != nil {
-			return 0, nil, nil, err
-		}
-		available := bill.TotalAmount - bill.PaidAmount - heldCents
+		available := bill.TotalAmount - bill.PaidAmount - reservedCents
 		unclaimedGrossCents := fullGrossCents - grossBeforeCents
 		if available <= 0 || unclaimedGrossCents <= 0 {
 			return 0, nil, nil, ErrSplitAmountUnavailable
@@ -944,6 +928,7 @@ func loadProjectedBillForSplitTx(tx *gorm.DB, billID uint, lock bool) (Bill, err
 		"id",
 		"business_id",
 		"bill_number",
+		"display_number",
 		"subtotal",
 		"tax_amount",
 		"service_fee_amount",
@@ -978,6 +963,7 @@ func loadProjectedBillsForSplitTx(tx *gorm.DB, billIDs []uint) (map[uint]Bill, e
 		"id",
 		"business_id",
 		"bill_number",
+		"display_number",
 		"subtotal",
 		"tax_amount",
 		"service_fee_amount",
@@ -1134,22 +1120,23 @@ func HoldBillSplitShare(input HoldBillSplitShareInput) (*BillSplitShare, *BillSp
 				return err
 			}
 		}
+		payer := guestsession.FingerprintPtr(input.GuestSessionID)
+		reserved, err := billReservationsTx(tx, &bill, reservationsBeside{payer: payer}, now)
+		if err != nil {
+			return err
+		}
 		if input.Mode == BillSplitModeItems {
 			var err error
-			amountCents, claimedItemIDs, claimedFractions, err = calculateItemSplitHoldAmountTx(tx, bill, input, now)
+			amountCents, claimedItemIDs, claimedFractions, err = calculateItemSplitHoldAmountTx(tx, bill, input, reserved.all(), now)
 			if err != nil {
 				return err
 			}
 		}
-		heldCents, err := activeHeldSplitCentsTx(tx, bill.ID, now)
+		ordinaryPendingCents, err := activeOrdinaryPendingAlternativePaymentCentsTx(tx, bill.ID, payer, now)
 		if err != nil {
 			return err
 		}
-		ordinaryPendingCents, err := activeOrdinaryPendingAlternativePaymentCentsTx(tx, bill.ID, guestsession.FingerprintPtr(input.GuestSessionID), now)
-		if err != nil {
-			return err
-		}
-		available := bill.TotalAmount - bill.PaidAmount - heldCents - ordinaryPendingCents
+		available := bill.TotalAmount - bill.PaidAmount - reserved.all() - ordinaryPendingCents
 		if dynamicEqualSplit {
 			// PG-23: re-split the *current* available balance across people who
 			// have not yet claimed a seat. Sequential covered=1 claims then sum
@@ -1218,6 +1205,13 @@ func HoldBillSplitShare(input HoldBillSplitShareInput) (*BillSplitShare, *BillSp
 		}
 		if err := tx.Create(share).Error; err != nil {
 			return err
+		}
+		if reserved.own > 0 {
+			// The share takes the place of the USDC payment for no share that this
+			// guest opened before, so that not both of them count.
+			if err := giveUpOpenedQuotesTx(tx, &CryptoPaymentQuote{BillID: bill.ID, PayerGuestSession: payer}, now); err != nil {
+				return err
+			}
 		}
 		created = share
 		refreshedBill, err := loadProjectedBillForSplitTx(tx, bill.ID, false)
@@ -1327,6 +1321,14 @@ func ReleaseBillSplitShare(input ReleaseBillSplitShareInput) (*BillSplitShare, *
 	var releasedShare *BillSplitShare
 	var state *BillSplitState
 	err := db.Transaction(func(tx *gorm.DB) error {
+		// Bill before share, like the wallet that may be opening for it.
+		bill, err := loadProjectedBillForSplitTx(tx, input.BillID, true)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ErrSplitShareNotFound
+		}
+		if err != nil {
+			return err
+		}
 		var share BillSplitShare
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&share, input.ShareID).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -1346,6 +1348,14 @@ func ReleaseBillSplitShare(input ReleaseBillSplitShareInput) (*BillSplitShare, *
 		if share.Status == BillSplitShareStatusReleased {
 			releasedShare = &share
 		} else if share.Status == BillSplitShareStatusHeld {
+			paying, err := shareBeingPaidInUSDCTx(tx, share.BillID, share.ID, now)
+			if err != nil {
+				return err
+			}
+			if paying {
+				// The transfer could not settle without the share.
+				return ErrOnlineCheckoutInProgress
+			}
 			share.Status = BillSplitShareStatusReleased
 			share.ReleasedAt = &now
 			share.HoldExpiresAt = nil
@@ -1363,10 +1373,6 @@ func ReleaseBillSplitShare(input ReleaseBillSplitShareInput) (*BillSplitShare, *
 			return ErrSplitShareAlreadyFinal
 		}
 
-		bill, err := loadProjectedBillForSplitTx(tx, input.BillID, false)
-		if err != nil {
-			return err
-		}
 		state, err = billSplitStateFromTx(tx, bill, now)
 		return err
 	})
@@ -1433,7 +1439,7 @@ func GetBillSplitStateByNumber(token string, now time.Time) (*BillSplitState, er
 	err := db.Transaction(func(tx *gorm.DB) error {
 		var bill Bill
 		if err := tx.Model(&Bill{}).
-			Select("bills.id", "bills.business_id", "bills.bill_number", "bills.total_amount", "bills.paid_amount", "bills.status", "bills.updated_at").
+			Select("bills.id", "bills.business_id", "bills.bill_number", "bills.display_number", "bills.total_amount", "bills.paid_amount", "bills.status", "bills.updated_at").
 			Joins("JOIN businesses ON businesses.id = bills.business_id").
 			Where(PublicBillTokenWhere+" AND businesses.is_active = ?", token, true).
 			Take(&bill).Error; err != nil {
@@ -1463,7 +1469,7 @@ func GetBillSplitStateByBillID(billID uint, now time.Time) (*BillSplitState, err
 	err := db.Transaction(func(tx *gorm.DB) error {
 		var bill Bill
 		if err := tx.Model(&Bill{}).
-			Select("bills.id", "bills.business_id", "bills.bill_number", "bills.total_amount", "bills.paid_amount", "bills.status", "bills.updated_at").
+			Select("bills.id", "bills.business_id", "bills.bill_number", "bills.display_number", "bills.total_amount", "bills.paid_amount", "bills.status", "bills.updated_at").
 			Joins("JOIN businesses ON businesses.id = bills.business_id").
 			Where("bills.id = ? AND businesses.is_active = ?", billID, true).
 			Take(&bill).Error; err != nil {
@@ -1622,6 +1628,7 @@ func buildBillSplitShareReceipt(bill Bill, items []BillItem, share BillSplitShar
 	return &BillSplitShareReceipt{
 		ShareID:              share.ID,
 		BillNumber:           bill.BillNumber,
+		DisplayNumber:        bill.DisplayNumber,
 		DisplayName:          share.DisplayName,
 		Mode:                 share.Mode,
 		Status:               share.Status,
@@ -1775,6 +1782,9 @@ func SettleBillSplitShare(input SettleBillSplitShareInput) (*BillSplitShare, *Bi
 
 		switch tender {
 		case "cash", "card", "venmo", "other":
+			if err := makeRoomForStaffPaymentTx(tx, &bill, share.AmountCents, staffPaymentHolds{shareID: share.ID}, now); err != nil {
+				return err
+			}
 			if err := applyBillPaymentAmounts(tx, &bill, share.AmountCents, tipCents, nil, now); err != nil {
 				return err
 			}
@@ -1865,6 +1875,7 @@ func SettleBillSplitShare(input SettleBillSplitShareInput) (*BillSplitShare, *Bi
 				CryptoQuoteExactMicrounits: input.CryptoQuoteExactMicrounits,
 				CryptoTransferMinedAt:      input.CryptoTransferMinedAt,
 				PayerGuestSession:          guestsession.FingerprintPtr(share.GuestSessionID),
+				HeldShareID:                share.ID,
 			}, nil, txHash, generatedTxHash, now)
 			if err != nil {
 				return err
@@ -1923,6 +1934,9 @@ func MarkBillSplitShareSettledByPayment(input MarkBillSplitShareSettledByPayment
 
 	var settled *BillSplitShare
 	err := db.Transaction(func(tx *gorm.DB) error {
+		if err := lockBillRowTx(tx, input.BillID); err != nil {
+			return err
+		}
 		var share BillSplitShare
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&share, input.ShareID).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -2103,6 +2117,10 @@ func releaseBillSplitShareForAlternativePaymentTx(tx *gorm.DB, payment Alternati
 	}
 	if share.Status != BillSplitShareStatusHeld {
 		return ErrSplitShareAlreadyFinal
+	}
+	// A transfer on its way needs the share. Its hold ends by itself.
+	if paying, err := shareBeingPaidInUSDCTx(tx, share.BillID, share.ID, now); err != nil || paying {
+		return err
 	}
 
 	share.Status = BillSplitShareStatusReleased

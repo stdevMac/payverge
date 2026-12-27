@@ -46,6 +46,7 @@ import {
   visibleKitchenOrderNote,
 } from "@/utils/kitchenTicketCopy";
 import { canUseFullscreen } from "@/lib/fullscreen";
+import { orderBillNumber } from "@/lib/operatorBillNumber";
 
 function sameOrderItems(a: Order["items"], b: Order["items"]): boolean {
   if (a === b) return true;
@@ -176,7 +177,7 @@ const OrderCard = React.memo<KDSOrderCardProps>(
               )}
               <span aria-hidden="true">{KITCHEN_TICKET_IDENTITY_SEP}</span>
               <span className="rounded-full bg-warm-100 px-2 py-0.5 text-xs font-medium text-ink-600">
-                {t("billPrefix").replace("{billId}", String(order.bill_id))}
+                {t("billPrefix").replace("{billId}", orderBillNumber(order))}
               </span>
             </div>
             <OperationalAlertClaimStatus

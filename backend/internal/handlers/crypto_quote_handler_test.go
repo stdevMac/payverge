@@ -111,6 +111,11 @@ func TestIssueCryptoQuoteUsesSplitShareAmountAndExtendsHold(t *testing.T) {
 	require.NoError(t, database.GetDB().Select("hold_expires_at").First(&reloadedShare, share.ID).Error)
 	require.NotNil(t, reloadedShare.HoldExpiresAt)
 	assert.True(t, reloadedShare.HoldExpiresAt.After(originalExpiry))
+
+	quote, err := database.GetCryptoPaymentQuote(resp.QuoteID)
+	require.NoError(t, err)
+	require.NotNil(t, quote.SplitShareID, "staff must see whose payment is under way")
+	assert.Equal(t, share.ID, *quote.SplitShareID)
 }
 
 func TestIssueCryptoQuoteRejectsSplitShareFromAnotherGuestSession(t *testing.T) {
@@ -388,8 +393,7 @@ func TestIssueCryptoQuote_RejectsAmountAboveRemaining(t *testing.T) {
 		Code  string `json:"code"`
 	}
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-	assert.Equal(t, "payment_failed", resp.Code)
-	assert.Contains(t, resp.Error, "exceeds remaining")
+	assert.Equal(t, "bill_not_payable", resp.Code)
 	assert.NotContains(t, w.Body.String(), "quote_token",
 		"no signed quote may leak for an over-remaining amount")
 }
@@ -572,6 +576,10 @@ func TestIssueCryptoQuote_AllowsExactRemainingPlusTip(t *testing.T) {
 	claims, err := parseCryptoQuote(resp.QuoteToken, []byte("quote-test-secret"), time.Now())
 	require.NoError(t, err)
 	assert.Equal(t, int64(1250), claims.LocalCents)
+	stored, err := database.GetCryptoPaymentQuote(resp.QuoteID)
+	require.NoError(t, err)
+	require.NotNil(t, stored.BillCents, "staff take money beside the bill part only")
+	assert.Equal(t, int64(1000), *stored.BillCents)
 }
 
 // Amounts are in the venue's currency: a dinner is over a million rupiah and a

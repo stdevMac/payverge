@@ -22,13 +22,18 @@ import (
 //   - owed is the bill without the lines of its cancelled orders.
 //   - The cancelled lines leave the bill, unless what is collected still covers
 //     the bill with them and is more than owed: then the bill stays as the
-//     guest paid it, for receipts and invoices, until money goes back.
+//     guest paid it, for receipts and invoices, until money goes back. A bill
+//     that stays partly paid because an order waits is not finished, so they
+//     leave it: what is added next would be charged on top of them.
 //   - One alert asks to refund what is collected above owed. It is resolved
 //     when nothing is.
 //   - A settled bill stays settled, whoever sends the money back: its guests
 //     have left, and an open bill would take the orders of the next ones. Only a
-//     payment that is undone as never made reopens it, unless its table or
-//     counter already has a new bill.
+//     payment that is undone as never made reopens it, without its table or
+//     counter when that already has a new bill.
+//   - A partly paid bill whose total fell to what is collected is paid, unless an
+//     order that it does not charge yet still waits: a paid bill takes no more
+//     dishes. It is paid once that order is accepted or rejected.
 //   - An abandoned bill keeps its lines and total. Without money on it, it stays
 //     abandoned.
 
@@ -43,6 +48,9 @@ const (
 	// changePaymentUndone: a payment recorded a moment ago should not have
 	// counted. It reopens the bill that the payment had settled.
 	changePaymentUndone
+	// changeDeliveryCalledOff: the bill of a delivery goes on for its other
+	// orders, without the delivery.
+	changeDeliveryCalledOff
 )
 
 // settleBillTx returns the columns to write to a bill, other than paid_amount
@@ -66,7 +74,17 @@ func settleBillTx(tx *gorm.DB, bill *Bill, newPaid int64, change billChange) (ma
 			return nil, "", err
 		}
 	}
-	status, err := settledBillStatusTx(tx, bill, newPaid, change)
+	status := settledBillStatus(bill, newPaid, change)
+	if status == BillStatusPaid && newPaid > billPaymentAmountTolerance && (bill.Status == BillStatusOpen || bill.Status == BillStatusPartial) {
+		waits, err := billWaitsForOrderTx(tx, bill.ID, 0)
+		if err != nil {
+			return nil, "", err
+		}
+		if waits {
+			status = BillStatusPartial
+		}
+	}
+	status, err := reopenBesideNewBillTx(tx, bill, status, bill.TotalAmount-newPaid, updates)
 	if err != nil {
 		return nil, "", err
 	}
@@ -84,15 +102,21 @@ func settleBillTx(tx *gorm.DB, bill *Bill, newPaid int64, change billChange) (ma
 
 // saveSettledBillTx writes the updates of settleBillTx, and the caller's own, to
 // a bill. A bill that became paid this way, without a payment in this step, gets
-// the rest of what a payment does for it.
+// the rest of what a payment does for it. When paid_amount changes, its guests'
+// loyalty follows.
 func saveSettledBillTx(tx *gorm.DB, bill *Bill, updates map[string]interface{}, status BillStatus) error {
 	if err := updateBillLifecycleTx(tx, bill.ID, updates); err != nil {
 		return err
 	}
-	if status != BillStatusPaid || billStatusIsSettled(bill.Status) {
-		return nil
+	if status == BillStatusPaid && !billStatusIsSettled(bill.Status) {
+		if err := finishBillPaidWithoutPaymentTx(tx, bill.ID); err != nil {
+			return err
+		}
 	}
-	return finishBillPaidWithoutPaymentTx(tx, bill.ID)
+	if paid, changed := updates["paid_amount"].(int64); changed {
+		return SyncBillLoyaltyTx(tx, bill, bill.PaidAmount, paid, status)
+	}
+	return nil
 }
 
 // finishBillPaidWithoutPaymentTx runs the paid steps for a bill that was just
@@ -106,14 +130,26 @@ func finishBillPaidWithoutPaymentTx(tx *gorm.DB, billID uint) error {
 }
 
 // SettleCoveredBillTx makes a partly paid bill paid when its new total, already
-// saved, is covered by what is collected. The caller holds the bill's row lock.
+// saved, is covered by what is collected, and no order waits to go on it. The
+// caller holds the bill's row lock.
 func SettleCoveredBillTx(tx *gorm.DB, bill *Bill) error {
 	if bill.Status != BillStatusPartial || bill.PaidAmount < bill.TotalAmount-billPaymentAmountTolerance {
 		return nil
 	}
+	if waits, err := billWaitsForOrderTx(tx, bill.ID, 0); err != nil {
+		return err
+	} else if waits {
+		if asked, err := CancelledOrderRefundAsked(tx, bill); err != nil || asked {
+			return err
+		}
+		return alertOverpaidBillTx(tx, bill)
+	}
 	updates := map[string]interface{}{"status": BillStatusPaid, "closed_at": time.Now()}
 	if err := saveSettledBillTx(tx, bill, updates, BillStatusPaid); err != nil {
 		return fmt.Errorf("failed to settle covered bill: %w", err)
+	}
+	if err := alertOverpaidBillTx(tx, bill); err != nil {
+		return err
 	}
 	var paid Bill
 	if err := tx.First(&paid, bill.ID).Error; err != nil {
@@ -126,30 +162,34 @@ func SettleCoveredBillTx(tx *gorm.DB, bill *Bill) error {
 // SettleBillAfterCancel settles a bill after its delivery was cancelled or
 // failed, or was paid after that. Repeating it changes nothing.
 func SettleBillAfterCancel(billID uint) error {
-	return db.Transaction(func(tx *gorm.DB) error { return settleBillAfterCancelTx(tx, billID) })
+	return db.Transaction(func(tx *gorm.DB) error { return SettleBillAfterCancelTx(tx, billID) })
 }
 
-// settleBillAfterCancelTx settles a bill after one of its orders was cancelled.
+// SettleBillAfterCancelTx settles a bill after one of its orders was cancelled.
 // The order must already be saved as cancelled. A bill that never charged the
 // order is not written.
-func settleBillAfterCancelTx(tx *gorm.DB, billID uint) error {
+func SettleBillAfterCancelTx(tx *gorm.DB, billID uint) error {
 	var bill Bill
 	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&bill, billID).Error; err != nil {
 		return fmt.Errorf("failed to load bill of cancelled order: %w", err)
 	}
-	updates, status, err := settleBillTx(tx, &bill, bill.PaidAmount, changeOrderCancelled)
+	return settleLockedBillTx(tx, &bill, changeOrderCancelled)
+}
+
+func settleLockedBillTx(tx *gorm.DB, bill *Bill, change billChange) error {
+	updates, status, err := settleBillTx(tx, bill, bill.PaidAmount, change)
 	if err != nil || len(updates) == 0 {
 		return err
 	}
 	updates["updated_at"] = time.Now()
-	if err := saveSettledBillTx(tx, &bill, updates, status); err != nil {
+	if err := saveSettledBillTx(tx, bill, updates, status); err != nil {
 		return fmt.Errorf("failed to update bill after cancelling an order: %w", err)
 	}
 	return nil
 }
 
-// settledBillStatusTx returns the status of a bill that holds newPaid.
-func settledBillStatusTx(tx *gorm.DB, bill *Bill, newPaid int64, change billChange) (BillStatus, error) {
+// settledBillStatus returns the status of a bill that holds newPaid.
+func settledBillStatus(bill *Bill, newPaid int64, change billChange) BillStatus {
 	settled := billStatusIsSettled(bill.Status)
 	collected := newPaid > billPaymentAmountTolerance
 	status := BillStatusOpen
@@ -161,78 +201,45 @@ func settledBillStatusTx(tx *gorm.DB, bill *Bill, newPaid int64, change billChan
 	case collected:
 		status = BillStatusPartial
 	}
-	if !settled {
-		return status, nil
+	if settled && (change != changePaymentUndone || bill.Status != BillStatusPaid) {
+		return bill.Status
 	}
-	if status == BillStatusPaid || change != changePaymentUndone || bill.Status != BillStatusPaid {
-		return bill.Status, nil
-	}
-	// Two active checks on one table or counter would trip the unique index
-	// and lose the change, and new orders could land on the wrong one.
-	open, err := otherActiveBillOfSlotTx(tx, bill)
-	if err != nil {
-		return "", err
-	}
-	if open != nil {
-		return bill.Status, alertUndoneBillStaysClosedTx(tx, bill, open, bill.TotalAmount-newPaid)
-	}
-	return status, nil
-}
-
-const (
-	undoneBillAlertTitle = "Payment removed from a closed bill"
-	undoneBillAlertEnd   = "The closed bill cannot be opened again."
-)
-
-// alertUndoneBillStaysClosedTx tells staff that a bill lost a payment and could
-// not be opened again, because the table or counter already has the bill open.
-// Nothing else shows it: a paid bill owes nothing.
-func alertUndoneBillStaysClosedTx(tx *gorm.DB, bill, open *Bill, missing int64) error {
-	body := fmt.Sprintf("A payment on bill %s was removed because it should not have counted, so %d¢ is missing. "+
-		"Bill %s is already open at the same place. If the guest still owes the money, add it to a bill that is open. %s",
-		bill.BillNumber, missing, open.BillNumber, undoneBillAlertEnd)
-	metadata := map[string]interface{}{
-		"reason": "undo_table_taken", "missing_cents": missing, "bill_id": bill.ID, "bill_number": bill.BillNumber,
-		"open_bill_id": open.ID, "open_bill_number": open.BillNumber,
-	}
-	var active []OperationalAlert
-	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-		Where("business_id = ? AND alert_type = ? AND status IN ? AND resource_type = ? AND resource_id = ?",
-			bill.BusinessID, OperationalAlertTypePaymentRefundReview,
-			[]OperationalAlertStatus{OperationalAlertStatusOpen, OperationalAlertStatusClaimed},
-			OperationalAlertResourceTypeBill, int64(bill.ID)).
-		Limit(1).Find(&active).Error; err != nil {
-		return fmt.Errorf("failed to load refund alert: %w", err)
-	}
-	if len(active) == 0 {
-		return createRefundAlertTx(tx, bill, undoneBillAlertTitle, body, metadata)
-	}
-	// A bill has one active refund alert, so what it already says stays behind.
-	alert, rest := &active[0], active[0].Body
-	if alert.Title == undoneBillAlertTitle {
-		_, rest, _ = strings.Cut(rest, undoneBillAlertEnd)
-	} else if err := tx.Model(&OperationalAlert{}).Where("id = ?", alert.ID).Update("title", undoneBillAlertTitle).Error; err != nil {
-		return fmt.Errorf("failed to update refund alert: %w", err)
-	}
-	return saveRefundAlertTx(tx, alert, strings.TrimSpace(body+" "+strings.TrimSpace(rest)), metadata)
+	return status
 }
 
 // settleCancelledOrdersTx applies the rules above for the lines of cancelled
 // orders and for the alert that asks for their refund.
 func settleCancelledOrdersTx(tx *gorm.DB, bill *Bill, newPaid int64, change billChange, updates map[string]interface{}) error {
-	cancelled, err := cancelledOrdersOfBillTx(tx, bill, newPaid, change)
-	if err != nil || len(cancelled) == 0 {
-		return err
-	}
-	owed, changed, err := billWithoutOrdersTx(tx, bill, cancelled)
+	owed, cancelled, charges, changed, err := billWithoutCancelledTx(tx, bill, newPaid, change)
 	if err != nil {
 		return err
 	}
+	if len(cancelled) == 0 && !changed {
+		if bill.PaidAmount <= 0 || newPaid > 0 {
+			return nil
+		}
+		// Focused SQLite tests own only some tables.
+		if tx.Name() != "postgres" && (!tx.Migrator().HasTable(&OperationalAlert{}) || !tx.Migrator().HasTable(&DeliveryOrder{})) {
+			return nil
+		}
+		// Everything went back, also what was asked for a delivery whose dishes
+		// were never on the bill.
+		return syncCancelledOrderRefundAlertTx(tx, bill, newPaid, bill.TotalAmount, false)
+	}
 	overpaid := newPaid - owed.TotalAmount
 	asPaid := changed && newPaid >= bill.TotalAmount && overpaid > billPaymentAmountTolerance
+	if asPaid && !billStatusIsSettled(bill.Status) {
+		waits, err := billWaitsForOrderTx(tx, bill.ID, 0)
+		if err != nil {
+			return err
+		}
+		asPaid = !waits
+	}
 	if changed && !asPaid {
-		if err := tx.Where("bill_id = ? AND COALESCE(order_id, 0) IN ?", bill.ID, cancelled).Delete(&BillItem{}).Error; err != nil {
-			return fmt.Errorf("failed to remove cancelled order items: %w", err)
+		if len(cancelled) > 0 {
+			if err := tx.Where("bill_id = ? AND COALESCE(order_id, 0) IN ?", bill.ID, cancelled).Delete(&BillItem{}).Error; err != nil {
+				return fmt.Errorf("failed to remove cancelled order items: %w", err)
+			}
 		}
 		*bill = owed
 		if err := capRedeemedPointsTx(tx, bill); err != nil {
@@ -247,42 +254,123 @@ func settleCancelledOrdersTx(tx *gorm.DB, bill *Bill, newPaid int64, change bill
 	if max(bill.PaidAmount, newPaid) <= 0 {
 		return nil // nothing was collected, so no refund was asked for
 	}
+	if asPaid && charges > 0 {
+		// Whoever calls off a delivery raises the alert about its charges. One that
+		// staff closed by hand does not come back.
+		var active int64
+		if err := activeRefundAlertsOfBill(tx, bill).Count(&active).Error; err != nil {
+			return fmt.Errorf("failed to look for a refund alert: %w", err)
+		}
+		if active == 0 {
+			return nil
+		}
+	}
 	return syncCancelledOrderRefundAlertTx(tx, bill, newPaid, owed.TotalAmount, asPaid)
+}
+
+// billWithoutCancelledTx returns the bill as it is owed: without its cancelled
+// orders, whose ids it returns too, and without the charges of the deliveries that
+// ended with them. changed is false when that is the bill as it is. charges is
+// what those deliveries cost when nothing else comes off.
+func billWithoutCancelledTx(tx *gorm.DB, bill *Bill, newPaid int64, change billChange) (owed Bill, cancelled []uint, charges int64, changed bool, err error) {
+	owed = *bill
+	cancelled, delivery, err := cancelledOrdersOfBillTx(tx, bill, newPaid, change)
+	if err != nil {
+		return owed, nil, 0, false, err
+	}
+	if len(cancelled) > 0 {
+		owed, changed, err = billWithoutOrdersTx(tx, bill, cancelled, delivery)
+	}
+	if err != nil || changed || max(bill.PaidAmount, newPaid) <= 0 {
+		return owed, cancelled, 0, changed, err
+	}
+	// Their dishes were never on the bill, or left it before.
+	charges, err = calledOffDeliveryChargesTx(tx, bill)
+	owed.TotalAmount -= charges
+	return owed, cancelled, charges, charges > 0, err
 }
 
 // cancelledOrdersOfBillTx returns the ids of a bill's cancelled orders. A refund
 // on a bill that has no lines of orders and never held more than its total
-// costs no query, because then nothing depends on them.
+// costs no query here, because then nothing depends on them.
 //
-// Guest checkout for delivery does not link its lines to its order. When that
-// delivery was cancelled or failed, the ids include 0, which stands for the
-// lines of no order. A delivery that was never paid is left out: its bill is
-// abandoned as it is.
-func cancelledOrdersOfBillTx(tx *gorm.DB, bill *Bill, newPaid int64, change billChange) ([]uint, error) {
+// Up to 1.3.1 guest checkout for delivery did not link its lines to its order.
+// When such a delivery was cancelled or failed and its lines are still there, the
+// ids include 0, which stands for the lines of no order. Otherwise those are
+// dishes that staff added by hand, and they stay. A delivery that was never paid
+// is left out, because its bill is abandoned as it is, unless the bill goes on
+// without it (changeDeliveryCalledOff).
+//
+// It also reports whether a guest's delivery is among them, whose fee and tip go
+// even when it has no lines left.
+func cancelledOrdersOfBillTx(tx *gorm.DB, bill *Bill, newPaid int64, change billChange) (orders []uint, delivery bool, err error) {
 	overpaid := max(bill.PaidAmount, newPaid) > bill.TotalAmount+billPaymentAmountTolerance
 	var cancelled []uint
-	if overpaid || change == changeOrderCancelled || strings.Contains(bill.Items, `"order_id"`) {
+	if overpaid || change == changeOrderCancelled || change == changeDeliveryCalledOff || strings.Contains(bill.Items, `"order_id"`) {
 		if err := tx.Model(&Order{}).Where("bill_id = ? AND status = ?", bill.ID, OrderStatusOrderCancelled).
 			Pluck("id", &cancelled).Error; err != nil {
-			return nil, fmt.Errorf("failed to load cancelled orders of bill: %w", err)
+			return nil, false, fmt.Errorf("failed to load cancelled orders of bill: %w", err)
 		}
 	}
 	everPaid := bill.PaidAmount > 0 || newPaid > 0 || bill.SettledAt != nil || billStatusIsSettled(bill.Status)
-	if !billCanBeOfDelivery(bill) || !everPaid || !overpaid && !strings.Contains(bill.Items, "{") {
-		return cancelled, nil
+	goesOn := change == changeDeliveryCalledOff
+	if !billCanBeOfDelivery(bill) || everPaid && !overpaid && !strings.Contains(bill.Items, "{") ||
+		!everPaid && !goesOn && len(cancelled) == 0 {
+		return cancelled, false, nil
 	}
 	var calledOff []uint
 	if err := tx.Model(&DeliveryOrder{}).
 		Joins("JOIN orders ON orders.id = delivery_orders.order_id").
 		Where("delivery_orders.bill_id = ? AND delivery_orders.status IN ? AND orders.created_by = ?",
-			bill.ID, []DeliveryStatus{DeliveryStatusCancelled, DeliveryStatusFailed}, "guest_delivery").
+			bill.ID, []DeliveryStatus{DeliveryStatusCancelled, DeliveryStatusFailed}, createdByGuestDelivery).
 		Pluck("delivery_orders.order_id", &calledOff).Error; err != nil {
-		return nil, fmt.Errorf("failed to load cancelled delivery of bill: %w", err)
+		return nil, false, fmt.Errorf("failed to load cancelled delivery of bill: %w", err)
 	}
-	if len(calledOff) > 0 {
-		cancelled = append(append(cancelled, calledOff...), 0)
+	if !everPaid && !goesOn {
+		return slices.DeleteFunc(cancelled, func(id uint) bool { return slices.Contains(calledOff, id) }), false, nil
 	}
-	return cancelled, nil
+	if len(calledOff) == 0 {
+		return cancelled, false, nil
+	}
+	cancelled = append(cancelled, calledOff...)
+	unlinked, err := unlinkedDeliveryLinesTx(tx, bill, calledOff)
+	if err != nil {
+		return nil, false, err
+	}
+	if unlinked {
+		cancelled = append(cancelled, 0)
+	}
+	return cancelled, true, nil
+}
+
+// unlinkedDeliveryLinesTx tells whether a line of no order was made from one of
+// these orders, which are of guest deliveries. Both have the same id.
+func unlinkedDeliveryLinesTx(tx *gorm.DB, bill *Bill, orderIDs []uint) (bool, error) {
+	lines, err := allBillLinesTx(tx, bill)
+	if err != nil {
+		return false, err
+	}
+	free := slices.DeleteFunc(slices.Clone(lines), func(line BillItem) bool { return line.OrderID != nil })
+	if len(free) == 0 {
+		return false, nil
+	}
+	var orders []Order
+	if err := tx.Select("id", "items").Find(&orders, orderIDs).Error; err != nil {
+		return false, fmt.Errorf("failed to load orders of cancelled delivery: %w", err)
+	}
+	for _, order := range orders {
+		if len(linesOfOrder(lines, order.ID)) > 0 {
+			continue // linked, so these lines are not of this order
+		}
+		items, err := parseOrderItemsSnapshot(order.Items)
+		if err != nil {
+			return false, err
+		}
+		if slices.ContainsFunc(free, func(line BillItem) bool { return findOrderLineForBillItem(items, line) >= 0 }) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // BillRemainingCents is what is still due on a bill. A settled bill owes nothing
@@ -310,17 +398,11 @@ func BillRefundDueCents(conn *gorm.DB, bill *Bill) (int64, error) {
 	}
 	owed := bill.TotalAmount
 	if bill.Status != BillStatusAbandoned {
-		cancelled, err := cancelledOrdersOfBillTx(conn, bill, bill.PaidAmount, changeRefund)
+		without, _, _, _, err := billWithoutCancelledTx(conn, bill, bill.PaidAmount, changeRefund)
 		if err != nil {
 			return 0, err
 		}
-		if len(cancelled) > 0 {
-			without, _, err := billWithoutOrdersTx(conn, bill, cancelled)
-			if err != nil {
-				return 0, err
-			}
-			owed = without.TotalAmount
-		}
+		owed = without.TotalAmount
 	}
 	if due := bill.PaidAmount - owed; due > billPaymentAmountTolerance {
 		return due, nil
@@ -343,8 +425,8 @@ func (b *Bill) AtTableOrCounter() bool {
 // billWithoutOrdersTx returns the bill with the lines and totals it has without
 // those orders, and false when that is the bill as it is. Order 0 stands for
 // the lines of no order. The fee and driver tip of a cancelled or failed
-// delivery go too.
-func billWithoutOrdersTx(tx *gorm.DB, bill *Bill, orders []uint) (Bill, bool, error) {
+// delivery go too; delivery tells that there can be one without lines.
+func billWithoutOrdersTx(tx *gorm.DB, bill *Bill, orders []uint, delivery bool) (Bill, bool, error) {
 	owed := *bill
 	lines, err := allBillLinesTx(tx, bill)
 	if err != nil {
@@ -357,7 +439,6 @@ func billWithoutOrdersTx(tx *gorm.DB, bill *Bill, orders []uint) (Bill, bool, er
 		}
 		return slices.Contains(orders, orderID)
 	})
-	delivery := slices.Contains(orders, 0)
 	if len(kept) == len(lines) && !delivery {
 		return owed, false, nil
 	}
@@ -415,27 +496,32 @@ const cancelledOrderRefundAlertTitle = "Cancelled order left the bill overpaid"
 // orders, so that a later one replaces it inside an alert about something else.
 const cancelledOrderRefundAlertLead = "Cancelled order items"
 
+const cancelledOrderRefundAlertReason = "cancelled_order_refund"
+
+func cancelledOrderRefundText(bill *Bill, paid, owed int64, asPaid bool) string {
+	where := "were taken off"
+	if asPaid {
+		where = "are still on"
+	}
+	return fmt.Sprintf(
+		cancelledOrderRefundAlertLead+" %s bill %s. %d¢ is owed without them, but %d¢ is collected. Refund the guest %d¢.",
+		where, bill.Label(), owed, paid, paid-owed,
+	)
+}
+
 // syncCancelledOrderRefundAlertTx makes the bill's refund alert ask for what is
 // collected above owed, or for nothing. asPaid tells that the cancelled lines
 // are still on the bill.
 //
 // The database package can't import the alerts service (import cycle), so it
 // writes the row directly. A bill has at most one active refund alert (unique
-// index). One raised for something else, or for the bill's delivery, keeps its
-// text and gets this one added.
+// index). One raised for something else, or for a delivery of the bill, keeps its
+// text and gets this one added. It ends with the amount, except that of a delivery
+// whose order was not cancelled: only staff know what its guests should get back,
+// so it loses the added text and ends once nothing is collected.
 func syncCancelledOrderRefundAlertTx(tx *gorm.DB, bill *Bill, paid, owed int64, asPaid bool) error {
-	query := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-		Where("business_id = ? AND alert_type = ? AND status IN ?", bill.BusinessID, OperationalAlertTypePaymentRefundReview,
-			[]OperationalAlertStatus{OperationalAlertStatusOpen, OperationalAlertStatusClaimed})
-	if billCanBeOfDelivery(bill) {
-		query = query.Where("(resource_type = ? AND resource_id = ?) OR (resource_type = ? AND resource_id IN (?))",
-			OperationalAlertResourceTypeBill, int64(bill.ID), OperationalAlertResourceTypeDelivery,
-			tx.Model(&DeliveryOrder{}).Select("id").Where("bill_id = ?", bill.ID))
-	} else {
-		query = query.Where("resource_type = ? AND resource_id = ?", OperationalAlertResourceTypeBill, int64(bill.ID))
-	}
 	var active []OperationalAlert
-	if err := query.Order("id ASC").Find(&active).Error; err != nil {
+	if err := activeRefundAlertsOfBill(tx, bill).Clauses(clause.Locking{Strength: "UPDATE"}).Order("id ASC").Find(&active).Error; err != nil {
 		return fmt.Errorf("failed to load refund alert: %w", err)
 	}
 
@@ -443,9 +529,18 @@ func syncCancelledOrderRefundAlertTx(tx *gorm.DB, bill *Bill, paid, owed int64, 
 	if overpaid <= billPaymentAmountTolerance {
 		for i := range active {
 			text, _, asked := strings.Cut(active[i].Body, cancelledOrderRefundAlertLead)
+			ends := active[i].Title == cancelledOrderRefundAlertTitle
+			if active[i].ResourceType == OperationalAlertResourceTypeDelivery {
+				ends = paid <= 0
+				if asked && !ends {
+					var err error
+					if ends, err = deliveryEndedWithOrderTx(tx, active[i].ResourceID); err != nil {
+						return err
+					}
+				}
+			}
 			switch {
-			case active[i].Title == cancelledOrderRefundAlertTitle,
-				active[i].ResourceType == OperationalAlertResourceTypeDelivery && (asked || paid <= 0):
+			case ends:
 				if err := resolveAlertsTx(tx, active[i:i+1], "system:refund", "refund recorded"); err != nil {
 					return err
 				}
@@ -458,21 +553,14 @@ func syncCancelledOrderRefundAlertTx(tx *gorm.DB, bill *Bill, paid, owed int64, 
 		return nil
 	}
 
-	where := "were taken off"
-	if asPaid {
-		where = "are still on"
-	}
-	body := fmt.Sprintf(
-		cancelledOrderRefundAlertLead+" %s bill %s. %d¢ is owed without them, but %d¢ is collected. Refund the guest %d¢.",
-		where, bill.BillNumber, owed, paid, overpaid,
-	)
+	body := cancelledOrderRefundText(bill, paid, owed, asPaid)
 	// The dashboard writes its own text from reason, amount and bill.
 	metadata := map[string]interface{}{
-		"reason": "cancelled_order_refund", "overpaid_cents": overpaid,
-		"bill_id": bill.ID, "bill_number": bill.BillNumber,
+		"reason": cancelledOrderRefundAlertReason, "overpaid_cents": overpaid,
+		"bill_id": bill.ID, "bill_number": bill.BillNumber, "display_number": bill.DisplayNumber,
 	}
 	if len(active) > 0 {
-		alert := &active[0]
+		alert := alertForCancelledOrders(active)
 		if alert.Title != cancelledOrderRefundAlertTitle {
 			text, _, _ := strings.Cut(alert.Body, cancelledOrderRefundAlertLead)
 			body = strings.TrimSpace(strings.TrimSpace(text) + " " + body)
@@ -483,29 +571,73 @@ func syncCancelledOrderRefundAlertTx(tx *gorm.DB, bill *Bill, paid, owed int64, 
 	return createRefundAlertTx(tx, bill, cancelledOrderRefundAlertTitle, body, metadata)
 }
 
-// CancelledOrderRefundAsked tells whether an open alert on the bill already asks
-// for the refund of cancelled orders.
+// activeRefundAlertsOfBill selects the refund alerts that staff still see on a
+// bill and on its deliveries.
+func activeRefundAlertsOfBill(tx *gorm.DB, bill *Bill) *gorm.DB {
+	query := tx.Model(&OperationalAlert{}).
+		Where("business_id = ? AND alert_type = ? AND status IN ?", bill.BusinessID, OperationalAlertTypePaymentRefundReview,
+			[]OperationalAlertStatus{OperationalAlertStatusOpen, OperationalAlertStatusClaimed})
+	if tx.Name() != "postgres" && !tx.Migrator().HasTable(&DeliveryOrder{}) { // focused SQLite tests own only some tables
+		return query.Where("resource_type = ? AND resource_id = ?", OperationalAlertResourceTypeBill, int64(bill.ID))
+	}
+	return query.Where("(resource_type = ? AND resource_id = ?) OR (resource_type = ? AND resource_id IN (?))",
+		OperationalAlertResourceTypeBill, int64(bill.ID), OperationalAlertResourceTypeDelivery,
+		tx.Model(&DeliveryOrder{}).Select("id").Where("bill_id = ?", bill.ID))
+}
+
+// alertForCancelledOrders picks the alert that asks for the refund of cancelled
+// orders: the one that does already, else that of the bill, else that of the
+// delivery called off last.
+func alertForCancelledOrders(active []OperationalAlert) *OperationalAlert {
+	best := &active[len(active)-1]
+	for i := range active {
+		if strings.Contains(active[i].Body, cancelledOrderRefundAlertLead) {
+			return &active[i]
+		}
+		if active[i].ResourceType == OperationalAlertResourceTypeBill {
+			best = &active[i]
+		}
+	}
+	return best
+}
+
+// deliveryEndedWithOrderTx tells that a called-off delivery took its order with
+// it, so that what the bill owes without cancelled orders is without the delivery
+// too. A guest's own delivery always counts as one (cancelledOrdersOfBillTx).
+func deliveryEndedWithOrderTx(tx *gorm.DB, deliveryID int64) (bool, error) {
+	var count int64
+	if err := tx.Model(&DeliveryOrder{}).Joins("JOIN orders ON orders.id = delivery_orders.order_id").
+		Where("delivery_orders.id = ? AND (orders.status = ? OR orders.created_by = ?)",
+			deliveryID, OrderStatusOrderCancelled, createdByGuestDelivery).
+		Count(&count).Error; err != nil {
+		return false, fmt.Errorf("failed to load order of called-off delivery: %w", err)
+	}
+	return count > 0, nil
+}
+
+// CancelledOrderRefundAsked tells whether an open alert on the bill or one of its
+// deliveries already asks for the refund of cancelled orders. Settling the bill
+// keeps its amount right.
 func CancelledOrderRefundAsked(db *gorm.DB, bill *Bill) (bool, error) {
 	var count int64
-	err := db.Model(&OperationalAlert{}).
-		Where("business_id = ? AND alert_type = ? AND status IN ? AND resource_type = ? AND resource_id = ? AND body LIKE ?",
-			bill.BusinessID, OperationalAlertTypePaymentRefundReview,
-			[]OperationalAlertStatus{OperationalAlertStatusOpen, OperationalAlertStatusClaimed},
-			OperationalAlertResourceTypeBill, int64(bill.ID), "%"+cancelledOrderRefundAlertLead+"%").
-		Count(&count).Error
+	err := activeRefundAlertsOfBill(db, bill).Where("body LIKE ?", "%"+cancelledOrderRefundAlertLead+"%").Count(&count).Error
 	return count > 0, err
 }
 
 func createRefundAlertTx(tx *gorm.DB, bill *Bill, title, body string, metadata map[string]interface{}) error {
+	return createAlertForRefundTx(tx, bill.BusinessID, OperationalAlertResourceTypeBill, bill.ID, title, body, metadata)
+}
+
+func createAlertForRefundTx(tx *gorm.DB, businessID uint, resource OperationalAlertResourceType, resourceID uint, title, body string, metadata map[string]interface{}) error {
 	raw, err := json.Marshal(metadata)
 	if err != nil {
 		return fmt.Errorf("failed to marshal refund alert metadata: %w", err)
 	}
 	if err := tx.Create(&OperationalAlert{
-		BusinessID:   bill.BusinessID,
+		BusinessID:   businessID,
 		AlertType:    OperationalAlertTypePaymentRefundReview,
-		ResourceType: OperationalAlertResourceTypeBill,
-		ResourceID:   int64(bill.ID),
+		ResourceType: resource,
+		ResourceID:   int64(resourceID),
 		Priority:     OperationalAlertPriorityHigh,
 		Status:       OperationalAlertStatusOpen,
 		Title:        title,

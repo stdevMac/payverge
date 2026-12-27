@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"html/template"
+	"slices"
 	"strings"
 
 	qrcode "github.com/skip2/go-qrcode"
@@ -53,7 +54,7 @@ func billInputFromLoadedBill(ctx context.Context, db *gorm.DB, bill database.Bil
 		TableName:        place.table,
 		CounterName:      place.counter,
 		Delivery:         place.deliveryInfo(),
-		BillNumber:       bill.BillNumber,
+		BillNumber:       bill.Label(),
 		CreatedAt:        formatters.FormatTicketTime(lang, bill.CreatedAt, database.ResolveBusinessLocation(&bill.Business)),
 		Items:            items,
 		Subtotal:         centsToDollars(bill.Subtotal),
@@ -89,31 +90,31 @@ func buildReceiptInputFromBill(ctx context.Context, db *gorm.DB, billID uint, bu
 	if err := db.WithContext(ctx).
 		Preload("Business").
 		Preload("Table").
-		Preload("Payments", func(tx *gorm.DB) *gorm.DB {
-			return tx.Where("status = ?", database.PaymentStatusConfirmed).
-				Order("confirmed_at DESC").
-				Order("id DESC")
-		}).
 		Where("business_id = ?", businessID).
 		First(&bill, billID).Error; err != nil {
 		return formatters.ReceiptInput{}, fmt.Errorf("load receipt bill %d: %w", billID, err)
 	}
 
-	// Alt tenders are best-effort: some test/minimal DBs lack the table; missing
-	// cash/card metadata is preferable to failing the whole receipt render.
-	var alts []database.AlternativePayment
-	_ = db.WithContext(ctx).
-		Where("bill_id = ? AND status = ?", billID, database.AltPaymentStatusConfirmed).
-		Order("confirmed_at DESC").
-		Order("id DESC").
-		Find(&alts).Error
+	tenders, err := database.ListBillTenders(db.WithContext(ctx), billID)
+	if err != nil {
+		return formatters.ReceiptInput{}, fmt.Errorf("load payments of bill %d: %w", billID, err)
+	}
 
 	base, err := billInputFromLoadedBill(ctx, db, bill, lang)
 	if err != nil {
 		return formatters.ReceiptInput{}, err
 	}
 
-	paymentMethod, txID := latestTenderDetails(bill.Payments, alts)
+	refunded, err := database.SettledBillRefundCents(db.WithContext(ctx), &bill)
+	if err != nil {
+		return formatters.ReceiptInput{}, fmt.Errorf("load refunds of bill %d: %w", billID, err)
+	}
+
+	rows, txID := receiptTenders(tenders, lang)
+	paymentMethod := ""
+	if len(rows) == 1 {
+		paymentMethod, rows = rows[0].Method, nil
+	}
 
 	// Ledger is the source of truth: print what was collected, not what was owed.
 	// Partial payments must not stamp the full bill total as "Total Paid".
@@ -121,8 +122,12 @@ func buildReceiptInputFromBill(ctx context.Context, db *gorm.DB, billID uint, bu
 		BillInput:     base,
 		TipAmount:     centsToDollars(bill.TipAmount),
 		TotalPaid:     centsToDollars(bill.PaidAmount + bill.TipAmount),
-		PaymentMethod: formatters.PaymentMethodLabel(lang, paymentMethod),
+		PaymentMethod: paymentMethod,
+		Tenders:       rows,
 		TransactionID: txID,
+
+		RefundedAmount: centsToDollars(refunded),
+		FullyRefunded:  refunded > 0 && bill.PaidAmount <= 0,
 	}
 	// Legal fiscal block (CAE/número/QR/RG 5614) when this bill has an
 	// AUTHORIZED AFIP receipt. Best-effort by design: any miss falls back to
@@ -138,7 +143,7 @@ func buildReceiptInputFromBill(ctx context.Context, db *gorm.DB, billID uint, bu
 func loadFiscalTicketInfo(ctx context.Context, db *gorm.DB, billID, businessID uint) *formatters.FiscalTicketInfo {
 	var receipt database.FiscalReceipt
 	if err := db.WithContext(ctx).
-		Select("id", "receipt_type", "receipt_number", "auth_code", "auth_expires_at", "qr_payload", "total_amount_cents", "provider_receipt_id", "customer_tax_condition", "raw_request", "issuer_tax_id").
+		Select("id", "receipt_type", "receipt_number", "auth_code", "auth_expires_at", "qr_payload", "total_amount_cents", "provider_receipt_id", "customer_tax_condition", "raw_request", "issuer_tax_id", "environment").
 		Where("bill_id = ? AND business_id = ? AND status = ?", billID, businessID, database.FiscalStatusAuthorized).
 		// The invoice, not a later partial credit note.
 		Order("CASE WHEN action = 'credit_note' THEN 1 ELSE 0 END, id DESC").
@@ -147,10 +152,14 @@ func loadFiscalTicketInfo(ctx context.Context, db *gorm.DB, billID, businessID u
 	}
 	var settings database.BusinessFiscalSettings
 	if err := db.WithContext(ctx).
-		Select("point_of_sale", "tax_id", "tax_condition").
+		Select("point_of_sale", "tax_id", "tax_condition", "environment").
 		Where("business_id = ?", businessID).
 		Order("id DESC").
 		First(&settings).Error; err != nil {
+		return nil
+	}
+	// An invoice from the test system is no legal document in production.
+	if settings.Environment == "production" && strDeref(receipt.Environment) == "sandbox" {
 		return nil
 	}
 
@@ -176,11 +185,8 @@ func loadFiscalTicketInfo(ctx context.Context, db *gorm.DB, billID, businessID u
 		info.CAEExpiry = receipt.AuthExpiresAt.Format("02/01/2006")
 	}
 	if display.IsTransparencyLegendType(receipt.ReceiptType) {
-		_, vat := display.SplitInclusiveVAT(receipt.TotalAmountCents, display.DefaultArgentinaVATRate)
-		if split := display.StoredDeclaredSplit(receipt.RawRequest, receipt.TotalAmountCents); split != nil {
-			vat = split.VATCents
-		}
-		info.IVAContained = display.FormatARS(vat)
+		// Not worked out when it was not stored: the venue may declare another rate.
+		info.IVAContained = display.ContainedVAT(display.StoredDeclaredSplit(receipt.RawRequest, receipt.TotalAmountCents))
 		info.OtherTaxes = display.FormatARS(0)
 	}
 	if display.RequiresMonotributoCreditLegend(receipt.ReceiptType, strDeref(receipt.CustomerTaxCondition)) {
@@ -202,51 +208,19 @@ func strDeref(s *string) string {
 	return *s
 }
 
-// latestTenderDetails picks the most recently confirmed tender across crypto
-// Payments and AlternativePayments (cash/card/venmo/etc.) for method + external id.
-func latestTenderDetails(payments []database.Payment, alts []database.AlternativePayment) (method, txID string) {
-	type tender struct {
-		method string
-		txID   string
-		at     int64
-		id     uint
-	}
-	var best *tender
-	consider := func(t tender) {
-		if best == nil || t.at > best.at || (t.at == best.at && t.id > best.id) {
-			cp := t
-			best = &cp
-		}
-	}
-	for _, p := range payments {
-		if p.Status != database.PaymentStatusConfirmed {
-			continue
-		}
-		at := int64(0)
-		if p.ConfirmedAt != nil {
-			at = p.ConfirmedAt.UnixNano()
+// receiptTenders adds up the payments of a bill by the method the guest reads,
+// first paid first. It also returns the transaction of the last payment, if any.
+func receiptTenders(tenders []database.BillTender, lang string) (rows []formatters.TenderRow, transactionID string) {
+	for _, tender := range tenders {
+		transactionID = tender.Reference
+		label, amount := formatters.PaymentMethodLabel(lang, tender.Method), centsToDollars(tender.AmountCents)
+		if at := slices.IndexFunc(rows, func(row formatters.TenderRow) bool { return row.Method == label }); at >= 0 {
+			rows[at].Amount += amount
 		} else {
-			at = p.CreatedAt.UnixNano()
+			rows = append(rows, formatters.TenderRow{Method: label, Amount: amount})
 		}
-		consider(tender{method: p.PaymentMethod, txID: p.TxHash, at: at, id: p.ID})
 	}
-	for _, ap := range alts {
-		if ap.Status != database.AltPaymentStatusConfirmed {
-			continue
-		}
-		at := int64(0)
-		if ap.ConfirmedAt != nil {
-			at = ap.ConfirmedAt.UnixNano()
-		} else {
-			at = ap.CreatedAt.UnixNano()
-		}
-		// Alt tenders (cash/card/venmo) have no on-chain tx hash; method label is enough.
-		consider(tender{method: string(ap.PaymentMethod), txID: "", at: at, id: ap.ID})
-	}
-	if best == nil {
-		return "", ""
-	}
-	return best.method, best.txID
+	return rows, transactionID
 }
 
 // kitchenLineItems maps order lines to what a line cook reads: modifiers from
@@ -312,7 +286,7 @@ func buildKitchenTicketInputFromOrder(ctx context.Context, db *gorm.DB, orderID 
 		CounterName:    place.counter,
 		DeliveryNumber: place.delivery.DeliveryNumber,
 		CustomerName:   place.delivery.CustomerName,
-		BillNumber:     order.Bill.BillNumber,
+		BillNumber:     order.Bill.Label(),
 		OrderNumber:    order.OrderNumber,
 		CreatedAt:      formatters.FormatTicketTime(lang, order.CreatedAt, database.ResolveBusinessLocation(&order.Business)),
 		OrderNotes:     formatters.LocalizeOrderNote(lang, order.Notes),

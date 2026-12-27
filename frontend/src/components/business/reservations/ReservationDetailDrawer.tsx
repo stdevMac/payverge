@@ -12,9 +12,11 @@ import type { Reservation, ReservationStatus } from "@/api/reservations";
 import type { Table as TableType } from "@/api/business";
 import { StatusChip } from "@/components/ui/StatusChip";
 import { PremiumPanel } from "../premium";
-import { formatReservationHistoryNote } from "@/lib/reservationHistoryNote";
+import {
+  formatReservationActor,
+  formatReservationHistoryNote,
+} from "@/lib/reservationHistoryNote";
 import { canCancelReservation } from "./canPerformArrivalActions";
-import { reservationDisplayStatus } from "./reservationArrivalClock";
 
 const reservationSectionEyebrowClass =
   "text-xs font-semibold uppercase tracking-[0.18em] text-brand-700";
@@ -28,6 +30,8 @@ export type ReservationDetailDrawerProps = {
   onClose: () => void;
   t: (key: string, params?: Record<string, string | number>) => string;
   getStatusLabel: (status: ReservationStatus | string) => string;
+  /** The status the lists show, late arrivals included. */
+  displayStatusFor: (reservation: Reservation) => string;
   formatDateTime: (value: string) => string;
   canEdit: boolean;
   canDelete: boolean;
@@ -49,6 +53,7 @@ export function ReservationDetailDrawer({
   onClose,
   t,
   getStatusLabel,
+  displayStatusFor,
   formatDateTime,
   canEdit,
   canDelete,
@@ -95,9 +100,9 @@ export function ReservationDetailDrawer({
                   <div className="flex items-center gap-2">
                     <StatusChip
                       kind="reservation"
-                      status={reservationDisplayStatus(selectedReservation)}
+                      status={displayStatusFor(selectedReservation)}
                       labelOverride={getStatusLabel(
-                        reservationDisplayStatus(selectedReservation),
+                        displayStatusFor(selectedReservation),
                       )}
                     />
                     {!selectedReservation.table_id ? (
@@ -181,8 +186,9 @@ export function ReservationDetailDrawer({
                   </div>
                   <div className={reservationDetailRowClass}>
                     <span>{t("serviceDetails.source")}</span>
-                    <span className="font-medium capitalize text-ink-950">
-                      {selectedReservation.source || t("serviceDetails.manual")}
+                    <span className="font-medium text-ink-950">
+                      {formatReservationActor(selectedReservation.source, t) ||
+                        t("serviceDetails.manual")}
                     </span>
                   </div>
                   {selectedReservation.waitlist_position ? (
@@ -341,7 +347,7 @@ export function ReservationDetailDrawer({
                         ) : null}
                         {entry.changed_by ? (
                           <p className="mt-1 text-xs text-ink-500">
-                            {entry.changed_by}
+                            {formatReservationActor(entry.changed_by, t)}
                           </p>
                         ) : null}
                       </div>

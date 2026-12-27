@@ -97,6 +97,7 @@ func setupDashboardSummariesPerfDB(t testing.TB, gormLogger logger.Interface) *g
 		&database.Table{},
 		&database.Bill{},
 		&database.Payment{},
+		&database.PaymentAdjustment{},
 		&database.AlternativePayment{},
 		&database.BusinessRevenueAggregate{},
 	))

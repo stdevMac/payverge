@@ -337,6 +337,7 @@ func CreateBillByTableCode(c *gin.Context) {
 		// preloaded Business and falls through to its default (#852).
 		Currency: database.BusinessBillingCurrency(business),
 	}
+	bill.KeepRates(business)
 
 	err = database.CreateBill(bill, []database.BillItem{})
 	if err != nil {
@@ -580,6 +581,9 @@ type guestCreateOrderRequest struct {
 	PromoCode string                  `json:"promo_code"`
 	// ExpectedTotal is the quoted total the guest agreed to, in dollars. Optional.
 	ExpectedTotal *float64 `json:"expected_total"`
+	// ReplacesRequestIDs are the X-Request-Ids of earlier orders of this phone
+	// that got no answer. Optional.
+	ReplacesRequestIDs []string `json:"replaces_request_ids"`
 }
 
 // orderWithBillForStaff returns the new order with the bill summary and table
@@ -591,7 +595,7 @@ func orderWithBillForStaff(result services.GuestCheckoutResult, currency string)
 	order.Currency = currency
 	order.Bill = database.Bill{
 		ID: bill.ID, BusinessID: bill.BusinessID, TableID: bill.TableID, CounterID: bill.CounterID,
-		BillNumber: bill.BillNumber, Notes: bill.Notes, Status: bill.Status, Currency: currency,
+		BillNumber: bill.BillNumber, DisplayNumber: bill.DisplayNumber, Notes: bill.Notes, Status: bill.Status, Currency: currency,
 		Subtotal: bill.Subtotal, TaxAmount: bill.TaxAmount, ServiceFeeAmount: bill.ServiceFeeAmount,
 		TotalAmount: bill.TotalAmount, PaidAmount: bill.PaidAmount, TipAmount: bill.TipAmount,
 		CreatedByStaffID: bill.CreatedByStaffID, ClosedByStaffID: bill.ClosedByStaffID,
@@ -603,7 +607,7 @@ func orderWithBillForStaff(result services.GuestCheckoutResult, currency string)
 }
 
 // announceGuestOrder shows a stored guest order on the staff screens and raises
-// its alert, in this order: the alert is the proof that both happened.
+// its alert. The caller claimed it with claimGuestOrderAnnouncement.
 func announceGuestOrder(c *gin.Context, result *services.GuestCheckoutResult, business *database.Business) {
 	if herr := database.HydrateOrderSnapshotForWire(&result.Order); herr != nil {
 		log.Printf("guest order.created snapshot hydrate failed: order_id=%d error=%v", result.Order.ID, herr)
@@ -617,28 +621,9 @@ func announceGuestOrder(c *gin.Context, result *services.GuestCheckoutResult, bu
 		})
 	}
 	if alertErr := operational_alerts.NewService(database.GetDB()).CreateOrderNewAlert(c.Request.Context(), staffOrder); alertErr != nil {
+		forgetGuestOrderAnnouncement(c, result.Order.ID) // the phone's next try tells staff again
 		log.Printf("failed to create guest order operational alert: business_id=%d order_id=%d error=%v", result.Order.BusinessID, result.Order.ID, alertErr)
 	}
-}
-
-// guestOrderAnnounceGrace is longer than a checkout and its alert may take, so
-// a request that is still announcing its own order is left to finish.
-const guestOrderAnnounceGrace = 30 * time.Second
-
-// staffNeverHeardOfOrder reports that a replayed order still waits for approval
-// although no alert was ever raised for it, for example because the server
-// stopped right after it was stored. An alert that staff claimed or resolved
-// counts, so an order that was announced is never announced again.
-func staffNeverHeardOfOrder(c *gin.Context, order database.Order) bool {
-	if order.Status != database.OrderStatusPending || time.Since(order.CreatedAt) < guestOrderAnnounceGrace {
-		return false
-	}
-	raised, err := operational_alerts.NewService(database.GetDB()).OrderNewAlertExists(c.Request.Context(), order.BusinessID, order.ID)
-	if err != nil {
-		log.Printf("failed to check the alert of replayed order: business_id=%d order_id=%d error=%v", order.BusinessID, order.ID, err)
-		return false
-	}
-	return !raised
 }
 
 // CreateGuestOrder creates an order from a guest (public endpoint)
@@ -698,7 +683,7 @@ func CreateGuestOrder(c *gin.Context) {
 			TableCode: tableCode, BillID: requestedBillID,
 			ClientRequestID: requestID, Notes: req.Notes, PromoCode: req.PromoCode,
 			Items:         make([]services.PromotionInputLine, 0, len(req.Items)),
-			CRMCustomerID: signedInMemberID(c, business),
+			CRMCustomerID: signedInMemberID(c, business), ReplacesRequestIDs: req.ReplacesRequestIDs,
 		}
 		if req.ExpectedTotal != nil {
 			expectedCents, centsErr := money.Float64ToCents(*req.ExpectedTotal)
@@ -725,6 +710,11 @@ func CreateGuestOrder(c *gin.Context) {
 					"error":   "This request was already used for another table",
 					"message": "This request was already used for another table",
 				})
+				return
+			}
+			var previous *services.PreviousOrderPlacedError
+			if errors.As(checkoutErr, &previous) {
+				respondPreviousGuestOrderPlaced(c, previous, business)
 				return
 			}
 			var priceChanged *services.OrderPriceChangedError
@@ -759,42 +749,13 @@ func CreateGuestOrder(c *gin.Context) {
 			return
 		}
 
-		if !result.Replay {
-			_ = events.NotifyTableBillChangedByBillID(database.GetDB(), result.Bill.ID)
-			if result.Bill.Status == database.BillStatusPaid {
-				RecordVisitIfBillPaid(result.Bill.ID)
-			}
-			announceGuestOrder(c, &result, business)
-			emitGuestOrderPlaced(business.BusinessId, len(result.Quote.Lines))
-		} else if staffNeverHeardOfOrder(c, result.Order) {
-			missed := result // the replayed answer stays as it is
-			announceGuestOrder(c, &missed, business)
-		}
-
-		// GuestCheckoutService loads the bill with a plain read on both the
-		// fresh and the replay path, and Bill.Currency is gorm:"-", so the
-		// serialized bill would claim USD on an ARS venue. The business this
-		// route already resolved owns the bill by construction (checkout
-		// rejects a bill from another business), so stamp the label here
-		// rather than widening the checkout read (#852).
-		if result.Bill.Currency == "" {
-			result.Bill.Currency = database.BusinessBillingCurrency(business)
-		}
-		if result.Order.Currency == "" {
-			result.Order.Currency = database.BusinessBillingCurrency(business)
-		}
+		tellStaffOnce(c, &result, business)
 
 		status := http.StatusCreated
 		if result.Replay {
 			status = http.StatusOK
 		}
-		c.JSON(status, gin.H{
-			"bill":      buildPublicGuestBillResponse(&result.Bill),
-			"order":     result.Order,
-			"quote":     serializeOrderQuote(services.OrderQuoteProjection{Quote: result.Quote}),
-			"replay":    result.Replay,
-			"duplicate": result.Replay,
-		})
+		c.JSON(status, guestCheckoutResponse(&result, business))
 		return
 	}
 

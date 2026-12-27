@@ -41,6 +41,7 @@ import {
 import { localDateKey } from "@/lib/localDate";
 import { formatEntityName } from "@/lib/tableLabel";
 import { useBrowserPrintStation } from "./useBrowserPrintStation";
+import { operatorBillDisplayNumber } from "@/lib/operatorBillNumber";
 
 interface Props {
   businessId: number;
@@ -355,14 +356,16 @@ export default function RecentPrintJobs({
         }
       }
       if (job.bill_number) {
-        parts.push(t("jobs.billLabel", { number: job.bill_number }));
+        parts.push(
+          t("jobs.billLabel", { number: operatorBillDisplayNumber(job) }),
+        );
       } else if (["bill", "reprint", "fiscal_receipt"].includes(job.source_type)) {
         parts.push(t("jobs.billIdLabel", { id: job.source_id }));
       }
       if (job.source_type === "order" || job.order_id) {
         parts.push(
           t("jobs.orderLabel", {
-            id: job.order_id ?? job.source_id,
+            id: job.order_number || (job.order_id ?? job.source_id),
           }),
         );
       }

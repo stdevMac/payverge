@@ -11,7 +11,7 @@ import {
   Truck,
 } from "lucide-react";
 import { useToast } from "@/contexts/ToastContext";
-import { getApiErrorCode } from "@/utils/apiError";
+import { getApiErrorCode, getLocalizedApiError } from "@/utils/apiError";
 import { useAuth } from "@/providers/HybridAuthProvider";
 import { useReductionLimit } from "@/hooks/useReductionLimit";
 import {
@@ -27,6 +27,7 @@ import {
   getTranslation,
   useSimpleLocale,
 } from "@/i18n/SimpleTranslationProvider";
+import { deliveryAddressText } from "@/lib/deliveryAddress";
 import { StatusFilter, FilterStatus } from "./dispatch/StatusFilter";
 import { OrderRow } from "./dispatch/OrderRow";
 import { CancelDeliveryModal } from "./dispatch/CancelDeliveryModal";
@@ -44,6 +45,7 @@ import {
   isDispatchLoadCanceled,
   mergeDispatchBoardResults,
 } from "./dispatchBoardLoad";
+import { isPinEntryCancelled, useWithManagerPin } from "../managerPin";
 import { useCancelRefundText, useRefundDueToast } from "../cancelRefund";
 import OrderDetailDrawer from "./dispatch/OrderDetailDrawer";
 import ConfirmationModal from "@/components/business/modals/ConfirmationModal";
@@ -122,15 +124,6 @@ const BOARD_ACTIVE_STATUSES = new Set([
   "in_transit",
   "nearby",
 ]);
-
-function formatDispatchAddress(order: DeliveryOrder): string {
-  const a = order.delivery_address;
-  if (!a) return "";
-  if (a.formatted_address) return a.formatted_address;
-  return [a.street, a.apartment, a.city, a.state, a.postal_code]
-    .filter(Boolean)
-    .join(", ");
-}
 
 function quoteNumber(
   meta: DeliveryOrder["quote_metadata"],
@@ -276,6 +269,10 @@ function DispatchEmptyPanel({
     </div>
   );
 }
+
+/** The order was delivered, cancelled or marked as failed in the meantime. */
+const isDeliveryClosed = (err: unknown): boolean =>
+  getApiErrorCode(err) === "delivery_closed";
 
 export default function DispatchConsole({
   businessId,
@@ -619,8 +616,10 @@ export default function DispatchConsole({
     load(true);
   }, [load]);
 
+  const { withManagerPin } = useWithManagerPin();
   const toastClaimConflict = useCallback(
     (err: unknown, fallbackKey: string) => {
+      if (isPinEntryCancelled(err)) return true;
       const conflict = getDeliveryClaimConflict(err);
       if (conflict) {
         if (conflict.code === "claim_steal_required" && conflict.claimed_by_name) {
@@ -638,16 +637,26 @@ export default function DispatchConsole({
         }
         return true;
       }
+      if (
+        ["online_checkout_in_progress", "delivery_moved"].includes(
+          getApiErrorCode(err) ?? "",
+        )
+      ) {
+        showError(getLocalizedApiError(err, locale));
+        return false;
+      }
       showError(
         tString(
           getApiErrorCode(err) === "manager_required"
             ? "dispatch.toasts.managerNeeded"
-            : fallbackKey,
+            : isDeliveryClosed(err)
+              ? "dispatch.toasts.alreadyClosed"
+              : fallbackKey,
         ),
       );
       return false;
     },
-    [showError, tString],
+    [locale, showError, tString],
   );
 
   const handleAdvance = useCallback(
@@ -725,6 +734,7 @@ export default function DispatchConsole({
         await load(true);
       } catch (err) {
         toastClaimConflict(err, "dispatch.toasts.driverError");
+        if (isDeliveryClosed(err)) void load(true);
         // Rethrow (mirroring handleCancel) so the inline assign panel stays
         // open and DriverAssignment keeps its selection instead of closing as
         // if the assignment succeeded (DEL-OP-4).
@@ -743,10 +753,13 @@ export default function DispatchConsole({
           cancelTarget.id,
           "delivery_cancel_confirm",
         );
-        const { refund_due } = await deliveryApi.cancelDeliveryOrder(
-          businessId,
-          cancelTarget.id,
-          reason,
+        const { refund_due } = await withManagerPin((pin) =>
+          deliveryApi.cancelDeliveryOrder(
+            businessId,
+            cancelTarget.id,
+            reason,
+            pin,
+          ),
         );
         showSuccess(tString("dispatch.toasts.cancelled"));
         showRefundDue(refund_due, businessCurrency, cancelTarget.bill_id);
@@ -756,12 +769,20 @@ export default function DispatchConsole({
         await load(true);
       } catch (err) {
         toastClaimConflict(err, "dispatch.toasts.cancelError");
+        if (isDeliveryClosed(err)) {
+          // Nothing is left to cancel: show what became of the order instead.
+          autoClaimedRef.current = null;
+          setCancelTarget(null);
+          setDetailOrderId(null);
+          await load(true);
+          return;
+        }
         // Rethrow so the modal keeps itself open with the typed reason intact
         // instead of clearing on a failed cancel and showing a false success.
         throw err;
       }
     },
-    [businessCurrency, businessId, cancelTarget, load, operationalAlerts, showRefundDue, showSuccess, tString, toastClaimConflict]
+    [businessCurrency, businessId, cancelTarget, load, operationalAlerts, showRefundDue, showSuccess, tString, toastClaimConflict, withManagerPin]
   );
 
   const handleClaim = useCallback(
@@ -816,10 +837,13 @@ export default function DispatchConsole({
     if (!failTarget) return;
     const target = failTarget;
     try {
-      const { refund_due } = await deliveryApi.updateDeliveryOrderStatus(
-        businessId,
-        target.id,
-        "failed",
+      const { refund_due } = await withManagerPin((pin) =>
+        deliveryApi.updateDeliveryOrderStatus(
+          businessId,
+          target.id,
+          "failed",
+          pin,
+        ),
       );
       autoClaimedRef.current = null;
       showSuccess(tString("dispatch.toasts.failed"));
@@ -828,6 +852,7 @@ export default function DispatchConsole({
       await load(true);
     } catch (err) {
       toastClaimConflict(err, "dispatch.toasts.statusError");
+      if (isDeliveryClosed(err)) void load(true);
     }
   };
 
@@ -904,7 +929,7 @@ export default function DispatchConsole({
       status: o.status,
       customer_name: o.customer_name,
       customer_phone: o.customer_phone || undefined,
-      address: formatDispatchAddress(o) || undefined,
+      address: deliveryAddressText(o.delivery_address, locale) || undefined,
       // Guest ETA is the primary clock; cutoff is urgency-only and must not
       // masquerade as ETA (hours-close cutoff ≈ order time looked broken).
       eta: o.estimated_delivery_time ?? undefined,
@@ -914,7 +939,7 @@ export default function DispatchConsole({
         typeof o.total === "number" && Number.isFinite(o.total)
           ? o.total
           : quoteNumber(o.quote_metadata, "order_subtotal"),
-      item_count: quoteNumber(o.quote_metadata, "item_count"),
+      item_count: o.item_count ?? quoteNumber(o.quote_metadata, "item_count"),
       awaiting_payment: awaitingPayment,
       payment_expires_at: expiresAt,
       driver: o.driver

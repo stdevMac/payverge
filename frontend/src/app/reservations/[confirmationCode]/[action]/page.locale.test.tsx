@@ -14,6 +14,8 @@ import React from "react";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import ReservationActionPage from "./page";
 import { guestReservationAPI } from "@/api/reservations";
+import { setInstanceForTests } from "@/hooks/useInstance";
+import { parseInstanceInfo } from "@/lib/instance/instanceInfo";
 
 const mockGet = jest.fn();
 const mockReplace = jest.fn();
@@ -95,6 +97,20 @@ describe("ReservationActionPage locale resolution (F4)", () => {
       // adopted via setBusinessId(reservation.business_id).
       expect(screen.getByText("Reserva cancelada")).toBeInTheDocument();
     });
+  });
+
+  it("shows the name of the instance until the venue is known", async () => {
+    setInstanceForTests(
+      parseInstanceInfo({
+        registration_mode: "invite",
+        features: {},
+        product_name: "Bistro OS",
+      }),
+    );
+    mockGet.mockImplementation((k: string) => (k === "lang" ? "es" : null));
+    render(<ReservationActionPage />);
+    expect(await screen.findByText("Reservas de Bistro OS")).toBeInTheDocument();
+    setInstanceForTests(null);
   });
 
   it("redirects legacy confirm links to the read-only details page", async () => {

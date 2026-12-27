@@ -1,21 +1,17 @@
 /** @jest-environment jsdom */
 /**
- * The guest bill's "≈ USDC" estimate advertises a crypto tender. When the
- * instance reports crypto off (no settlement RPC, or the public demo, whose
- * guard refuses every crypto payment route) the estimate must not render.
+ * The guest bill's "≈ USDC" estimate advertises a crypto tender. It shows only
+ * when the payment options say that this venue takes USDC; those options know
+ * the plugin, the settlement address and the instance's crypto switch (see
+ * PaymentSection.usdcOffered.test.tsx).
  */
 import React from "react";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 
 import GuestBill from "@/components/guest/GuestBill";
 import { type BillWithItemsResponse } from "@/api/bills";
 import { getGuestOrdersByBillNumber } from "@/api/orders";
 import { asDollars } from "@/types/money";
-import { parseInstanceInfo } from "@/lib/instance/instanceInfo";
-import {
-  resetInstanceCacheForTests,
-  setInstanceForTests,
-} from "@/hooks/useInstance";
 
 jest.mock("@/api/bills", () => ({
   getOpenBillByTableCode: jest.fn(),
@@ -49,8 +45,16 @@ jest.mock("@/contexts/CustomerAuthContext", () => ({
   useCustomerAuth: () => ({ customer: null, isAuthenticated: false }),
 }));
 
+let mockReport: ((offered: boolean) => void) | undefined;
 jest.mock("@/components/guest/PaymentSection", () => {
-  const MockPaymentSection = () => <div data-testid="payment-section" />;
+  const MockPaymentSection = ({
+    onUSDCOfferedChange,
+  }: {
+    onUSDCOfferedChange?: (offered: boolean) => void;
+  }) => {
+    mockReport = onUSDCOfferedChange;
+    return <div data-testid="payment-section" />;
+  };
   MockPaymentSection.displayName = "MockPaymentSection";
   return MockPaymentSection;
 });
@@ -117,17 +121,6 @@ function renderBill() {
   );
 }
 
-function withInstance(crypto: boolean, demoMode: boolean) {
-  setInstanceForTests(
-    parseInstanceInfo({
-      product_name: "Payverge",
-      registration_mode: "invite",
-      features: { crypto },
-      demo: { enabled: demoMode, mode: demoMode },
-    }),
-  );
-}
-
 describe("GuestBill USDC estimate", () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -137,19 +130,25 @@ describe("GuestBill USDC estimate", () => {
     });
   });
 
-  afterEach(() => resetInstanceCacheForTests());
-
-  it("hides the estimate on the public demo, which refuses crypto payments", async () => {
-    withInstance(false, true);
+  it("shows the estimate only once the venue is known to take USDC", async () => {
     renderBill();
     const total = await screen.findByTestId("total-converter");
     expect(total).toHaveAttribute("data-usdc", "off");
+
+    act(() => mockReport?.(true));
+    expect(screen.getByTestId("total-converter")).toHaveAttribute(
+      "data-usdc",
+      "on",
+    );
   });
 
-  it("keeps the estimate when the instance offers crypto", async () => {
-    withInstance(true, false);
+  it("keeps it hidden when the venue does not take USDC", async () => {
     renderBill();
-    const total = await screen.findByTestId("total-converter");
-    expect(total).toHaveAttribute("data-usdc", "on");
+    await screen.findByTestId("total-converter");
+    act(() => mockReport?.(false));
+    expect(screen.getByTestId("total-converter")).toHaveAttribute(
+      "data-usdc",
+      "off",
+    );
   });
 });

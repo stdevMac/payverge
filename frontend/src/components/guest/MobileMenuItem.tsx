@@ -116,7 +116,7 @@ export const MobileMenuItem: React.FC<MobileMenuItemProps> = ({
             className="h-24 w-24"
           />
           {getItemImages(item).length > 1 && (
-            <div className="absolute bottom-1.5 right-1.5 bg-black/70 text-white text-xs px-1.5 py-0.5 rounded-md font-medium">
+            <div className="absolute bottom-1.5 end-1.5 bg-black/70 text-white text-xs px-1.5 py-0.5 rounded-md font-medium">
               {getItemImages(item).length}
             </div>
           )}
@@ -136,7 +136,8 @@ export const MobileMenuItem: React.FC<MobileMenuItemProps> = ({
                   // the padding, so the rendered layout is byte-identical. This is
                   // the primary ordering interaction on a phone and the card around
                   // it is an inert <div>, so this button is the only way in.
-                  className="block text-start text-base font-semibold text-ink-900 line-clamp-3 leading-tight py-1 -my-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                  dir="auto"
+                  className="block text-start rtl:[text-align:right] text-base font-semibold text-ink-900 line-clamp-3 leading-tight py-1 -my-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                   onClick={(event) => {
                     event.stopPropagation();
                     onItemClick(item);
@@ -218,13 +219,13 @@ export const MobileMenuItem: React.FC<MobileMenuItemProps> = ({
                         ) : (
                           <AlertCircle className="w-2.5 h-2.5 text-rose-700" aria-hidden="true" />
                         )}
-                        <span className="text-[10px] font-medium text-rose-700 leading-none">{label}</span>
+                        <span className="whitespace-nowrap text-[10px] font-medium text-rose-700 leading-none">{label}</span>
                       </div>
                     );
                   })}
                   {item.allergens.length > 3 && (
                     <div className="flex items-center bg-rose-50 px-1.5 py-0.5 rounded border border-rose-200/70">
-                      <span className="text-[10px] font-medium text-rose-700 leading-none">
+                      <span className="whitespace-nowrap text-[10px] font-medium text-rose-700 leading-none">
                         {t("menu.moreAllergens", { count: item.allergens.length - 3 })}
                       </span>
                     </div>

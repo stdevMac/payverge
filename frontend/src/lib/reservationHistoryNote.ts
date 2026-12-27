@@ -78,3 +78,28 @@ export function formatReservationHistoryNote(
   // Unknown token — show body without prefix rather than raw token: noise.
   return body;
 }
+
+/**
+ * Who made a booking or changed it. The server stores "customer", "staff:12",
+ * "user" or a wallet for the owner, "system" for its own jobs. A value this
+ * file does not know is shown as it is.
+ */
+export function formatReservationActor(
+  raw: string | null | undefined,
+  t: HistoryNoteTranslator,
+): string {
+  const actor = (raw ?? "").trim();
+  if (/^staff:\d+$/.test(actor)) {
+    return t("actors.staff", { id: actor.slice("staff:".length) });
+  }
+  if (actor.startsWith("owner:")) return t("actors.owner");
+  const keyByActor: Record<string, string> = {
+    customer: "actors.customer",
+    user: "actors.owner",
+    web3: "actors.owner",
+    system: "actors.system",
+    demo: "actors.demo",
+  };
+  const key = keyByActor[actor.toLowerCase()];
+  return key ? t(key) : actor;
+}

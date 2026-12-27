@@ -37,6 +37,11 @@
     }
   },
   "businessPage": {
+    "socialErrors": {
+      "wrongNetwork": "Esta dirección es de {network}. Ponela en el campo de {network}.",
+      "noPage": "Este enlace no dice qué página abrir. Pegá la dirección de tu página.",
+      "invalidHandle": "{network} no admite este nombre. Revisá que no tenga espacios ni símbolos y que no sea demasiado largo."
+    },
     "status": {
       "unknown": "Estado no disponible"
     },
@@ -107,6 +112,8 @@
   "notifications": {
     "emailDescription": "Controlá qué emails recibís de Payverge",
     "ordersAndPaymentsDesc": "Recibí emails cuando se realizan pedidos o se reciben pagos",
+    "venueBriefingDesc": "Desactivalo para dejar de recibir el correo solo de este restaurante.",
+    "venueBriefingAccountOff": "Desactivado para todos tus restaurantes. Primero activá Reportes y Análisis, arriba.",
     "telegramNotConnected": "Conectá Telegram en Pagos y apps para configurar notificaciones",
     "directorDigestDesc": "Recibí un resumen diario por email con información generada por IA sobre tu negocio",
     "operationalEventsDescription": "Elegí qué flujos crean alertas y cuáles se repiten hasta que el equipo las atienda.",

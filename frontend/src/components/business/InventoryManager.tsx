@@ -2,10 +2,16 @@
 
 import { storedText } from "@/lib/storedText";
 import { getApiErrorStatus, getSafeApiErrorMessage } from "@/utils/apiError";
-import { numberForInput } from "@/lib/amountForInput";
 import { useSubTab } from "@/lib/subTabs";
 
-import React, { useCallback, useEffect, useId, useMemo, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Autocomplete, AutocompleteItem, AutocompleteSection, Button, Chip, Input, Select, SelectItem, Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@nextui-org/react";
 import { Pagination } from "@/components/ui/Pagination";
 import { NamedSwitch } from "@/components/ui/NamedSwitch";
@@ -69,6 +75,17 @@ import InventoryToolbar from "./inventory/InventoryToolbar";
 import { menuItemManualAvailable } from "./MenuBuilder/menuAvailabilityFilter";
 import QuickAdjustDrawer from "./inventory/QuickAdjustDrawer";
 import ItemDetailDrawer from "./inventory/ItemDetailDrawer";
+import {
+  ambiguousQuantityChoices,
+  inventoryCostText,
+  parseInventoryDecimal,
+} from "./inventory/inventoryDecimal";
+import {
+  blankRecipeRow,
+  type RecipeDraftRow,
+  rewriteRecipeRows,
+  sameRecipeRows,
+} from "./inventory/recipeDraft";
 import { buildReorderRows } from "./inventory/reorderList";
 import ReorderListModal from "./inventory/ReorderListModal";
 import {
@@ -97,11 +114,6 @@ interface InventoryManagerProps {
   businessId: number;
   /** Wave 4: open Menu Builder focused on a low-stock menu item. */
   onNavigateToTab?: (tab: string) => void;
-}
-
-interface RecipeDraftRow {
-  inventoryItemId: string;
-  quantityRequired: string;
 }
 
 interface FlatMenuItem {
@@ -137,6 +149,7 @@ const MOVEMENT_TYPE_KEYS = [
   "restock",
   "waste",
   "correction",
+  "opening",
   "order_consumption",
   "order_restoration",
 ] as const;
@@ -330,7 +343,7 @@ export default function InventoryManager({
   const [selectedRecipeMenuItemName, setSelectedRecipeMenuItemName] =
     useState("");
   const [recipeDraft, setRecipeDraft] = useState<RecipeDraftRow[]>([
-    { inventoryItemId: "", quantityRequired: "1" },
+    blankRecipeRow(),
   ]);
   // Set when the operator tries to switch the recipe menu-item Select while the
   // current recipe has unsaved ingredient edits. Holds the pending target id
@@ -449,7 +462,7 @@ export default function InventoryManager({
   );
 
   const recipeQuantityText = useCallback(
-    (quantity: number) => numberForInput(quantity, locale, currencyCode),
+    (quantity: number) => inventoryCostText(quantity, locale, currencyCode),
     [locale, currencyCode],
   );
 
@@ -509,6 +522,8 @@ export default function InventoryManager({
           return t("movements.types.restock");
         case "correction":
           return t("movements.types.correction");
+        case "opening":
+          return t("movements.types.opening");
         case "order_consumption":
           return t("movements.types.orderConsumption");
         case "order_restoration":
@@ -685,41 +700,21 @@ export default function InventoryManager({
   }, [items, t]);
 
   useEffect(() => {
-    if (!selectedRecipeMenuItemId) {
-      setRecipeDraft([{ inventoryItemId: "", quantityRequired: "1" }]);
-      setSelectedRecipeMenuItemName("");
-      return;
-    }
-
-    const selectedMenuItem = menuItems.find(
+    const selected = menuItems.find(
       (item) => item.id === selectedRecipeMenuItemId,
     );
-    setSelectedRecipeMenuItemName(selectedMenuItem?.name || "");
+    setSelectedRecipeMenuItemName(selected?.name || "");
+  }, [menuItems, selectedRecipeMenuItemId]);
 
-    const existing = recipeGroups.get(selectedRecipeMenuItemId) || [];
-    if (existing.length === 0) {
-      setRecipeDraft([{ inventoryItemId: "", quantityRequired: "1" }]);
-      return;
-    }
-
-    setRecipeDraft(
-      existing.map((recipe) => ({
-        inventoryItemId: String(recipe.inventory_item_id),
-        quantityRequired: recipeQuantityText(recipe.quantity_required),
-      })),
-    );
-  }, [menuItems, recipeGroups, recipeQuantityText, selectedRecipeMenuItemId]);
-
-  // The saved-recipe baseline for the currently selected menu item, derived the
-  // SAME way the restore effect above builds recipeDraft. Comparing the live
-  // draft against this tells us whether there are unsaved ingredient edits.
+  // The saved recipe of the selected menu item as editor rows. Comparing the
+  // live draft against this tells us whether there are unsaved ingredient edits.
   const recipeBaseline = useMemo<RecipeDraftRow[]>(() => {
     if (!selectedRecipeMenuItemId) {
-      return [{ inventoryItemId: "", quantityRequired: "1" }];
+      return [blankRecipeRow()];
     }
     const existing = recipeGroups.get(selectedRecipeMenuItemId) || [];
     if (existing.length === 0) {
-      return [{ inventoryItemId: "", quantityRequired: "1" }];
+      return [blankRecipeRow()];
     }
     return existing.map((recipe) => ({
       inventoryItemId: String(recipe.inventory_item_id),
@@ -727,20 +722,50 @@ export default function InventoryManager({
     }));
   }, [recipeGroups, recipeQuantityText, selectedRecipeMenuItemId]);
 
+  // The draft follows the saved recipe until someone edits it. Edited rows stay
+  // when the menu, the recipes, the language or the currency load again; only
+  // another dish or a save replaces them.
+  const shownRecipeRef = useRef({
+    menuItemId: selectedRecipeMenuItemId,
+    baseline: recipeBaseline,
+    recipeQuantityText,
+  });
+  const savedRecipeDraftRef = useRef<RecipeDraftRow[] | null>(null);
+  useEffect(() => {
+    const shown = shownRecipeRef.current;
+    const savedDraft = savedRecipeDraftRef.current;
+    shownRecipeRef.current = {
+      menuItemId: selectedRecipeMenuItemId,
+      baseline: recipeBaseline,
+      recipeQuantityText,
+    };
+    setRecipeDraft((current) => {
+      if (
+        shown.menuItemId !== selectedRecipeMenuItemId ||
+        current === savedDraft ||
+        sameRecipeRows(current, shown.baseline)
+      ) {
+        return recipeBaseline;
+      }
+      return shown.recipeQuantityText === recipeQuantityText
+        ? current
+        : rewriteRecipeRows(current, locale, currencyCode);
+    });
+  }, [
+    currencyCode,
+    locale,
+    recipeBaseline,
+    recipeQuantityText,
+    selectedRecipeMenuItemId,
+  ]);
+
   // True when the live draft diverges from the saved recipe — i.e. switching
   // menu items now would silently discard unsaved ingredient rows.
   const recipeDirty = useMemo(() => {
     if (!selectedRecipeMenuItemId) {
       return false;
     }
-    if (recipeDraft.length !== recipeBaseline.length) {
-      return true;
-    }
-    return recipeDraft.some(
-      (row, i) =>
-        row.inventoryItemId !== recipeBaseline[i].inventoryItemId ||
-        row.quantityRequired !== recipeBaseline[i].quantityRequired,
-    );
+    return !sameRecipeRows(recipeDraft, recipeBaseline);
   }, [recipeBaseline, recipeDraft, selectedRecipeMenuItemId]);
 
   // Guards the recipe menu-item Select: if the current recipe has unsaved
@@ -1091,6 +1116,13 @@ export default function InventoryManager({
       setRecipes((current) =>
         current.filter((recipe) => recipe.inventory_item_id !== itemId),
       );
+      setRecipeDraft((current) => {
+        const kept = current.filter(
+          (row) => row.inventoryItemId !== String(itemId),
+        );
+        if (kept.length === current.length) return current;
+        return kept.length > 0 ? kept : [blankRecipeRow()];
+      });
       await refreshSummary();
     } catch (err) {
       console.error("Failed to delete inventory item:", err);
@@ -1113,14 +1145,17 @@ export default function InventoryManager({
         return false;
       }
 
-      const quantity = Number(row.quantityRequired);
-      return (
-        !hasInventoryItem ||
-        !hasQuantity ||
-        !Number.isFinite(quantity) ||
-        quantity <= 0
-      );
+      const quantity = parseInventoryDecimal(row.quantityRequired);
+      return !hasInventoryItem || quantity === null || quantity <= 0;
     });
+
+    for (const row of recipeDraft) {
+      const choices = ambiguousQuantityChoices(row.quantityRequired);
+      if (choices) {
+        setError(t("errors.ambiguousQuantity", choices));
+        return;
+      }
+    }
 
     if (hasIncompleteRow) {
       setError(t("errors.completeRecipeRows"));
@@ -1130,7 +1165,7 @@ export default function InventoryManager({
     const entries = recipeDraft
       .map((row) => ({
         inventory_item_id: Number(row.inventoryItemId),
-        quantity_required: Number(row.quantityRequired),
+        quantity_required: parseInventoryDecimal(row.quantityRequired) ?? 0,
       }))
       .filter((row) => row.inventory_item_id > 0 && row.quantity_required > 0);
 
@@ -1166,6 +1201,7 @@ export default function InventoryManager({
         inventoryApi.listRecipes(businessId),
         refreshSummary(),
       ]);
+      savedRecipeDraftRef.current = recipeDraft;
       setRecipes(recipesData);
     } catch (err) {
       console.error("Failed to save recipe:", err);
@@ -1948,7 +1984,10 @@ export default function InventoryManager({
                               </Autocomplete>
                             </div>
                             <Input
-                              type="number"
+                              // Text, not number: a browser empties a number
+                              // field that holds "0,35".
+                              type="text"
+                              inputMode="decimal"
                               label={t("recipes.quantityPerSale")}
                               value={row.quantityRequired}
                               onValueChange={(v) =>
@@ -1982,7 +2021,7 @@ export default function InventoryManager({
                             onPress={() =>
                               setRecipeDraft((current) => [
                                 ...current,
-                                { inventoryItemId: "", quantityRequired: "1" },
+                                blankRecipeRow(),
                               ])
                             }
                           >

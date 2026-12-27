@@ -1,7 +1,14 @@
 /** @jest-environment jsdom */
 /** Browser Back asks about typed text instead of leaving the page. */
 import React, { useState } from "react";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 jest.mock("@/api/business", () => ({
@@ -52,6 +59,7 @@ import DetailDrawer from "../../shared/DetailDrawer";
 import QuickAdjustDrawer from "../../inventory/QuickAdjustDrawer";
 import { DriverEditorModal } from "../../delivery/drivers/DriverEditorModal";
 import { BillVoidRefundActions } from "../../BillVoidRefundActions";
+import { afterBackToClose } from "../useBackToClose";
 
 const noop = () => undefined;
 const echo = (key: string) => key;
@@ -118,9 +126,23 @@ const dialogs: Record<string, { node: (host: Host) => React.ReactNode; open?: st
 
 const goBack = () =>
   act(async () => {
+    const arrived = new Promise((resolve) =>
+      window.addEventListener("popstate", resolve, { once: true }),
+    );
     window.history.back();
-    await new Promise((resolve) => setTimeout(resolve, 60));
+    await arrived;
   });
+
+/** A closed dialog has stepped off its history entry. */
+const entryGone = () =>
+  act(() => new Promise<void>((resolve) => afterBackToClose(resolve)));
+
+// jsdom drops a step back that is still waiting when the next test adds its
+// page, and the Back press of that test is then taken for the dropped one.
+afterEach(async () => {
+  cleanup();
+  await entryGone();
+});
 
 function Page({ name }: { name: string }) {
   const [open, setOpen] = useState(true);
@@ -139,9 +161,9 @@ async function openDialog(name: string) {
     fireEvent.click((await screen.findAllByRole("button", { name: opener }))[0]);
   }
   const dialog = await screen.findByRole("dialog");
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  });
+  await waitFor(() =>
+    expect(window.history.state).toHaveProperty("payvergeModal"),
+  );
   return dialog;
 }
 
@@ -174,8 +196,9 @@ describe.each(Object.keys(dialogs))("%s", (name) => {
     const dialog = await openDialog(name);
     const address = window.location.href;
     await goBack();
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    await entryGone();
     expect(window.location.href).toBe(address);
     expect(screen.queryByRole("button", { name: /^discard/i })).toBeNull();
-    expect(dialog).toBeDefined();
   });
 });

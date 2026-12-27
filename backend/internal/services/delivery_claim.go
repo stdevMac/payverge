@@ -61,15 +61,6 @@ func (s *DeliveryService) SweepStaleDeliveryClaims(businessID uint) error {
 		}).Error
 }
 
-// clearDeliveryClaim ends the claim on an order that is being finished: nobody
-// works on it any more.
-func clearDeliveryClaim(order *database.DeliveryOrder) {
-	order.ClaimedByStaffID = nil
-	order.ClaimedByName = ""
-	order.ClaimedByRole = ""
-	order.ClaimedAt = nil
-}
-
 // ClaimDeliveryOrder atomically assigns the delivery to the acting operator.
 // Succeeds when unclaimed, already held by the caller, the claim is idle past
 // the TTL, or steal=true with CanSteal. Steal records an RBAC audit row and

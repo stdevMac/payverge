@@ -45,6 +45,7 @@ import { billUpdatedCopy } from "./billUpdatedCopy";
 import { RefundDueNotice } from "./cancelRefund";
 import { usePrintBill } from "./printers/usePrintBill";
 import { BillVoidRefundActions } from "./BillVoidRefundActions";
+import { UnsentDishes } from "./UnsentDishes";
 import { OrderLineExtras } from "./OrderTicketLines";
 import { BillRecordPayment } from "./BillRecordPayment";
 import { useBackToClose } from "./modals/useBackToClose";
@@ -76,6 +77,7 @@ import {
 } from "@/lib/billBundleGrouping";
 import { displayBillHistoryActor } from "@/lib/billHistoryActor";
 import { moneyHistoryCopy } from "@/lib/billMoneyHistory";
+import { operatorBillDisplayNumber } from "@/lib/operatorBillNumber";
 
 interface BillDetailsModalProps {
   isOpen: boolean;
@@ -445,6 +447,8 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
   const { isStaffUser } = useAuth();
   const { permissions: staffPermissions } = useStaffPermissionsContext();
   const canPrint = !isStaffUser || hasPerm(staffPermissions, "print:bill");
+  const canSendToKitchen =
+    !isStaffUser || hasPerm(staffPermissions, "orders:create");
   const loadedWaitingOrderIds = useWaitingOrderIds(
     businessId,
     bill,
@@ -844,6 +848,7 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
                   <h2 className="text-lg font-semibold text-ink-950">
                     <OperatorBillNumber
                       id={bill.bill.id}
+                      display_number={bill.bill.display_number}
                       bill_number={bill.bill.bill_number}
                       label={tString("billNumber")}
                       copyLabel={tString("copyBillNumber")}
@@ -880,7 +885,7 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
 
         <ModalBody
           role="region"
-          aria-label={bill.bill.bill_number}
+          aria-label={`${tString("billNumber")} #${operatorBillDisplayNumber(bill.bill)}`}
           tabIndex={0}
           className="space-y-4 bg-gradient-to-br from-white via-warm-50/45 to-brand/5"
         >
@@ -994,7 +999,10 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
                     data-testid="bill-discount-band"
                   >
                     {discountItems.map((discount: BillItem, index: number) => {
-                      const orderId = discount.order_id ?? discount.orderId;
+                      const orderNumber =
+                        bill.order_numbers?.[
+                          String(discount.order_id ?? discount.orderId)
+                        ];
                       return (
                         <div
                           key={discount.id || `discount-${index}`}
@@ -1005,11 +1013,11 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
                             <span className="block truncate">
                               {discount.name || tString("discountLabel")}
                             </span>
-                            {orderId ? (
+                            {orderNumber ? (
                               <span className="block text-xs text-emerald-800/80">
                                 {tString("discountOrderAttribution").replace(
                                   "{orderId}",
-                                  String(orderId),
+                                  orderNumber,
                                 )}
                               </span>
                             ) : null}
@@ -1036,12 +1044,23 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
                   currentItems={billItems}
                   onItemsChanged={onBillUpdated}
                   waitingOrderIds={waitingOrderIds ?? loadedWaitingOrderIds}
+                  orderNumbers={bill.order_numbers}
                   tString={tString}
                   currency={currency}
                   locale={locale}
                   onAddDishes={addDishes}
                 />
               </div>
+            )}
+
+            {addDishes && canSendToKitchen && !isEditing && (
+              <UnsentDishes
+                businessId={businessId}
+                billId={bill.bill.id}
+                items={billItems}
+                tString={tString}
+                onSent={onBillUpdated}
+              />
             )}
 
             {/* The way to order more: it reaches the kitchen and this bill. */}
@@ -1189,7 +1208,7 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
           {billId != null && (isPayableBill || settledStepOpen || hasConfirmedPayments) ? (
             <BillRecordPayment
               billId={billId}
-              billNumber={bill.bill.bill_number}
+              billNumber={operatorBillDisplayNumber(bill.bill)}
               locationLabel={locationLabel}
               openRequest={recordPaymentRequest}
               share={sharePayment}

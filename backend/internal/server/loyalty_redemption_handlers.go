@@ -20,9 +20,6 @@ import (
 
 type redeemPointsRequest struct {
 	Points int `json:"points" binding:"required,min=1"`
-	// RefusedQuoteIDs are USDC quotes this guest turned down in their wallet.
-	// Naming one only skips the wait for a payment that will not come.
-	RefusedQuoteIDs []uint `json:"refused_quote_ids" binding:"max=50"`
 }
 
 // enqueueLoyaltyPaidReceipt handles the unusual paid transition where an
@@ -103,9 +100,9 @@ func RedeemLoyaltyPoints(c *gin.Context) {
 		return
 	}
 
-	guest := loyalty.GuestPayments{RefusedQuoteIDs: req.RefusedQuoteIDs}
+	var guest *string
 	if sessionID, ok := guestsession.FromRequest(c); ok {
-		guest.Session = guestsession.FingerprintPtr(sessionID)
+		guest = guestsession.FingerprintPtr(sessionID)
 	}
 	discountCents, pointsDeducted, remainingPoints, err := loyalty.RedeemPointsForGuest(db, customerID, bill.ID, table.BusinessID, req.Points, guest)
 	if err != nil {
@@ -286,7 +283,7 @@ func GetLoyaltyPointsEarned(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{
-		"points_earned": visit.PointsEarned,
+		"points_earned": max(int64(visit.PointsEarned)-visit.ReversedPoints, 0),
 		"total_points":  connection.LoyaltyPoints,
 	})
 }

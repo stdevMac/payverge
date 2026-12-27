@@ -58,7 +58,8 @@
     "claimExpiresIn": "La asignación vence en {time}",
     "claimExpiredChip": "Asignación vencida",
     "pickUpToReplyIdle": "Tomá este chat para responder.",
-    "conversationClosed": "Esta conversación está cerrada."
+    "conversationClosed": "Esta conversación está cerrada.",
+    "pickUpToReply": "Atendé esta conversación para responder"
   },
   "visibility": {
     "subtitle": "Elegí dónde está activo el Mozo IA.",

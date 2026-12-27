@@ -58,6 +58,16 @@ describe("coverageApi", () => {
     expect(res.status).toBe("accepted");
   });
 
+  it("says that a double booking was seen", async () => {
+    mockPost.mockResolvedValue({ data: { data: { id: 5 } } });
+    await coverageApi.claim("42", 10, true);
+    await coverageApi.acceptSwap("42", 5, true);
+    expect(mockPost.mock.calls).toEqual([
+      ["/inside/businesses/42/shifts/10/claim", { allow_overlap: true }],
+      ["/inside/businesses/42/swaps/5/accept", { allow_overlap: true }],
+    ]);
+  });
+
   it("decides a swap with the kind discriminator", async () => {
     mockPost.mockResolvedValue({ data: { data: { id: 1, status: "approved" } } });
     await coverageApi.decide("42", 1, { kind: "swap", decision: "approve" });

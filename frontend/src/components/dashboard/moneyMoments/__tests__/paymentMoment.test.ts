@@ -3,15 +3,15 @@ import { parsePaymentEvent, formatMethodLabel } from "../paymentMoment";
 describe("parsePaymentEvent", () => {
   it("parses a valid payment payload (amount in dollars)", () => {
     expect(
-      parsePaymentEvent({ bill_id: 7, amount: 12.5, method: "crypto" }),
-    ).toEqual({ amount: 12.5, method: "crypto", billId: 7 });
+      parsePaymentEvent({ bill_id: 321, display_number: 7, amount: 12.5, method: "crypto" }),
+    ).toEqual({ amount: 12.5, method: "crypto", billNumber: 7 });
   });
 
-  it("treats a missing bill id as null but still celebrates", () => {
+  it("treats a missing bill number as null but still celebrates", () => {
     expect(parsePaymentEvent({ amount: 4, method: "card" })).toEqual({
       amount: 4,
       method: "card",
-      billId: null,
+      billNumber: null,
     });
   });
 
@@ -28,7 +28,7 @@ describe("parsePaymentEvent", () => {
     expect(parsePaymentEvent({ amount: 9 })).toEqual({
       amount: 9,
       method: "",
-      billId: null,
+      billNumber: null,
     });
   });
 });

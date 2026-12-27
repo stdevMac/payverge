@@ -1,5 +1,6 @@
 import {
   getApiErrorCode,
+  getApiErrorData,
   getApiErrorMessage,
   getApiErrorStatus,
   isApiNetworkError,
@@ -18,13 +19,21 @@ export interface GuestPaymentErrorPresentation {
 }
 
 const RATE_LIMITED = "rate_limited";
+const USDC_IN_PROGRESS = "usdc_payment_in_progress";
+
+function guestPaymentErrorCode(err: unknown): string | undefined {
+  const code = getApiErrorCode(err);
+  if (code === "online_checkout_in_progress") {
+    const data = getApiErrorData(err) as { params?: { payment?: unknown } };
+    return data?.params?.payment === "usdc" ? USDC_IN_PROGRESS : code;
+  }
+  // Rate limiters answer 429 without a code.
+  return code ?? (getApiErrorStatus(err) === 429 ? RATE_LIMITED : undefined);
+}
 
 export function guestPaymentErrorInfo(err: unknown): GuestPaymentErrorInfo {
   return {
-    // Rate limiters answer 429 without a code.
-    code:
-      getApiErrorCode(err) ??
-      (getApiErrorStatus(err) === 429 ? RATE_LIMITED : undefined),
+    code: guestPaymentErrorCode(err),
     message: getApiErrorMessage(err),
     isNetwork: isApiNetworkError(err),
   };
@@ -41,6 +50,8 @@ const CODE_TO_KEY: Record<string, string> = {
   split_share_conflict: "payment.errors.splitShareConflict",
   split_not_open: "payment.errors.splitNotOpen",
   plugin_unavailable: "payment.errors.pluginUnavailable",
+  // Staff are about to void or merge the bill (see money-flow.md).
+  crypto_payments_paused: "payment.errors.pluginUnavailable",
   // A server administrator suspended or closed the venue.
   business_unavailable: "menu.orderingDisabled",
   crypto_quote_expired: "payment.errors.cryptoQuoteExpired",
@@ -67,6 +78,8 @@ const CODE_TO_KEY: Record<string, string> = {
   payment_request_pending: "bill.cashierRequestSentNote",
   // Another guest has an online checkout open; nobody was notified.
   online_checkout_in_progress: "payment.errors.onlineCheckoutInProgress",
+  // The same when it is a USDC payment, which holds the bill for longer.
+  [USDC_IN_PROGRESS]: "payment.errors.usdcPaymentInProgress",
   idempotency_conflict: "payment.errors.idempotencyConflict",
   // Legacy generic conflict still used by some handlers
   CONFLICT: "payment.errors.billNotPayable",

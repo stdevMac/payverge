@@ -8,12 +8,14 @@ import React, {
 } from "react";
 import Link from "next/link";
 import { Button } from "@nextui-org/react";
-import { useSimpleLocale } from "@/i18n/OperatorLocaleProvider";
+import { usePageChromeLocale } from "@/i18n/useChromeLocale";
 import {
   loadCookieConsentCopy,
   type CookieBannerCopy,
 } from "@/i18n/cookieConsentCopy";
 import { usePathname } from "next/navigation";
+import { useInstance } from "@/hooks/useInstance";
+import { siteNameOf } from "@/lib/instance/instanceInfo";
 import { isAccountPath, isGuestChromePath } from "@/utils/guestChromePath";
 import { useCookieConsent } from "@/contexts/CookieConsentContext";
 
@@ -29,12 +31,18 @@ const SLIM_BUTTON_CLASS =
 // made a choice (consent === null) AND after the client hydration read
 // (`ready`) so it never flashes onto the SSR HTML.
 //
-// Copy: guest surfaces (/t/, /b/, /scan) use the 21-locale cookie-consent
-// catalogs (NEW-3); marketing/operator keep the operator locale. Essential
+// Copy: diner pages use the 21-locale cookie-consent catalogs (NEW-3) in the
+// language of the page; the rest keeps the operator locale. Essential
 // cookies are always-on; analytics/marketing are opt-in. The banner stays
 // hidden until that copy has loaded.
-export function CookieConsent() {
-  const { locale } = useSimpleLocale();
+export function CookieConsent({
+  requestLocale,
+}: {
+  /** The language the server resolved for this request. */
+  requestLocale?: string | null;
+}) {
+  const locale = usePageChromeLocale(requestLocale);
+  const siteName = siteNameOf(useInstance().instance);
   const pathname = usePathname();
   const startsCompact = isGuestChromePath(pathname) || isAccountPath(pathname);
   const {
@@ -58,13 +66,13 @@ export function CookieConsent() {
     // locales resolve on the next microtask), so navigation never flickers
     // the banner. Only the very first load gates visibility.
     let cancelled = false;
-    void loadCookieConsentCopy(locale, pathname ?? undefined).then((result) => {
+    void loadCookieConsentCopy(locale).then((result) => {
       if (!cancelled) setCopy(result.copy);
     });
     return () => {
       cancelled = true;
     };
-  }, [locale, pathname]);
+  }, [locale]);
 
   // A modal that owns the bottom of the screen (the guest cart sheet) can ask
   // the banner to step aside while it is open: the banner would otherwise
@@ -210,7 +218,8 @@ export function CookieConsent() {
     if (!copy) return key;
     const map: Record<string, string> = {
       "banner.title": copy.title,
-      "banner.description": copy.description,
+      // The catalogs name the product; the visitor knows the site.
+      "banner.description": copy.description.replace("Payverge", () => siteName),
       "banner.shortDescription": copy.shortDescription,
       "banner.acceptAll": copy.acceptAll,
       "banner.declineAll": copy.declineAll,

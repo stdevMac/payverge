@@ -53,6 +53,7 @@ func TestBillRefundDueCents(t *testing.T) {
 
 	t.Run("a called-off delivery", func(t *testing.T) {
 		_, bill, delivery := deliveryBill(t)
+		sameLineIDs(t, delivery)
 		require.NoError(t, db.Model(bill).Updates(map[string]interface{}{"paid_amount": 4800, "status": BillStatusPaid}).Error)
 		require.Zero(t, refundDue(t, bill.ID))
 		require.NoError(t, db.Model(delivery).Update("status", DeliveryStatusFailed).Error)

@@ -69,6 +69,7 @@ import InvoicesTab from "./InvoicesTab";
 import ReportsTab from "./ReportsTab";
 import OutstandingTab from "./OutstandingTab";
 import { attentionTotal } from "@/lib/fiscalAttention";
+import { receiptBillNumber } from "@/lib/operatorBillNumber";
 
 /** Recent-activity window — full tables are server-paginated in sub-tabs. */
 const ACTIVITY_PAGE_SIZE = 10;
@@ -533,7 +534,7 @@ export function AccountingTab({
         id: `invoice-${receipt.id}`,
         kind,
         title: t(titleKey),
-        detail: `#${receipt.bill_id}${receipt.receipt_number ? ` · ${receipt.receipt_number}` : ""}`,
+        detail: `#${receiptBillNumber(receipt)}${receipt.receipt_number ? ` · ${receipt.receipt_number}` : ""}`,
         occurredAt:
           receipt.issued_at || receipt.updated_at || receipt.created_at,
       });

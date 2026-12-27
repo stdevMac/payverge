@@ -22,6 +22,12 @@ describe("guestCancelConflictKey (#528)", () => {
     ).toBe("orders.alreadyCancelled");
   });
 
+  it("does not call an order cancelled that stays for a USDC payment", () => {
+    expect(guestCancelConflictKey(409, "online_checkout_in_progress")).toBe(
+      "payment.errors.usdcPaymentInProgress",
+    );
+  });
+
   it("maps generic 409 to alreadyCancelled (legacy)", () => {
     expect(guestCancelConflictKey(409, undefined, "conflict")).toBe("orders.alreadyCancelled");
   });

@@ -40,6 +40,14 @@ func deliveryBill(t *testing.T) (*Business, *Bill, *DeliveryOrder) {
 	return biz, bill, addTestDelivery(t, bill, &order.ID, 500, 300)
 }
 
+// sameLineIDs gives the order of deliveryBill the id of its line on the bill, as
+// guest checkout does.
+func sameLineIDs(t *testing.T, delivery *DeliveryOrder) {
+	t.Helper()
+	require.NoError(t, db.Model(&Order{}).Where("id = ?", *delivery.OrderID).
+		Update("items", gorm.Expr("REPLACE(items, 'o1', ?)", "11111111-1111-4111-8111-111111111111")).Error)
+}
+
 func requireStoredTotal(t *testing.T, billID uint, want int64) Bill {
 	t.Helper()
 	var stored Bill
@@ -168,6 +176,7 @@ func TestSettlingRefundedDeliveryBill(t *testing.T) {
 	})
 	t.Run("called off", func(t *testing.T) {
 		_, bill, delivery := deliveryBill(t)
+		sameLineIDs(t, delivery)
 		require.NoError(t, db.Model(delivery).Update("status", DeliveryStatusCancelled).Error)
 		require.Zero(t, settle(t, bill, 4800, 0))
 	})

@@ -147,6 +147,43 @@ func TestDashboardSummaryIncludesOpenChecksAndKitchenTickets(t *testing.T) {
 	assert.EqualValues(t, 1, response.Data.Today.OrderCount, "today's orders must count kitchen tickets, not paid bills")
 }
 
+func TestDashboardSummaryDoesNotCallAPartPaidBillClosed(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	setupAccountingHandlerDB(t)
+	business := createAccountingHandlerBusiness(t, "0xClosedToday")
+	now := time.Now().UTC()
+	for i, status := range []database.BillStatus{database.BillStatusPartial, database.BillStatusPaid} {
+		bill := &database.Bill{
+			BusinessID: business.ID, BillNumber: fmt.Sprintf("CLOSED-TODAY-%d", i), TotalAmount: 2500, PaidAmount: 1000,
+			Status: status, SettlementAddr: "settle", TippingAddr: "tip", CreatedAt: now, UpdatedAt: now,
+		}
+		if status == database.BillStatusPaid {
+			bill.PaidAmount, bill.SettledAt, bill.ClosedAt = 2500, &now, &now
+		}
+		require.NoError(t, database.GetDB().Create(bill).Error)
+		require.NoError(t, database.GetDB().Create(&database.Payment{
+			BillID: bill.ID, Amount: bill.PaidAmount, TxHash: fmt.Sprintf("closed-today-%d", i),
+			Status: database.PaymentStatusConfirmed, PaymentMethod: "stripe", ConfirmedAt: &now,
+		}).Error)
+	}
+
+	router := newOwnerAnalyticsTestRouter("0xClosedToday")
+	router.GET("/inside/businesses/:id/analytics/dashboard", NewAnalyticsHandler(database.GetDBWrapper()).GetDashboardSummary)
+	w := performAccountingRequest(t, router, http.MethodGet, fmt.Sprintf("/inside/businesses/%d/analytics/dashboard", business.ID), nil)
+	require.Equal(t, http.StatusOK, w.Code)
+	var response struct {
+		Data struct {
+			Today struct {
+				Bills       int `json:"bills"`
+				ClosedBills int `json:"closed_bills"`
+			} `json:"today"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &response))
+	assert.Equal(t, 2, response.Data.Today.Bills, "bills that took money today")
+	assert.Equal(t, 1, response.Data.Today.ClosedBills)
+}
+
 // 2026-08-20 still-broken start state: live checks/tickets were opened days ago
 // so the first-pass created_at=today window still reported $0 / 0 orders.
 func TestDashboardSummaryIncludesOlderLiveFloorNotJustCreatedToday(t *testing.T) {
@@ -711,6 +748,33 @@ func TestAnalyticsBuildTodayByStaffNetsTodayRefundOfPriorPayment(t *testing.T) {
 	assert.Equal(t, int64(1), stats["bills_paid"])
 	// $100 recognized today minus the $40 refunded today = $60 net.
 	assert.InDelta(t, 60.0, stats["revenue_from_paid"], 0.01)
+	assert.InDelta(t, 5.0, stats["tips_from_paid"], 0.01)
+}
+
+// A part that the provider sent back today of a payment from yesterday lowers
+// today, not the day of the sale.
+func TestAnalyticsBuildTodayByStaffCountsProviderRefundsToday(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	setupAccountingHandlerDB(t)
+	business := createAccountingHandlerBusiness(t, "0xStaffProviderRefundOwner")
+	staff := createAccountingRoleStaff(t, business.ID, database.StaffRoleManager)
+	now := time.Date(2026, time.May, 12, 14, 0, 0, 0, time.UTC)
+	closedAt := now.Add(-time.Hour)
+	bill := createAnalyticsHandlerClosedStaffBill(t, business.ID, staff.ID, "STAFF-PROVIDER-REFUND", 14000, 13000, 500, database.BillStatusPaid, now.AddDate(0, 0, -1), closedAt)
+	pay := func(hash string, left, refunded, tip int64, at time.Time) uint {
+		payment := database.Payment{BillID: bill.ID, PayerAddr: "guest", Amount: left, TipAmount: tip, ProviderRefundedCents: refunded,
+			TxHash: hash, Status: database.PaymentStatusConfirmed, PaymentMethod: "plugin", ConfirmedAt: &at, CreatedAt: at, UpdatedAt: at}
+		require.NoError(t, database.GetDB().Create(&payment).Error)
+		return payment.ID
+	}
+	pay("plugin_staff_today", 10000, 0, 500, closedAt)
+	yesterday := pay("plugin_staff_yesterday", 3000, 1000, 0, now.AddDate(0, 0, -1))
+	require.NoError(t, database.GetDB().Create(&database.PaymentAdjustment{BusinessID: business.ID, BillID: bill.ID, PaymentID: yesterday,
+		Kind: database.PaymentAdjustmentRefund, AmountCents: -1000, OccurredAt: closedAt}).Error)
+
+	stats, err := NewAnalyticsHandler(database.GetDBWrapper()).buildTodayByStaff(business, staff.ID, now)
+	require.NoError(t, err)
+	assert.InDelta(t, 90.0, stats["revenue_from_paid"], 0.01)
 	assert.InDelta(t, 5.0, stats["tips_from_paid"], 0.01)
 }
 

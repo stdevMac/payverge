@@ -6,6 +6,7 @@
   "AUTH_SESSION_UNKNOWN": "Denne session er ikke længere aktiv. Log ind igen.",
   "AUTH_FORBIDDEN": "Du har ikke adgang til denne handling.",
   "DEMO_MODE_FORBIDDEN": "Denne handling er slået fra i den offentlige demo. Installer din egen Payverge for at bruge den; demoen nulstilles hver nat.",
+  "DEMO_MODE_RATE_LIMITED": "Den offentlige demo begrænser, hvor hurtigt én besøgende kan foretage ændringer. Vent et minut, og prøv igen.",
   "AUTH_NOT_ADMIN": "Administratoradgang er påkrævet.",
   "AUTH_INSUFFICIENT_ROLE": "Din rolle tillader ikke denne handling.",
   "AUTH_INVALID_CREDENTIALS": "Ugyldig e-mail eller adgangskode.",
@@ -34,6 +35,8 @@
   "delivery_requires_zone_or_partner": "Aktivér mindst én aktiv zone eller et eksternt partnerlink for denne opfyldelsesform.",
   "delivery_zone_priority_invalid": "Zoneprioritet skal være 1 eller højere.",
   "delivery_zone_priority_duplicate": "To aktive zoner deler samme prioritet. Giv hver zone en unik prioritet.",
+  "delivery_zone_removed": "En zone, du ændrede, blev slettet i et andet vindue. Fjern den også her, eller genindlæs siden.",
+  "partner_links_too_many": "Et partnerlink blev tilføjet i et andet vindue, og der kan højst være 5. Fjern et her, eller genindlæs siden.",
   "delivery_zone_estimated_time_invalid": "Zonens estimerede leveringstid skal være større end nul.",
   "delivery_hours_invalid": "Leveringstider skal bruge 24-timers HH:MM-format.",
   "PAYMENT_FAILED": "Betalingen kunne ikke gennemføres. Prøv igen.",
@@ -86,5 +89,10 @@
   "image_dimensions_too_large": "Billedet har for mange pixels. Brug et på højst {max_side} pixels pr. side og {max_megapixels} megapixels.",
   "STAFF_ROLE_EXCEEDS_ACCESS": "Denne rolle har tilladelser, som du ikke har. Bed ejeren om at gøre det.",
   "manager_required": "Bed en leder om at fjerne dette",
+  "online_checkout_in_progress": "En gæst er ved at betale denne regning online. Vent på den betaling, eller prøv igen om et par minutter. En USDC-betaling kan tage op til en halv time.",
+  "delivery_moved": "Regningen for denne levering blev flyttet til et andet bord i samme øjeblik. Intet blev ændret. Prøv igen.",
+  "pin_not_set": "Vælg først din egen PIN-kode",
+  "owner_required": "Kun ejeren kan gøre dette",
+  "own_request": "Ejeren eller en anden leder skal godkende dette",
   "order_bill_not_open": "Regningen er allerede betalt eller lukket. Annuller denne ordre, og opret den på en ny regning."
 }

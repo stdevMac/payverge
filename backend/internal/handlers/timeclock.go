@@ -92,7 +92,7 @@ func toTimeEntryDTOs(entries []database.TimeEntry) []timeEntryDTO {
 }
 
 // clockInDTO is the optional POST /me/clock-in body; shift_id ties the punch to
-// a scheduled shift (best-effort, stored as-is).
+// a scheduled shift of the venue.
 type clockInDTO struct {
 	ShiftID *uint `json:"shift_id"`
 }
@@ -116,6 +116,10 @@ func (h *TimeclockHandler) ClockIn(c *gin.Context) {
 	if err != nil {
 		if errors.Is(err, database.ErrAlreadyClockedIn) {
 			server.RespondWithError(c, http.StatusConflict, server.ErrCodeConflict, "You are already clocked in")
+			return
+		}
+		if errors.Is(err, database.ErrShiftNotFound) {
+			server.RespondWithError(c, http.StatusNotFound, server.ErrCodeNotFound, "Shift not found")
 			return
 		}
 		server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Failed to clock in")
@@ -297,9 +301,12 @@ func (h *TimeclockHandler) ListTimesheets(c *gin.Context) {
 	})
 }
 
+const ownHoursMessage = "The owner or another manager approves your own hours"
+
 // ApproveTimesheet approves a pending_review entry (timeclock:manage). A
 // non-pending entry is a 409 (illegal transition); a cross-tenant/unknown entry
-// is a 404. The approver is the caller's own staff_id.
+// is a 404. The approver is the caller's own staff_id, never the person who
+// worked the hours.
 func (h *TimeclockHandler) ApproveTimesheet(c *gin.Context) {
 	businessID, ok := parseBusinessID(c)
 	if !ok {
@@ -312,6 +319,8 @@ func (h *TimeclockHandler) ApproveTimesheet(c *gin.Context) {
 	entry, err := h.db.ApproveTimeEntry(businessID, entryID, c.GetUint("staff_id"))
 	if err != nil {
 		switch {
+		case errors.Is(err, database.ErrOwnRequest):
+			respondOwnRequest(c, ownHoursMessage)
 		case errors.Is(err, database.ErrTimeEntryNotFound):
 			server.RespondWithError(c, http.StatusNotFound, server.ErrCodeNotFound, "Time entry not found")
 		case errors.Is(err, database.ErrTimeEntryNotPendingReview):
@@ -397,6 +406,8 @@ func (h *TimeclockHandler) EditTimesheet(c *gin.Context) {
 	entry, err := h.db.EditTimeEntry(businessID, entryID, c.GetUint("staff_id"), in.ClockInAt, in.ClockOutAt, in.BreakMinutes, in.Note)
 	if err != nil {
 		switch {
+		case errors.Is(err, database.ErrOwnRequest):
+			respondOwnRequest(c, ownHoursMessage)
 		case errors.Is(err, database.ErrTimeEntryNotFound):
 			server.RespondWithError(c, http.StatusNotFound, server.ErrCodeNotFound, "Time entry not found")
 		case errors.Is(err, database.ErrTimeEntryNotEditable):
@@ -451,6 +462,10 @@ func (h *TimeclockHandler) CreateManualEntry(c *gin.Context) {
 		server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "clock_in_at and clock_out_at are required")
 		return
 	}
+	if in.StaffID == callerStaffID(c) {
+		respondOwnRequest(c, ownHoursMessage)
+		return
+	}
 	entry, err := h.db.CreateManualEntry(businessID, in.StaffID, in.ShiftID, in.ClockInAt, in.ClockOutAt, in.BreakMinutes, in.Note)
 	if err != nil {
 		switch {
@@ -464,6 +479,8 @@ func (h *TimeclockHandler) CreateManualEntry(c *gin.Context) {
 			server.RespondWithError(c, http.StatusBadRequest, server.ErrCodeInvalidInput, "Break cannot exceed time worked")
 		case errors.Is(err, database.ErrStaffNotFound):
 			server.RespondWithError(c, http.StatusNotFound, server.ErrCodeNotFound, "Staff member not found")
+		case errors.Is(err, database.ErrShiftNotFound):
+			server.RespondWithError(c, http.StatusNotFound, server.ErrCodeNotFound, "Shift not found")
 		case errors.Is(err, database.ErrTimeEntryOpenPunchBlocksManual):
 			server.RespondWithError(c, http.StatusConflict, server.ErrCodeTimeEntryOpenPunch, "Staff is still clocked in; clock out before filing a manual entry")
 		case errors.Is(err, database.ErrTimeEntryOverlap):

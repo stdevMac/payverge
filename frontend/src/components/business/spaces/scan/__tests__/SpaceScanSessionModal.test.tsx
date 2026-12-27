@@ -8,6 +8,11 @@ const mockGet = jest.fn();
 const mockCancel = jest.fn();
 const mockRetry = jest.fn();
 
+jest.mock("@/config/publicConfig", () => ({
+  ...jest.requireActual("@/config/publicConfig"),
+  getSiteUrl: () => "https://eat.example.com",
+}));
+
 jest.mock("@/api/spaces", () => {
   const actual = jest.requireActual("@/api/spaces");
   return {
@@ -103,7 +108,7 @@ describe("SpaceScanSessionModal", () => {
       "waiting_for_phone",
     );
     expect(screen.getByTestId("space-scan-url").textContent).toContain(
-      "/space-scan/tok_test_token_value_long",
+      "https://eat.example.com/space-scan/tok_test_token_value_long",
     );
   });
 

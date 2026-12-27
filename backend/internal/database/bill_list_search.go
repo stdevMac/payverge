@@ -30,10 +30,9 @@ func applyBillSearch(query *gorm.DB, businessID uint, raw string) *gorm.DB {
 	conditions := []string{"LOWER(COALESCE(bills.bill_number, '')) LIKE ? ESCAPE '\\'"}
 	args := []interface{}{anywhere}
 
-	// The dashboard shows the id as the bill's number.
-	if id, err := strconv.ParseUint(search, 10, 31); err == nil {
-		conditions = append(conditions, "bills.id = ?")
-		args = append(args, id)
+	if number, err := strconv.ParseInt(search, 10, 64); err == nil {
+		conditions = append(conditions, "bills.display_number = ?")
+		args = append(args, number)
 	}
 
 	places, err := billSearchPlaces(businessID, search)

@@ -280,7 +280,7 @@ func TestAddMenuCategory_ReturnsMutatedCategoryAndVersion(t *testing.T) {
 	assert.Equal(t, "Desserts", resp.Category.Name)
 	assert.NotEmpty(t, resp.Category.ID, "created category must carry a server-assigned ID")
 	require.Len(t, resp.Category.Items, 1)
-	assert.Equal(t, []string{"treenuts"}, resp.Category.Items[0].Allergens)
+	assert.Equal(t, []string{"treenuts", "peanut"}, resp.Category.Items[0].Allergens, "nuts can mean both")
 	assert.Equal(t, []string{"dairy-free"}, resp.Category.Items[0].DietaryTags)
 	assert.Equal(t, 1, resp.Sanitization.DroppedAllergens)
 	assert.Equal(t, 1, resp.Sanitization.DroppedDietaryTags)

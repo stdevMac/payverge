@@ -36,6 +36,14 @@ import {
   arePartnerLinksComplete,
   MAX_PARTNER_LINKS,
 } from "./ExternalPartnerLinksEditor";
+import { partnerLinksBase } from "@/lib/partnerLinksBase";
+import {
+  addFailedSave,
+  adoptCreatedZones,
+  mergeZonesEditedWhileSaving,
+  zoneChanges,
+  zoneForServer,
+} from "./delivery/settingsChanges";
 import { PartnersSection } from "./delivery/PartnersSection";
 import { DELIVERY_PROVIDER_CATALOG } from "@/constants/providerCatalog";
 import { CustomerNoteSection } from "./delivery/CustomerNoteSection";
@@ -110,11 +118,14 @@ function filterInFlightDeliveries(
  * made in another one. Never delivery_enabled, which the on/off control saves.
  * Extracted so tests can import and exercise it directly rather than
  * duplicating the logic.
+ *
+ * `failed` is what saves that failed have sent: they may have arrived, so the
+ * same fields go along again.
  */
 export function buildDeliverySettingsPayload(
   settings: DeliverySettingsDto,
   saved?: DeliverySettingsDto | null,
-  resend: readonly string[] = [],
+  failed: UpdateDeliverySettingsInput = {},
 ): UpdateDeliverySettingsInput {
   // Strip read-only DTO fields so the update payload carries only settings.
   const {
@@ -129,23 +140,29 @@ export function buildDeliverySettingsPayload(
     zones,
     ...editableSettings
   }: Partial<DeliverySettingsDto> = saved
-    ? changedFields(settings, saved, resend)
+    ? changedFields(settings, saved, Object.keys(failed))
     : settings;
   const payload: UpdateDeliverySettingsInput = { ...editableSettings };
-  // Each flag follows from its list, so it goes along only with that list.
-  if (zones) {
-    // L3-38: _client_key is a client-only expansion identity — strip it here
-    // so it never reaches the wire.
-    payload.zones = zones.map(({ id, _client_key: _clientKey, ...zone }) =>
-      id != null && id > 0 ? { id, ...zone } : zone,
-    );
+  // Zones and partner links go as changes to what was loaded: the server keeps
+  // those added in another window, and sets the two delivery kinds itself.
+  if (zones && saved) {
+    Object.assign(payload, zoneChanges(zones, saved.zones, failed.zones));
+  } else if (zones) {
+    payload.zones = zones.map(zoneForServer);
     payload.in_house_delivery_enabled =
       settings.delivery_enabled && zones.some((z) => z.is_active);
   }
   if (editableSettings.external_partner_links) {
-    payload.third_party_enabled =
-      settings.delivery_enabled &&
-      editableSettings.external_partner_links.length > 0;
+    if (saved) {
+      payload.external_partner_links_base = partnerLinksBase(
+        saved.external_partner_links,
+        failed.external_partner_links,
+      );
+    } else {
+      payload.third_party_enabled =
+        settings.delivery_enabled &&
+        editableSettings.external_partner_links.length > 0;
+    }
   }
   // DEL-OP-2: the GET DTO carries the RESOLVED payment mode — the backend maps
   // a stored 'online' preference to 'cash_on_delivery' whenever online payments
@@ -167,16 +184,9 @@ export function mergeSavedDeliverySettings(
 ): DeliverySettingsDto {
   const next = keepNewerEdits(sent, current, saved);
   if (next.zones === saved.zones) return next;
-  // Zones edited while saving: a zone that was new has its real id now, and
-  // sending it without one again would create a second zone.
-  const savedIds = new Map(saved.zones.map((z) => [z._client_key, z.id]));
   return {
     ...next,
-    zones: next.zones.map((z) =>
-      z.id != null && z.id > 0
-        ? z
-        : { ...z, id: savedIds.get(z._client_key) ?? z.id },
-    ),
+    zones: mergeZonesEditedWhileSaving(sent.zones, next.zones, saved.zones),
   };
 }
 
@@ -240,8 +250,8 @@ export default function DeliverySettings({
   // "I touched a field" flag) so reverting an edit clears dirty.
   const { dirty: hasChanges, markClean } = useDirtyForm(settings);
   const savedSettingsRef = useRef<DeliverySettingsDto | null>(null);
-  // Fields of a failed save, sent again with the next one.
-  const resendRef = useRef<string[]>([]);
+  // What failed saves have sent, for the next one.
+  const failedRef = useRef<UpdateDeliverySettingsInput>({});
 
   // H2a: prompt before leaving (tab close / reload / in-app tab switch) while
   // there are unsaved delivery-settings edits.
@@ -288,7 +298,7 @@ export default function DeliverySettings({
       setSettings(next);
       markClean(next);
       savedSettingsRef.current = next;
-      resendRef.current = [];
+      failedRef.current = {};
       setLoadError(false);
       onStatusChangeRef.current?.(next.delivery_enabled);
     } catch (err) {
@@ -349,31 +359,50 @@ export default function DeliverySettings({
       return;
     }
     setShowLinkErrors(false);
-    const payload = buildDeliverySettingsPayload(
-      settings,
-      savedSettingsRef.current,
-      resendRef.current,
-    );
+    let payload: UpdateDeliverySettingsInput = {};
     try {
       setIsSaving(true);
+      let sent = settings;
+      const failed = failedRef.current;
+      if (failed.zones?.some((z) => !z.id) && savedSettingsRef.current) {
+        // A failed save may have created its new zones all the same. Take over
+        // their ids, or they would be created again.
+        const stored = await deliveryApi.getDeliverySettings(businessId);
+        const adopted = adoptCreatedZones(
+          settings.zones,
+          savedSettingsRef.current.zones,
+          failed.zones,
+          stored.zones || [],
+        );
+        sent = { ...settings, zones: adopted.zones };
+        savedSettingsRef.current = {
+          ...savedSettingsRef.current,
+          zones: adopted.saved,
+        };
+      }
+      payload = buildDeliverySettingsPayload(
+        sent,
+        savedSettingsRef.current,
+        failed,
+      );
       const saved = await deliveryApi.updateDeliverySettings(businessId, payload);
       // L3-38: the response is re-sorted and brand-new zones only get their
       // real id here — carry the client keys over so the card the operator was
       // editing stays open and does not swap contents.
       const next: DeliverySettingsDto = {
         ...saved,
-        zones: reconcileZoneClientKeys(settings.zones, saved.zones || []),
+        zones: reconcileZoneClientKeys(sent.zones, saved.zones || []),
       };
       setSettings((current) => mergeSavedDeliverySettings(settings, current, next));
       markClean(next);
       savedSettingsRef.current = next;
-      resendRef.current = [];
+      failedRef.current = {};
       // Delivery may have been switched on or off elsewhere meanwhile.
       onStatusChangeRef.current?.(next.delivery_enabled);
       onSave?.(next);
       showSuccess(tString("focused.toasts.saved"));
     } catch (err) {
-      resendRef.current = Object.keys(payload);
+      failedRef.current = addFailedSave(failedRef.current, payload);
       // Surface the backend's specific validation message (zone priority /
       // name / boundaries) instead of a generic failure (DEL-OP-3).
       showError(

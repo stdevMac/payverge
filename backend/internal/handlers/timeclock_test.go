@@ -38,7 +38,7 @@ func newTimeclockTestServer(t *testing.T) (do func(a tcTestActor, method, url st
 	sqlDB, err := gormDB.DB()
 	require.NoError(t, err)
 	sqlDB.SetMaxOpenConns(1)
-	require.NoError(t, gormDB.AutoMigrate(&database.Business{}, &database.Staff{}, &database.StaffPosition{}, &database.TimeEntry{}, &database.RBACAuditLog{}))
+	require.NoError(t, gormDB.AutoMigrate(&database.Business{}, &database.Staff{}, &database.StaffPosition{}, &database.Position{}, &database.Shift{}, &database.TimeEntry{}, &database.RBACAuditLog{}))
 	database.SetTestDB(gormDB)
 	server.InitializeRBAC(database.GetDBWrapper())
 

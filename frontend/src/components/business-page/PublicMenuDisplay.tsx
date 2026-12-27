@@ -32,6 +32,7 @@ import type { Orderability } from "@/api/orders";
 import { getBusinessMenuByCustomUrl } from "@/api/publicBusiness";
 import { useBackToClose } from "@/components/business/modals/useBackToClose";
 import { useOriginalMenuTexts } from "@/hooks/useOriginalMenuTexts";
+import { deliveryAddressText } from "@/lib/deliveryAddress";
 import { missingRequiredOptions } from "@/lib/requiredOptions";
 import { normalizeStorefrontMenuPayload } from "@/lib/storefront/menuPayload";
 import { CurrencyPrice } from "@/components/common/CurrencyConverter";
@@ -1267,16 +1268,22 @@ export default function PublicMenuDisplay({
                 <dl className="mt-3 pt-3 border-t border-gray-100 grid grid-cols-2 md:grid-cols-4 gap-y-2 gap-x-4 text-sm">
                   <div className="min-w-0">
                     <dt className="text-[11px] uppercase tracking-[0.2em] text-gray-500">
-                      <MapPin className="inline w-3 h-3 mr-1 -mt-0.5" />
+                      <MapPin className="inline w-3 h-3 me-1 -mt-0.5" />
                       {t("businessPage.delivery.deliveryAddress")}
                     </dt>
-                    <dd className="text-gray-900 font-medium truncate">
-                      {fulfillmentContext.delivery_address.formatted_address}
+                    <dd
+                      dir="auto"
+                      className="text-gray-900 font-medium truncate"
+                    >
+                      {deliveryAddressText(
+                        fulfillmentContext.delivery_address,
+                        currentLanguage,
+                      )}
                     </dd>
                   </div>
                   <div>
                     <dt className="text-[11px] uppercase tracking-[0.2em] text-gray-500">
-                      <Truck className="inline w-3 h-3 mr-1 -mt-0.5" />
+                      <Truck className="inline w-3 h-3 me-1 -mt-0.5" />
                       {t("businessPage.fulfillmentStrip.deliveryFee")}
                     </dt>
                     <dd className="text-gray-900 font-medium">
@@ -1319,12 +1326,15 @@ export default function PublicMenuDisplay({
                   </div>
                   <div>
                     <dt className="text-[11px] uppercase tracking-[0.2em] text-gray-500">
-                      <Clock className="inline w-3 h-3 mr-1 -mt-0.5" />
+                      <Clock className="inline w-3 h-3 me-1 -mt-0.5" />
                       {t("businessPage.fulfillmentStrip.estimateLabel")}
                     </dt>
                     <dd className="text-gray-900 font-medium">
-                      ~{fulfillmentContext.quote.estimated_total_minutes}{" "}
-                      {t("businessPage.fulfillmentStrip.minutes")}
+                      ~
+                      {t("businessPage.guestDelivery.minutesValue", {
+                        minutes:
+                          fulfillmentContext.quote.estimated_total_minutes,
+                      })}
                     </dd>
                   </div>
                 </dl>
@@ -1435,10 +1445,10 @@ export default function PublicMenuDisplay({
                                 style={{ color: designSettings.primary_color }}
                               >
                                 {offer.discount_type === "percentage" ? (
-                                  `−${offer.discount_value}%`
+                                  isolateBidi(`−${offer.discount_value}%`)
                                 ) : (
-                                  <>
-                                    −{" "}
+                                  <bdi dir="ltr">
+                                    −
                                     <CurrencyPrice
                                       amount={offer.discount_value}
                                       fromCurrency={
@@ -1450,7 +1460,7 @@ export default function PublicMenuDisplay({
                                       }
                                       locale={moneyLocale}
                                     />
-                                  </>
+                                  </bdi>
                                 )}
                               </p>
                             </div>
@@ -1524,7 +1534,7 @@ export default function PublicMenuDisplay({
                                 >
                                   {bundle.name}
                                 </p>
-                                <div className="text-right whitespace-nowrap">
+                                <div className="text-end whitespace-nowrap">
                                   <CurrencyPrice
                                     amount={bundle.price}
                                     fromCurrency={
@@ -1562,7 +1572,10 @@ export default function PublicMenuDisplay({
                                 </p>
                               )}
                               {refs.length > 0 && (
-                                <p className="text-[11px] text-gray-500 mt-1 truncate">
+                                <p
+                                  dir="auto"
+                                  className="text-[11px] text-gray-500 mt-1 truncate"
+                                >
                                   {refs
                                     .map((ref) =>
                                       isolateBidi(
@@ -1688,7 +1701,7 @@ export default function PublicMenuDisplay({
                     {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- pointer shortcut; the title button is the keyboard control */}
                     <div
                       onClick={() => handleItemClick(item)}
-                      className="w-full p-6 text-left cursor-pointer"
+                      className="w-full p-6 text-start cursor-pointer"
                     >
                       {designSettings.show_images === false &&
                         showUnavailableBadge && (
@@ -1710,7 +1723,7 @@ export default function PublicMenuDisplay({
                             {t("menu.lowStock")}
                           </Chip>
                         )}
-                      <div className="flex justify-between items-start mb-2">
+                      <div className="flex justify-between items-start gap-3 mb-2">
                         <h3
                           dir="auto"
                           className="font-title text-xl text-gray-900 leading-tight"
@@ -1720,12 +1733,12 @@ export default function PublicMenuDisplay({
                             aria-label={t("accessibility.openItem", {
                               name: item.name,
                             })}
-                            className="block text-left py-1 -my-1 rounded-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                            className="block text-start py-1 -my-1 rounded-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                           >
                             {item.name}
                           </button>
                         </h3>
-                        <div className="text-right">
+                        <div className="text-end">
                           <div style={{ color: designSettings.primary_color }}>
                             <CurrencyPrice
                               amount={item.price}
@@ -1993,7 +2006,7 @@ export default function PublicMenuDisplay({
                                       type="button"
                                       aria-pressed={isSelected}
                                       onClick={() => toggleOption(optionId)}
-                                      className={`p-4 rounded-lg border cursor-pointer transition-colors w-full text-left ${
+                                      className={`p-4 rounded-lg border cursor-pointer transition-colors w-full text-start ${
                                         isSelected
                                           ? "bg-gray-50"
                                           : "border-gray-200 hover:border-gray-300"
@@ -2048,17 +2061,19 @@ export default function PublicMenuDisplay({
                                         </div>
                                         {(option.price_change ?? 0) !== 0 && (
                                           <span className="whitespace-nowrap text-sm font-semibold text-gray-700">
-                                            {option.price_change > 0 ? "+" : ""}
-                                            <CurrencyPrice
-                                              amount={option.price_change}
-                                              fromCurrency={
-                                                businessCurrencies.default_currency
-                                              }
-                                              displayCurrency={
-                                                businessCurrencies.display_currency
-                                              }
-                                              locale={moneyLocale}
-                                            />
+                                            <bdi dir="ltr">
+                                              {option.price_change > 0 ? "+" : ""}
+                                              <CurrencyPrice
+                                                amount={option.price_change}
+                                                fromCurrency={
+                                                  businessCurrencies.default_currency
+                                                }
+                                                displayCurrency={
+                                                  businessCurrencies.display_currency
+                                                }
+                                                locale={moneyLocale}
+                                              />
+                                            </bdi>
                                           </span>
                                         )}
                                       </div>
@@ -2382,7 +2397,7 @@ export default function PublicMenuDisplay({
                               </button>
                               <button
                                 onClick={() => removeFromCart(item.key)}
-                                className="w-11 h-11 ml-1 rounded-full flex items-center justify-center hover:bg-red-50 transition-colors"
+                                className="w-11 h-11 ms-1 rounded-full flex items-center justify-center hover:bg-red-50 transition-colors"
                                 aria-label={
                                   t("publicMenu.removeItem") || "Remove item"
                                 }

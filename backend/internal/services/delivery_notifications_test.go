@@ -146,7 +146,7 @@ func TestLocalizedOpsMessages_FormatArguments(t *testing.T) {
 	if titleEN == "" || !strings.Contains(bodyEN, "DEL-1") || !strings.Contains(bodyEN, "Alice") {
 		t.Errorf("EN ops driver-assigned message missing fields: title=%q body=%q", titleEN, bodyEN)
 	}
-	titleES, bodyES := localizedOpsCancellationMessage("DEL-2", "Bob", LocaleES)
+	titleES, bodyES := localizedOpsCancellationMessage(database.DeliveryStatusCancelled, "DEL-2", "Bob", LocaleES)
 	if titleES == "" || !strings.Contains(bodyES, "DEL-2") || !strings.Contains(bodyES, "Bob") {
 		t.Errorf("ES ops cancellation message missing fields: title=%q body=%q", titleES, bodyES)
 	}

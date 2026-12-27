@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -231,36 +233,43 @@ func scaleCents(cents, numerator, denominator int64, currency string) int64 {
 // dropped. Discount lines with no resolvable offer (legacy or manual) are left
 // exactly as they are.
 //
-// A line stores the offer it came from but not its terms. When the offer no
-// longer yields the discount the line had before the change, it was edited
-// after the guests ordered: they keep the share they were given.
+// A line keeps the terms its offer had when the guests ordered, so an edited or
+// deleted offer changes nothing. Lines from before the terms were stored go by
+// the offer as it is now. When the terms do not yield the discount the line had
+// before the change, the guests keep the share they were given.
 func recomputeBillOfferDiscountsTx(tx *gorm.DB, businessID uint, currency string, before, items []BillItem, changed BillItem) ([]BillItem, error) {
 	own := billDiscountCohortOf(&changed)
-	offerIDSet := map[uint]struct{}{}
+	offerOfLine := map[string]*Offer{}
+	linesOfOffer := map[uint][]string{}
 	for i := range items {
-		if id, ok := billItemOfferID(&items[i]); ok && billDiscountCohortOf(&items[i]) == own {
-			offerIDSet[id] = struct{}{}
+		id, ok := billItemOfferID(&items[i])
+		if !ok || billDiscountCohortOf(&items[i]) != own {
+			continue
+		}
+		if terms := items[i].DiscountTerms; terms != nil {
+			offerOfLine[items[i].ID] = terms.offer()
+		} else {
+			linesOfOffer[id] = append(linesOfOffer[id], items[i].ID)
 		}
 	}
-	if len(offerIDSet) == 0 {
+	if len(offerOfLine) == 0 && len(linesOfOffer) == 0 {
 		return items, nil
 	}
 
-	offerIDs := make([]uint, 0, len(offerIDSet))
-	for id := range offerIDSet {
-		offerIDs = append(offerIDs, id)
-	}
-	var offerRows []Offer
-	if err := tx.Where("business_id = ? AND id IN ?", businessID, offerIDs).Find(&offerRows).Error; err != nil {
-		return nil, fmt.Errorf("failed to load offers for discount recompute: %w", err)
-	}
-	offers := make(map[uint]*Offer, len(offerRows))
-	needsCategories := false
-	for i := range offerRows {
-		offers[offerRows[i].ID] = &offerRows[i]
-		if offerRows[i].ApplicableTo == "category" {
-			needsCategories = true
+	if len(linesOfOffer) > 0 {
+		var offerRows []Offer
+		if err := tx.Where("business_id = ? AND id IN ?", businessID, slices.Collect(maps.Keys(linesOfOffer))).Find(&offerRows).Error; err != nil {
+			return nil, fmt.Errorf("failed to load offers for discount recompute: %w", err)
 		}
+		for i := range offerRows {
+			for _, lineID := range linesOfOffer[offerRows[i].ID] {
+				offerOfLine[lineID] = &offerRows[i]
+			}
+		}
+	}
+	needsCategories := false
+	for _, offer := range offerOfLine {
+		needsCategories = needsCategories || offer.ApplicableTo == "category"
 	}
 
 	categoryOf := billLineCategoryLookup(func(string, string) (string, string) { return "", "" })
@@ -294,13 +303,12 @@ func recomputeBillOfferDiscountsTx(tx *gorm.DB, businessID uint, currency string
 	result := make([]BillItem, 0, len(items))
 	for i := range items {
 		item := items[i]
-		offerID, traceable := billItemOfferID(&item)
-		if !traceable || billDiscountCohortOf(&item) != own {
+		if _, traceable := billItemOfferID(&item); !traceable || billDiscountCohortOf(&item) != own {
 			result = append(result, item)
 			continue
 		}
 
-		offer, known := offers[offerID]
+		offer, known := offerOfLine[item.ID]
 		if !known {
 			// The offer row is gone (or belongs to another business): the frozen
 			// amount cannot be re-derived. Keep the line but still consume cohort

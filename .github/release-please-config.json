@@ -30,6 +30,8 @@
         { "type": "generic", "path": "tools/payverge-admin-mcp/src/mcpProtocol.mjs" },
         { "type": "generic", "path": "deploy/docker-compose.yml" },
         { "type": "generic", "path": "deploy/.env.example" },
+        { "type": "generic", "path": "deploy/README.md" },
+        { "type": "generic", "path": "docs/self-hosting/upgrades.md" },
         { "type": "generic", "path": "deploy/platforms/coolify/docker-compose.yml" },
         { "type": "generic", "path": "deploy/platforms/render/render.yaml" }
       ]

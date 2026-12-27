@@ -103,6 +103,8 @@ export function ReservationTimeField({
         aria-label={labels.dateTime}
         label={labels.dateTime}
         type="datetime-local"
+        // Keeps the label off the "dd/mm/yyyy" that the browser prints.
+        placeholder=" "
         value={value}
         min={enforceTodayMin ? todayFloorWallTime(entryZone) : undefined}
         onValueChange={onValueChange}

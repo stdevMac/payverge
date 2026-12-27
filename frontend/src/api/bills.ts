@@ -119,6 +119,8 @@ export interface Bill {
   /** The counter's own name, so two takeaway bills can be told apart. */
   counter_name?: string;
   bill_number: string;
+  /** The venue's own number for this bill, the one to show. */
+  display_number?: number | null;
   /** Unguessable guest capability for /guest/bill routes (backend ≥ mig 000128). */
   public_token?: string;
   /** Guest bill detail only, once settled: an email receipt can be sent. */
@@ -141,6 +143,12 @@ export interface Bill {
   subtotal: Dollars;
   tax_amount: Dollars;
   service_fee_amount: Dollars;
+  /**
+   * The percentages this bill is priced with. Absent or null on bills from
+   * before they were stored: then show none, the venue's may have changed.
+   */
+  tax_rate?: number | null;
+  service_fee_rate?: number | null;
   total_amount: Dollars;
   paid_amount: Dollars;
   remaining?: Dollars;
@@ -218,8 +226,11 @@ export interface BillHistoryEvent {
     | "bill.closed"
     | "bill.voided"
     | "bill.abandoned"
+    | "bill.crypto_paused"
     | "payment.recorded"
     | "payment.refunded"
+    | "loyalty.points_returned"
+    | "loyalty.points_retaken"
     | "bill_item.added"
     | "bill_item.removed"
     | "bill_item.voided"
@@ -243,8 +254,13 @@ export interface CreateBillRequest {
   table_id?: number;
   counter_id?: number;
   notes?: string;
-  items: BillItem[];
+  /** Creates the kitchen order with the bill; the answer then has `order`. */
+  send_to_kitchen?: boolean;
+  items: (BillItem & { special_requests?: string })[];
 }
+
+/** `order` is missing without `send_to_kitchen`, and from servers up to 1.3.1. */
+export type CreateBillResponse = BillResponse & { order?: { id: number } };
 
 /** Returns the bill an operator should open after losing an occupancy race. */
 export function getActiveBillConflictID(error: unknown): number | null {
@@ -314,6 +330,8 @@ export interface BillWithItemsResponse {
   driver_tip?: Dollars;
   /** Collected above what the bill owes without its cancelled orders. */
   refund_due?: Dollars;
+  /** The shown number of each order a discount line came from, by order id. */
+  order_numbers?: Record<string, string>;
   history?: BillHistoryEvent[];
   /** Total history events on this bill (present when the server bounded the
    * `history` list via history_limit). Lets the modal show "N of total" and a
@@ -394,7 +412,7 @@ export const createBill = async (
   data: CreateBillRequest,
   // Repeating a request with the same key and body returns the first bill.
   options?: { idempotencyKey?: string },
-): Promise<BillResponse> => {
+): Promise<CreateBillResponse> => {
   const response = await axiosInstance.post(
     `/inside/businesses/${businessId}/bills`,
     data,
@@ -505,10 +523,12 @@ export const getBill = async (
 export const addBillItem = async (
   billId: number,
   data: AddBillItemRequest,
+  options: AdjustBillItemOptions = {},
 ): Promise<BillResponse> => {
   const response = await axiosInstance.post(
     `/inside/bills/${billId}/items`,
     data,
+    options.pin ? { headers: { "X-Manager-Pin": options.pin } } : undefined,
   );
   return response.data;
 };
@@ -516,9 +536,8 @@ export const addBillItem = async (
 export interface AdjustBillItemOptions {
   /**
    * IMP-14: manager PIN to attach to the request as `X-Manager-Pin`. When
-   * present, the backend's RequireManagerPIN middleware will verify it
-   * against the calling staff's bcrypt hash. Owners and staff who haven't
-   * enrolled a PIN can omit this safely.
+   * present, the backend verifies it against the calling staff's bcrypt
+   * hash. Owners need none; staff who may refund must have one.
    */
   pin?: string;
 }
@@ -873,6 +892,24 @@ export const getCryptoQuote = async (
     body,
   );
   return response.data as CryptoQuoteResponse;
+};
+
+/**
+ * Tells the backend that the wallet is about to open for this quote, so the bill
+ * keeps room for the transfer, or (`refused`) that the guest said no there. It
+ * rejects when the quote must not be paid any more, or does not fit beside what
+ * others at the table are paying.
+ */
+export const reportCryptoQuoteSubmitted = async (
+  billToken: string,
+  quoteToken: string,
+  refused = false,
+): Promise<void> => {
+  await axiosInstance.post(
+    `/guest/bill/${billToken}/crypto-quote/submitted`,
+    { quote_token: quoteToken, refused },
+    { timeout: 5000 },
+  );
 };
 
 export const updateBillPayment = async (

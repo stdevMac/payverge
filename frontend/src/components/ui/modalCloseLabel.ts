@@ -4,32 +4,42 @@
  * from @react-aria/overlays use I18nProvider locale instead.
  *
  * Pair this helper's closeButtonProps with NextUIProvider locale (Providers)
- * so both the X button and Dismiss chrome speak the operator language.
+ * so both the X button and Dismiss chrome speak the language of the page.
  */
-import { getChromeTranslation } from "@/i18n/operatorChromeCatalog";
-import {
-  isSupportedLocale,
-  type Locale,
-} from "@/i18n/localeRegistry";
+import { closeLabel } from "@/i18n/closeLabelCatalog";
 
-/** Map Payverge operator locales to BCP-47 tags react-aria ships messages for. */
+/**
+ * BCP-47 tags react-aria ships messages for. It has none for hi, th and vi:
+ * there ModalCloseAriaLocalizer also translates the hidden Dismiss buttons.
+ */
+const REACT_ARIA_LOCALES: Record<string, string> = {
+  ar: "ar-AE",
+  da: "da-DK",
+  de: "de-DE",
+  es: "es-ES",
+  fr: "fr-FR",
+  it: "it-IT",
+  ja: "ja-JP",
+  ko: "ko-KR",
+  nl: "nl-NL",
+  no: "nb-NO",
+  pl: "pl-PL",
+  pt: "pt-BR",
+  ru: "ru-RU",
+  sv: "sv-SE",
+  tr: "tr-TR",
+  zh: "zh-CN",
+};
+
+/** Map a Payverge locale to the tag that react-aria knows. */
 export function toReactAriaLocale(locale: string): string {
   const short = (locale || "en").toLowerCase().split(/[-_]/)[0];
-  if (short === "es") return "es-ES";
-  return "en-US";
-}
-
-function asOperatorLocale(locale: string): Locale {
-  if (isSupportedLocale(locale)) return locale;
-  const short = (locale || "en").toLowerCase().split(/[-_]/)[0];
-  if (short === "es") return "es";
-  return "en";
+  return REACT_ARIA_LOCALES[short] ?? "en-US";
 }
 
 /** Localized aria-label for the visible modal close (X) control. */
 export function modalCloseAriaLabel(locale: string): string {
-  const label = getChromeTranslation("common.close", asOperatorLocale(locale));
-  return typeof label === "string" && label.trim() ? label : "Close";
+  return closeLabel(locale || "en") ?? "Close";
 }
 
 /**

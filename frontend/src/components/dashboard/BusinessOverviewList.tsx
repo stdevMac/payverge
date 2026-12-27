@@ -152,7 +152,7 @@ export function BusinessOverviewList({
   }, [ownedBusinesses, stats]);
 
   const totalTodayBills = buckets.reduce(
-    (total, bucket) => total + bucket.summary.today.bills,
+    (total, bucket) => total + bucket.summary.today.closed_bills,
     0,
   );
   const totalWeekBills = buckets.reduce(
@@ -160,8 +160,10 @@ export function BusinessOverviewList({
     0,
   );
   const todayHasActivity =
-    totalTodayBills > 0 ||
-    buckets.some((bucket) => (bucket.summary.today.revenue as number) > 0);
+    buckets.some(
+      ({ summary }) =>
+        summary.today.bills > 0 || (summary.today.revenue as number) > 0,
+    );
 
   const renderVenueRow = (business: Business) => {
     const summary = stats[business.id];
@@ -251,7 +253,7 @@ export function BusinessOverviewList({
                 <span aria-hidden="true">·</span>
                 <span className="inline-flex gap-1">
                   <span className="tabular-nums">
-                    {summary ? summary.today.bills : "—"}
+                    {summary ? summary.today.closed_bills : "—"}
                   </span>
                   <span>{t("overview.paidShort")}</span>
                 </span>

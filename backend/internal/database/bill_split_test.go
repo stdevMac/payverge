@@ -144,6 +144,7 @@ CREATE TABLE bill_items (
 	bundle_id integer,
 	parent_bundle_id integer,
 	source_offer_id integer,
+	discount_terms text,
 	order_id integer,
 	subtotal real NOT NULL,
 	created_at datetime

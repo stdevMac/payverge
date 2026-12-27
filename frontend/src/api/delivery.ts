@@ -144,7 +144,7 @@ export interface DriverPerformanceDto {
   active_queue: DriverQueueItem[];
 }
 
-interface UpdateDeliveryZoneInput {
+export interface UpdateDeliveryZoneInput {
   id?: number;
   name?: string;
   description?: string;
@@ -198,7 +198,11 @@ export interface UpdateDeliverySettingsInput {
   delivery_end_time?: string;
   delivery_instructions?: string;
   external_partner_links?: ExternalPartnerLink[];
+  /** The links this window loaded; the server merges against them. */
+  external_partner_links_base?: ExternalPartnerLink[];
   zones?: UpdateDeliveryZoneInput[];
+  /** With it, `zones` holds only changed zones; without it, all of them. */
+  removed_zone_ids?: number[];
 }
 
 export interface DeliveryQuoteRequest {
@@ -268,6 +272,7 @@ export interface DeliveryCheckoutDto {
     id: number;
     business_id: number;
     bill_number: string;
+    display_number?: number | null;
     subtotal: Dollars;
     tax_amount: Dollars;
     service_fee_amount: Dollars;
@@ -294,6 +299,8 @@ export interface DeliveryOrder {
   id: number;
   business_id: number;
   bill_id?: number;
+  /** The number on the bill, counted per venue. */
+  bill_display_number?: number | null;
   order_id?: number;
   customer_id?: number;
   zone_id?: number | null;
@@ -343,7 +350,9 @@ export interface DeliveryOrder {
   contactless_delivery: boolean;
   leave_at_door: boolean;
   cutoff_at?: string;
-  /** Quote snapshot — may include order_subtotal / item_count for dispatch cards. */
+  /** Items on the bill now. Absent when nobody counted them (an old bill). */
+  item_count?: number;
+  /** Quote snapshot of the checkout: order_subtotal / item_count as first ordered. */
   quote_metadata?: {
     order_subtotal?: number;
     item_count?: number;
@@ -423,6 +432,7 @@ export interface PublicDeliveryTrackingDto {
   bill?: {
     id: number;
     bill_number: string;
+    display_number?: number | null;
     /** Unguessable guest capability for /guest/bill routes when present. */
     public_token?: string;
     status: string;
@@ -504,14 +514,16 @@ export const deliveryApi = {
   updateDeliveryOrderStatus: async (
     businessId: number,
     deliveryId: number,
-    status: DeliveryStatus
+    status: DeliveryStatus,
+    pin?: string
   ): Promise<{ refund_due?: Dollars }> => {
     if (!isDeliveryStatus(status)) {
       throw new Error(`Invalid delivery status: ${status}`);
     }
     const response = await axiosInstance.put(
       `/inside/businesses/${businessId}/deliveries/${deliveryId}/status`,
-      { status }
+      { status },
+      pin ? { headers: { "X-Manager-Pin": pin } } : undefined
     );
     return response?.data ?? {};
   },
@@ -647,11 +659,13 @@ export const deliveryApi = {
   cancelDeliveryOrder: async (
     businessId: number,
     deliveryId: number,
-    reason: string
+    reason: string,
+    pin?: string
   ): Promise<{ refund_due?: Dollars }> => {
     const response = await axiosInstance.post(
       `/inside/businesses/${businessId}/deliveries/${deliveryId}/cancel`,
-      { reason }
+      { reason },
+      pin ? { headers: { "X-Manager-Pin": pin } } : undefined
     );
     return response?.data ?? {};
   },

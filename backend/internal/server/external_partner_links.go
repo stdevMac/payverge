@@ -8,9 +8,10 @@ import (
 	"strings"
 
 	"github.com/stdevmac/payverge/backend/internal/s3"
+	"github.com/stdevmac/payverge/backend/internal/services"
 )
 
-const MaxExternalPartnerLinks = 5
+const MaxExternalPartnerLinks = services.MaxExternalPartnerLinks
 
 type ExternalPartnerLink struct {
 	Name        string `json:"name"`

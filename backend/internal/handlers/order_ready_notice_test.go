@@ -116,6 +116,33 @@ func TestReadyFoodTellsWhoTookTheOrder(t *testing.T) {
 	require.Empty(t, names)
 }
 
+// The guests moved to another table while their food was on the pass.
+func TestReadyFoodNoticeGoesAwayAfterAMove(t *testing.T) {
+	v := newReadyFoodVenue(t)
+	order := v.order(t, "ana@resto.test")
+	v.set(t, order, database.OrderStatusOrderReady, "cook")
+	table := &database.Table{BusinessID: v.biz.ID, Name: "6", TableCode: "ready-6", IsActive: true}
+	require.NoError(t, database.GetDB().Create(table).Error)
+	require.NoError(t, database.GetDB().Model(&database.Bill{}).Where("id = ?", v.bill.ID).Update("table_id", table.ID).Error)
+	v.set(t, order, database.OrderStatusOrderDelivered, "ana")
+	names, _ := v.inbox(t)
+	require.Empty(t, names)
+}
+
+// Order 1 must not take the notice of order 12 with it.
+func TestReadyFoodNoticeOfAnotherOrderStays(t *testing.T) {
+	v := newReadyFoodVenue(t)
+	first := v.order(t, "ana@resto.test")
+	for i := 0; i < 11; i++ {
+		v.order(t, "ana@resto.test")
+	}
+	require.EqualValues(t, 1, first)
+	v.set(t, 12, database.OrderStatusOrderReady, "cook")
+	v.set(t, 1, database.OrderStatusOrderCancelled, "cook")
+	names, _ := v.inbox(t)
+	require.Len(t, names, 1)
+}
+
 // The kitchen tablet often sleeps right after the tap on ready. The dishes are
 // marked by then, so whoever carries them still has to hear of it.
 func TestReadyFoodNoticeWhenTheTabletHangsUp(t *testing.T) {
@@ -143,6 +170,11 @@ func TestReadyFoodTargets(t *testing.T) {
 		"manager's order":                   {takenBy: "mara@resto.test", readyBy: "cook", want: []string{"mara"}},
 		"taker marks it ready":              {takenBy: "ana@resto.test", readyBy: "ana"},
 		"server marks a guest order":        {takenBy: "guest", readyBy: "ana", want: []string{"beto"}},
+		"taker went home, nobody clocks in": {takenBy: "ana@resto.test", readyBy: "cook", want: []string{"ana"}},
+		"taker went home, one on the clock": {takenBy: "ana@resto.test", readyBy: "cook", onClock: []string{"beto"}, want: []string{"ana", "beto"}},
+		"taker on the clock with another":   {takenBy: "ana@resto.test", readyBy: "cook", onClock: []string{"ana", "beto"}, want: []string{"ana"}},
+		"manager's order, one on the clock": {takenBy: "mara@resto.test", readyBy: "cook", onClock: []string{"beto"}, want: []string{"beto", "mara"}},
+		"taker went home, other marks it":   {takenBy: "ana@resto.test", readyBy: "beto", onClock: []string{"beto"}, want: []string{"ana"}},
 		"only server on the clock is at it": {takenBy: "guest", readyBy: "ana", onClock: []string{"ana"}},
 	}
 	for name, tc := range cases {

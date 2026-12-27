@@ -287,3 +287,23 @@ func TestInvoiceOfABillPaidAgain(t *testing.T) {
 		})
 	}
 }
+
+// Invoices and credit notes name the bill by the number staff know, not its id.
+func TestReceiptListsShowTheNumberOnTheBill(t *testing.T) {
+	_, db, _ := newTestFiscalWorker(t)
+	seedPaidBill(t, db, 1, 1, 12100)
+	require.NoError(t, db.Model(&database.Bill{}).Where("id = 1").Update("display_number", 42).Error)
+	require.NoError(t, db.Create(&database.FiscalReceipt{
+		BusinessID: 1, SettingsID: 1, BillID: 1, Country: "AR", Provider: "arca", Action: ActionIssueReceipt,
+		ReceiptType: "factura_b", TotalAmountCents: 12100, Currency: "ARS", Status: database.FiscalStatusAuthorized,
+	}).Error)
+	svc := NewService(db, NewProviderRegistry())
+	page, err := svc.ListReceiptsPage(context.Background(), ListReceiptsParams{BusinessID: 1, Q: "42"})
+	require.NoError(t, err)
+	require.Len(t, page.Receipts, 1)
+	require.EqualValues(t, 42, *page.Receipts[0].BillDisplayNumber)
+	receipts, err := NewRepository(db).ListReceipts(1, "", 10)
+	require.NoError(t, err)
+	require.Len(t, receipts, 1)
+	require.EqualValues(t, 42, *receipts[0].BillDisplayNumber)
+}

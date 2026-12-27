@@ -132,7 +132,7 @@ func TestHandlePayPalReturn_DeliveryBillGoesToDeliveryPayPage(t *testing.T) {
 	require.NoError(t, database.GetDB().Model(bill).Update("table_id", 0).Error)
 	require.NoError(t, database.GetDB().Create(&database.DeliveryOrder{
 		BusinessID: business.ID, BillID: bill.ID, DeliveryNumber: "DEL/42", DeliveryType: "delivery",
-		CustomerName: "Ana", CustomerPhone: "+100",
+		CustomerName: "Ana", CustomerPhone: "+100", CustomerLocale: "es-AR",
 	}).Error)
 	seedPluginTracker(t, bill.ID, "paypal", "ORDER-D", "paypal", database.AltPaymentStatusConfirmed)
 
@@ -146,6 +146,7 @@ func TestHandlePayPalReturn_DeliveryBillGoesToDeliveryPayPage(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "/delivery/DEL%2F42/pay", location.EscapedPath())
 	require.Equal(t, "success", location.Query().Get("payment"))
+	require.Equal(t, "es-AR", location.Query().Get("lang"), "the guest comes back in the language of the order")
 
 	require.Equal(t, "/delivery/DEL%2F42/pay", callPayPalCancel(t, bill.ID, "ORDER-D").EscapedPath())
 }

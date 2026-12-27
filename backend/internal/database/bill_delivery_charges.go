@@ -31,6 +31,34 @@ func BillDeliveryChargesTx(tx *gorm.DB, bill *Bill) (int64, error) {
 	return min(extra, live), nil
 }
 
+// calledOffDeliveryChargesTx returns the delivery fee and driver tip that a
+// settled bill still has in its total for deliveries that ended with their
+// cancelled order. Those charges are not owed any more. The bill of a delivery
+// without an order, or whose dishes went out, says nothing sure: only staff know
+// what its guests should get back, so then it returns 0. A bill whose total is
+// just its lines costs no query.
+func calledOffDeliveryChargesTx(tx *gorm.DB, bill *Bill) (int64, error) {
+	extra := bill.TotalAmount - NetBillTotalCents(bill.Subtotal+bill.TaxAmount+bill.ServiceFeeAmount, bill.LoyaltyDiscountCents)
+	if extra <= 0 || !billStatusIsSettled(bill.Status) {
+		return 0, nil
+	}
+	if tx.Name() != "postgres" && !tx.Migrator().HasTable(&DeliveryOrder{}) {
+		return 0, nil // focused SQLite tests own only some tables
+	}
+	var charges struct{ CalledOff, Others int64 }
+	calledOff := []DeliveryStatus{DeliveryStatusCancelled, DeliveryStatusFailed}
+	if err := tx.Model(&DeliveryOrder{}).
+		Joins("LEFT JOIN orders ON orders.id = delivery_orders.order_id").
+		Select(`COALESCE(SUM(CASE WHEN delivery_orders.status IN ? AND orders.status = ? THEN COALESCE(delivery_fee, 0) + COALESCE(driver_tip, 0) ELSE 0 END), 0) AS called_off,
+			COALESCE(SUM(CASE WHEN delivery_orders.status IN ? AND orders.status = ? THEN 0 ELSE COALESCE(delivery_fee, 0) + COALESCE(driver_tip, 0) END), 0) AS others`,
+			calledOff, OrderStatusOrderCancelled, calledOff, OrderStatusOrderCancelled).
+		Where("delivery_orders.bill_id = ?", bill.ID).
+		Scan(&charges).Error; err != nil {
+		return 0, fmt.Errorf("failed to load charges of called-off deliveries: %w", err)
+	}
+	return max(min(extra-charges.Others, charges.CalledOff), 0), nil
+}
+
 // CalledOff tells that a delivery was cancelled or failed.
 func (d *DeliveryOrder) CalledOff() bool {
 	return d.Status == DeliveryStatusCancelled || d.Status == DeliveryStatusFailed

@@ -692,6 +692,9 @@ async function run() {
   const kinds = (list) => [...new Set(list.map((s) => `${s.kind} ${s.status || s.error}`))].slice(0, 6).join(", ");
   const broken = calm.filter((s) => s.status >= 500);
   if (broken.length) problem(`${broken.length} answers of 500 or more outside the restart: ${kinds(broken)}`);
+  for (const s of broken.slice(0, 10)) {
+    log(`  ${s.kind} ${s.status} at ${new Date(s.start).toISOString()} after ${s.end - s.start} ms, ${Math.round((s.start - restart.end) / 1000)} s after the restart`);
+  }
   const limited = samples.filter((s) => s.status === 429);
   if (limited.length) problem(`${limited.length} answers of 429 (too many requests): ${kinds(limited)}`);
   const refused = calm.filter((s) => s.status >= 400 && s.status < 500 && s.status !== 429 && s.kind !== "staff-order-step");

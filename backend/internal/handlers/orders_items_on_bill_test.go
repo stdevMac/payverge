@@ -42,6 +42,7 @@ func setupBilledOrderDB(t *testing.T) (uint, *database.Bill) {
 			bundle_id INTEGER,
 			parent_bundle_id INTEGER,
 			source_offer_id INTEGER,
+			discount_terms TEXT,
 			order_id INTEGER,
 			subtotal REAL NOT NULL,
 			created_at DATETIME
@@ -145,4 +146,82 @@ func TestCreateOrder_ItemsOnBillCannotReachTheKitchenTwice(t *testing.T) {
 	var count int64
 	require.NoError(t, database.GetDB().Model(&database.Order{}).Where("bill_id = ?", bill.ID).Count(&count).Error)
 	assert.Equal(t, int64(1), count)
+}
+
+// Up to 1.3.1 an order did not own the bill's lines. While one still waits, the
+// bill offers its dishes to the kitchen again, which must not cook them twice.
+func TestCreateOrder_ItemsOfAnOldWaitingOrderCannotReachTheKitchenTwice(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	bizID, bill := setupBilledOrderDB(t)
+	db := database.GetDB()
+	cheese := []database.MenuItemOption{{ID: "cheese", Name: "Cheese", PriceChange: 2}}
+	items, err := json.Marshal([]database.OrderItem{
+		{ID: "item-item-1-171", MenuItemID: "item-1", MenuItemName: "Burger", ItemType: "menu_item", Quantity: 1, Price: 10, Options: cheese, Subtotal: 12},
+		{ID: "item-item-1-172", MenuItemID: "item-1", MenuItemName: "Burger", ItemType: "menu_item", Quantity: 1, Price: 10, Options: cheese, Subtotal: 12},
+	})
+	require.NoError(t, err)
+	old := database.Order{BillID: bill.ID, BusinessID: bizID, OrderNumber: "O-old", Status: database.OrderStatusPending,
+		CreatedBy: "staff@example.test", Items: string(items)}
+	require.NoError(t, db.Create(&old).Error)
+
+	again := postBilledOrder(bizID, bill.ID, "staff@example.test", "again")
+	require.Equal(t, http.StatusConflict, again.Code, again.Body.String())
+	assert.Contains(t, again.Body.String(), "order_items_not_on_bill")
+	var count int64
+	require.NoError(t, db.Model(&database.Order{}).Where("bill_id = ?", bill.ID).Count(&count).Error)
+	assert.Equal(t, int64(1), count)
+
+	// After a reload the bill no longer offers them.
+	saved, lines := billAndLines(t, bill.ID)
+	var snapshot []database.BillItem
+	require.NoError(t, json.Unmarshal([]byte(saved.Items), &snapshot))
+	for _, line := range append(lines, snapshot...) {
+		require.NotNil(t, line.OrderID)
+		assert.Equal(t, old.ID, *line.OrderID)
+	}
+
+	require.NoError(t, database.UpdateOrderStatus(old.ID, database.OrderStatusApproved, "staff", ""))
+	saved, _ = billAndLines(t, bill.ID)
+	assert.Equal(t, int64(2400), saved.TotalAmount, "charged once")
+}
+
+// A server that starts after the upgrade links such an order at once, so the
+// bill does not offer its dishes to the kitchen at all.
+func TestStartLinksOrdersFromBeforeLinks(t *testing.T) {
+	bizID, bill := setupBilledOrderDB(t)
+	db := database.GetDB()
+	line := func(name string, extra bool) string {
+		items, err := json.Marshal([]database.OrderItem{
+			{ID: "item-1", MenuItemID: "item-1", MenuItemName: name, ItemType: "menu_item", Quantity: 1, Price: 10, NotOnBill: extra,
+				Options: []database.MenuItemOption{{ID: "cheese", Name: "Cheese", PriceChange: 2}}, Subtotal: 12},
+			{ID: "item-2", MenuItemID: "item-1", MenuItemName: name, ItemType: "menu_item", Quantity: 1, Price: 10, NotOnBill: extra,
+				Options: []database.MenuItemOption{{ID: "cheese", Name: "Cheese", PriceChange: 2}}, Subtotal: 12},
+		})
+		require.NoError(t, err)
+		return string(items)
+	}
+	extra := database.Order{BillID: bill.ID, BusinessID: bizID, OrderNumber: "O-extra", Status: database.OrderStatusPending,
+		CreatedBy: "staff@example.test", Items: line("Burger", true)}
+	require.NoError(t, db.Create(&extra).Error)
+	seen, err := database.LinkOrdersFromBeforeLinks()
+	require.NoError(t, err)
+	assert.Zero(t, seen, "an order that says its dishes are extra")
+
+	old := database.Order{BillID: bill.ID, BusinessID: bizID, OrderNumber: "O-old", Status: database.OrderStatusPending,
+		CreatedBy: "staff@example.test", Items: line("Burger", false)}
+	require.NoError(t, db.Create(&old).Error)
+	seen, err = database.LinkOrdersFromBeforeLinks()
+	require.NoError(t, err)
+	assert.Equal(t, 1, seen)
+	saved, lines := billAndLines(t, bill.ID)
+	require.Len(t, lines, 2)
+	for _, line := range lines {
+		require.NotNil(t, line.OrderID)
+		assert.Equal(t, old.ID, *line.OrderID)
+	}
+	assert.Equal(t, int64(2400), saved.TotalAmount)
+
+	seen, err = database.LinkOrdersFromBeforeLinks()
+	require.NoError(t, err)
+	assert.Zero(t, seen, "the next start has nothing to do")
 }

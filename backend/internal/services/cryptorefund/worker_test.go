@@ -41,6 +41,7 @@ func setupWorkerDB(t *testing.T) {
 		&database.Table{},
 		&database.Bill{},
 		&database.Payment{},
+		&database.PaymentAdjustment{},
 		&database.PaymentRefundDestination{},
 		&database.PaymentRefund{},
 		&database.CryptoPaymentQuote{},

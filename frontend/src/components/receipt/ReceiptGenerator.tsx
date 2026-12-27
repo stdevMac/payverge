@@ -16,6 +16,7 @@ import {
   formatBusinessDateTime,
 } from "@/utils/businessTime";
 import { operatorBillDisplayNumber } from "@/lib/operatorBillNumber";
+import { countryDisplayName } from "@/lib/isoCountries";
 import { useInstance } from "@/hooks/useInstance";
 import { emailBillReceipt, getBillByNumber } from "@/api/bills";
 import { getApiErrorCode } from "@/utils/apiError";
@@ -46,8 +47,6 @@ interface ReceiptData {
     };
     phone?: string;
     email?: string;
-    tax_rate?: number;
-    service_fee_rate?: number;
     /** Venue IANA timezone for bill/receipt timestamps (not device TZ). */
     timezone?: string;
     google_reviews_enabled?: boolean;
@@ -61,6 +60,9 @@ interface ReceiptData {
     subtotal: number;
     tax_amount: number;
     service_fee_amount: number;
+    /** The bill's own percentages, not the venue's current ones. */
+    tax_rate?: number | null;
+    service_fee_rate?: number | null;
     // Loyalty redemption baked into total_amount by the backend (dollars).
     // Rendered as a deduction line so the receipt's items reconcile with the
     // total. Optional/absent or 0 when no points were redeemed.
@@ -246,7 +248,8 @@ export default function ReceiptGenerator({
       address.city,
       address.state,
       address.postal_code,
-      address.country,
+      // Saved as an ISO code; a country name typed by hand stays as it is.
+      countryDisplayName(address.country, currentLanguage || "en"),
     ].filter(Boolean);
     return parts.join(", ");
   };
@@ -347,9 +350,15 @@ export default function ReceiptGenerator({
                 {item.options?.map((option, optionIndex) => (
                   <div key={optionIndex} className="text-xs text-gray-600">
                     {option.name}
-                    {option.price_change
-                      ? ` ${option.price_change > 0 ? "+" : "-"}${fmtCurrency(Math.abs(option.price_change), currency)}`
-                      : ""}
+                    {option.price_change ? (
+                      <>
+                        {" "}
+                        <bdi dir="ltr">
+                          {option.price_change > 0 ? "+" : "-"}
+                          {fmtCurrency(Math.abs(option.price_change), currency)}
+                        </bdi>
+                      </>
+                    ) : null}
                   </div>
                 ))}
               </div>
@@ -372,8 +381,8 @@ export default function ReceiptGenerator({
             <div className="flex justify-between text-sm">
               <span>
                 {t("receipt.tax")}{" "}
-                {data.business.tax_rate
-                  ? `(${formatGuestRate(data.business.tax_rate, currentLanguage)}%)`
+                {data.bill.tax_rate
+                  ? `(${formatGuestRate(data.bill.tax_rate, currentLanguage)}%)`
                   : ""}
                 :
               </span>
@@ -384,8 +393,8 @@ export default function ReceiptGenerator({
             <div className="flex justify-between text-sm">
               <span>
                 {t("receipt.serviceFee")}{" "}
-                {data.business.service_fee_rate
-                  ? `(${formatGuestRate(data.business.service_fee_rate, currentLanguage)}%)`
+                {data.bill.service_fee_rate
+                  ? `(${formatGuestRate(data.bill.service_fee_rate, currentLanguage)}%)`
                   : ""}
                 :
               </span>
@@ -398,7 +407,7 @@ export default function ReceiptGenerator({
                   in all 21 guest bundles) rather than adding a receipt.* key. */}
               <span>{t("bill.loyaltyDiscount")}:</span>
               <span>
-                -{fmtCurrency(data.bill.loyalty_discount ?? 0, currency)}
+                {fmtCurrency(-(data.bill.loyalty_discount ?? 0), currency)}
               </span>
             </div>
           )}

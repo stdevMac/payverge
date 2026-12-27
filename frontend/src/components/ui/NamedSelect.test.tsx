@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import React from "react";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { SelectItem } from "@nextui-org/react";
 import { computeAccessibleName } from "dom-accessibility-api";
 import { NamedSelect } from "./NamedSelect";
@@ -13,7 +13,6 @@ describe("NamedSelect (#446)", () => {
         name="Font Family"
         valueLabel="Sans (DM Sans)"
         selectedKeys={["Inter"]}
-        disallowEmptySelection
       >
         <SelectItem key="Inter" value="Inter">
           Sans (DM Sans)
@@ -37,7 +36,6 @@ describe("NamedSelect (#446)", () => {
         name="Menu layout"
         valueLabel="Grid"
         selectedKeys={["grid"]}
-        disallowEmptySelection
       >
         <SelectItem key="grid" value="grid">
           Grid
@@ -56,7 +54,6 @@ describe("NamedSelect (#446)", () => {
         name="Menu layout"
         valueLabel="List"
         selectedKeys={["list"]}
-        disallowEmptySelection
       >
         <SelectItem key="grid" value="grid">
           Grid
@@ -69,5 +66,28 @@ describe("NamedSelect (#446)", () => {
     expect(
       screen.getByRole("button", { name: "Menu layout, List" }),
     ).toBeInTheDocument();
+  });
+
+  it("closes and keeps the choice when it is picked again", async () => {
+    const onChange = jest.fn();
+    render(
+      <NamedSelect
+        name="Menu layout"
+        valueLabel="Grid"
+        selectedKeys={["grid"]}
+        onChange={onChange}
+      >
+        <SelectItem key="grid">Grid</SelectItem>
+        <SelectItem key="list">List</SelectItem>
+      </NamedSelect>,
+    );
+    const trigger = screen.getByRole("button", { name: "Menu layout, Grid" });
+    fireEvent.click(trigger);
+    fireEvent.click(await screen.findByRole("option", { name: "Grid" }));
+    await waitFor(() =>
+      expect(trigger).toHaveAttribute("aria-expanded", "false"),
+    );
+    expect(onChange).not.toHaveBeenCalled();
+    expect(trigger).toHaveTextContent("Grid");
   });
 });

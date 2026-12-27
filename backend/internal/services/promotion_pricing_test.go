@@ -847,3 +847,32 @@ func TestApplyPromotionsToOrder_DiscardsClientBundleNameAfterCatalogResolve(t *t
 		t.Fatal("unknown id + unknown name must still be item_not_found")
 	}
 }
+
+// A guest's request can list one option many times. A cheaper size must not
+// become cheaper with each one.
+func TestARepeatedCheaperOptionCountsOnce(t *testing.T) {
+	menu := []database.MenuCategory{{ID: "c", Name: "Mains", Items: []database.MenuItem{{
+		ID: "soup", Name: "Soup", Price: 20, IsAvailable: true, Options: []database.MenuItemOption{
+			{ID: "small", Name: "Small", PriceChange: -3}, {ID: "cheese", Name: "Cheese", PriceChange: 2},
+			{ID: "staff", Name: "Staff meal", PriceChange: -20},
+		},
+	}}}}
+	options := func(ids ...string) (out []database.MenuItemOption) {
+		for _, id := range ids {
+			out = append(out, database.MenuItemOption{ID: id})
+		}
+		return out
+	}
+	for want, chosen := range map[float64][]database.MenuItemOption{
+		17: options("small", "small", "small"),
+		24: options("cheese", "cheese"),
+		0:  options("small", "staff"),
+	} {
+		priced, err := ApplyPromotionsToOrder(menu, nil, nil, []PromotionInputLine{{Name: "Soup", MenuItemID: "soup", Quantity: 1, Options: chosen}})
+		require.NoError(t, err)
+		require.Equal(t, want, priced.Lines[0].Subtotal)
+		line := PromotionLinesToBillItems(priced.Lines)[0]
+		database.NormalizeBillItemLineMoney(&line)
+		require.Equal(t, want, line.Subtotal, "a bill edit computes the same")
+	}
+}

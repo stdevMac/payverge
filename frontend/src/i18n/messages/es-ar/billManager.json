@@ -24,14 +24,23 @@
     "noBills": "Sin cuentas",
     "itemsSubtitle": "Revisá la cuenta en vivo y editala solo cuando haga falta."
   },
+  "unsentDishes": {
+    "hint": "Envialos solo si la cocina todavía tiene que prepararlos. No se cobran otra vez. Las notas para la cocina no se incluyen.",
+    "changed": "Estos platos ya están en un pedido de cocina, o la cuenta cambió. Revisá la cuenta.",
+    "refused": "Los platos no se enviaron. Fijate que sigan en el menú e intentá de nuevo.",
+    "unclear": "El servidor no respondió. Si los platos siguen apareciendo acá, envialos de nuevo."
+  },
   "editItems": {
+    "itemAddNeedsManager": "{item} ahora cuesta más en el menú. Recargá la página o pedile a un gerente que lo agregue.",
     "currentItemsSubtitle": "Revisá la cuenta en vivo antes de hacer cambios manuales.",
     "increaseQuantityOrderedAria": "Agregá más con un pedido nuevo",
-    "removalWarning": "Quitar un artículo acá actualiza la cuenta de inmediato y lo saca de su pedido, salvo que ya se haya servido. Los pedidos de delivery se gestionan en Delivery.",
+    "removalWarning": "Quitar un artículo acá actualiza la cuenta de inmediato y lo saca de su pedido, salvo que ya se haya servido. Para cancelar un pedido de delivery completo, usá Delivery.",
     "lockedByPayment": "No se pueden quitar platos después de un pago. Primero reembolsá el pago.",
     "lockedByPaymentStaff": "No se pueden quitar platos después de un pago. Pedile al dueño que primero reembolse el pago.",
-    "manualChangesDescription": "Los cambios actualizan el total al instante y quedan en el historial de la cuenta. Para agregar más de un plato pedido, creá un pedido nuevo para que la cocina lo prepare. Bajar una cantidad solo cambia la cuenta; quitar una línea también la saca del pedido, salvo que ya se haya servido. Los pedidos de delivery no cambian acá; gestionalos en Delivery.",
+    "manualChangesDescription": "Los cambios actualizan el total al instante y quedan en el historial de la cuenta. Para agregar más de un plato pedido, creá un pedido nuevo para que la cocina lo prepare. Bajar una cantidad o quitar una línea también cambia el pedido, salvo que ya se haya servido. Para cancelar un pedido de delivery completo, usá Delivery.",
     "removeItemHelper": "Quitá esta línea de la cuenta en vivo de inmediato.",
+    "quantityOrderSent": "La cocina ya tiene este pedido. Para agregar más, creá un pedido nuevo.",
+    "lastDeliveryDish": "Es el último plato de un pedido de delivery. Cancelá el pedido en Delivery.",
     "voidReasonPlaceholder": "Explicá por qué se anula este artículo",
     "quantityHelper": "Usá cambios de cantidad para ajustar conteos. Anular requiere un motivo.",
     "menuSubtitle": "Buscá, filtrá y agregá artículos del menú sin perder el contexto de la cuenta.",
@@ -52,7 +61,7 @@
     "listLoadRetry": "Reintentar"
   },
   "warnings": {
-    "activeBillsCapped": "Mostrando las cuentas abiertas más recientes. Acota el rango de fechas si falta alguna."
+    "activeBillsCapped": "Mostrando las cuentas abiertas más recientes. Acotá el rango de fechas si falta alguna."
   },
   "noItemsDescription": "Esta cuenta no tiene artículos",
   "billNumber": "Cuenta",
@@ -60,6 +69,8 @@
     "errors": {
       "selectPayment": "Seleccioná un pago para reembolsar",
       "kitchenTicketsLive": "La cocina todavía está preparando esta cuenta — cerrá o cancelá los pedidos abiertos antes de anular.",
+      "paymentInProgress": "Un cliente está pagando con USDC. Por ahora no se puede empezar otro pago con USDC en esta cuenta. Volvé a intentarlo en unos minutos; puede tardar hasta 35.",
+      "deliveryOut": "El repartidor está en camino con el envío de esta cuenta. Marcalo como entregado, fallido o cancelado y después anulá la cuenta.",
       "refundInProgress": "Ya hay un reembolso de este pago en curso. Intentalo de nuevo en unos minutos.",
       "refundStateUnknown": "Un reembolso anterior de este pago se interrumpió y el proveedor no pudo confirmarlo. Ahora no se reembolsó nada. Revisá el pago en el panel del proveedor.",
       "outcomeUnknown": "El servidor no respondió, así que puede que ya esté hecho. Tocá el mismo botón otra vez sin cambiar nada: no se va a hacer dos veces."
@@ -79,11 +90,12 @@
     "hint": "Opcional. Ingresá tu CUIT para emitir la factura a tu nombre.",
     "cuitHint": "La Factura A necesita un CUIT/CUIL. Sin eso, emitimos una Factura B.",
     "docNumberPlaceholder": "ej. 20-12345678-3",
-    "errorEmail": "Ingresá un email válido."
+    "errorEmail": "Ingresá un email válido.",
+    "operatorHint": "Opcional. Cargá el CUIT/DNI del cliente para emitir la factura correctamente."
   },
   "recordPayment": {
     "heldShares": {
-      "payingOnline": "Un cliente está pagando una parte en línea ahora mismo. Esperá ese pago o intentá de nuevo en unos minutos."
+      "payingOnline": "Un cliente está pagando en línea ahora mismo. Esperá ese pago o intentá de nuevo en unos minutos. Un pago con USDC puede tardar hasta media hora."
     },
     "subtitlePayable": "Quedan {remaining} — registrá efectivo, tarjeta u otro medio.",
     "methods": {

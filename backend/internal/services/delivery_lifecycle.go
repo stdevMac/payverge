@@ -55,6 +55,13 @@ var ErrDeliveryOrderNotFound = errors.New("delivery order not found for order")
 // the raw text server-side only.
 var ErrDeliveryInvalidState = errors.New("delivery is not in a state that allows this action")
 
+// ErrDeliveryMoved — a table merge moved the delivery to another bill while it
+// was being called off. Nothing was changed, and trying again helps.
+var ErrDeliveryMoved = errors.New("delivery moved to another check, try again")
+
+// callOffTries is how often calling off a delivery follows it to another bill.
+const callOffTries = 3
+
 // AcceptDeliveryResult tells the handler what the accept did.
 type AcceptDeliveryResult struct {
 	Delivery        *database.DeliveryOrder
@@ -90,6 +97,10 @@ func (s *DeliveryService) DeliveryByOrderID(businessID, orderID uint) (*database
 func (s *DeliveryService) AcceptDeliveryByOrder(businessID, orderID uint, actor string, mode database.DeliveryPaymentMode) (*AcceptDeliveryResult, error) {
 	if !mode.IsValid() {
 		return nil, fmt.Errorf("invalid delivery payment mode %q: %w", mode, ErrDeliveryInvalidState)
+	}
+	// The bill has to have the dishes first: what the guest pays depends on it.
+	if err := database.ChargeWaitingDeliveryOrder(businessID, orderID, actor); err != nil {
+		return nil, err
 	}
 	var delivery database.DeliveryOrder
 	var reconcileOnly bool
@@ -267,15 +278,20 @@ var errExpiryAwaitsTransfer = errors.New("delivery expiry: a USDC transfer may b
 // cleanup — order cancel + bill close + driver release — not just a driver
 // release).
 //
+// All of it is one transaction under the row lock of the bill, so a guest who
+// opens a USDC payment at the same moment is seen or refused, and a failure
+// leaves nothing half called off.
+//
 // For kind=="expired" only: if the bill is found paid inside the tx (payment
 // committed between the sweep's pre-check and this cancel tx), the cancel is
 // aborted and errExpiredButPaid is returned so the caller can reconcile.
 func (s *DeliveryService) cancelDeliveryLinked(deliveryID uint, reason, actor, kind string, terminalStatus database.DeliveryStatus, limits ...database.BillReductionLimit) error {
 	var delivery database.DeliveryOrder
 	var alreadyTerminal bool
-	var bill database.Bill
-	var haveBill bool
-	err := s.db.Transaction(func(tx *gorm.DB) error {
+	orderCancelled := func() {}
+	callOff := func(tx *gorm.DB) error {
+		var bill database.Bill
+		var haveBill bool
 		// Lock-order contract (DEL-PAY-02): bill FIRST, then delivery. The
 		// payment-confirm path (applyConfirmedPaymentTx) takes only the bill
 		// lock, so acquiring it here before deciding serializes cancel/expiry
@@ -288,7 +304,7 @@ func (s *DeliveryService) cancelDeliveryLinked(deliveryID uint, reason, actor, k
 		}
 		if pre.BillID != 0 {
 			err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-				Select("id", "bill_number", "business_id", "table_id", "counter_id", "status", "paid_amount", "total_amount",
+				Select("id", "bill_number", "display_number", "business_id", "table_id", "counter_id", "status", "paid_amount", "total_amount",
 					"subtotal", "tax_amount", "service_fee_amount", "loyalty_discount_cents").
 				First(&bill, pre.BillID).Error
 			if err == nil {
@@ -308,8 +324,7 @@ func (s *DeliveryService) cancelDeliveryLinked(deliveryID uint, reason, actor, k
 			return nil // idempotent — exit early, no writes
 		}
 		if delivery.BillID != pre.BillID {
-			// A table merge moved the delivery while this waited for the bill.
-			return fmt.Errorf("delivery moved to another check, try again: %w", ErrDeliveryInvalidState)
+			return ErrDeliveryMoved // while this waited for the bill
 		}
 
 		limited := len(limits) > 0 && limits[0] != database.ReductionUnlimited
@@ -329,15 +344,23 @@ func (s *DeliveryService) cancelDeliveryLinked(deliveryID uint, reason, actor, k
 				return database.ErrReductionNeedsManager
 			}
 		}
-		if limited && delivery.OrderID != nil {
+		haveOrder := delivery.OrderID != nil
+		var cancelsOrder bool
+		if haveOrder {
 			var order database.Order
-			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-				Select("id", "bill_id", "status").First(&order, *delivery.OrderID).Error; err != nil {
+			err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+				Select("id", "bill_id", "status").First(&order, *delivery.OrderID).Error
+			switch {
+			case errors.Is(err, gorm.ErrRecordNotFound) && !limited:
+				haveOrder = false
+			case err != nil:
 				return fmt.Errorf("lock order of delivery: %w", err)
+			case limited:
+				if err := limits[0].CheckOrderCancelTx(tx, &order); err != nil {
+					return err
+				}
 			}
-			if err := limits[0].CheckOrderCancelTx(tx, &order); err != nil {
-				return err
-			}
+			cancelsOrder = haveOrder && order.Status != database.OrderStatusOrderDelivered
 		}
 
 		// Expiry-specific guard: re-verify under the bill lock that the bill is
@@ -369,34 +392,79 @@ func (s *DeliveryService) cancelDeliveryLinked(deliveryID uint, reason, actor, k
 		}
 
 		now := time.Now().UTC()
-		delivery.Status = terminalStatus
-		delivery.CancelledAt = &now
-		delivery.CancelledBy = actor
-		delivery.CancellationReason = reason
-		// The order keeps its driver, for the driver's cancelled and failed counts.
-		delivery.PaymentExpiresAt = nil
-		clearDeliveryClaim(&delivery)
-		if err := tx.Omit(clause.Associations).Save(&delivery).Error; err != nil {
-			return err
-		}
-		if delivery.DriverID != nil {
-			if err := releaseDriverTx(tx, *delivery.DriverID, deliveryID); err != nil {
+		if haveBill {
+			err := database.RefuseDeliveryCallOffTx(tx, &delivery, bill.ID, now)
+			if kind == "expired" && errors.Is(err, database.ErrOnlineCheckoutInProgress) {
+				return errExpiryAwaitsTransfer // the last transfer can still be reported
+			}
+			if err != nil {
 				return err
 			}
 		}
-		if haveBill && bill.AtTableOrCounter() {
+		if err := database.SaveCalledOffDeliveryTx(tx, &delivery, database.DeliveryCallOff{
+			Status: terminalStatus, Kind: kind, Reason: reason, Actor: actor,
+		}, now); err != nil {
+			return err
+		}
+		// An own bill that holds more than its total was open for this delivery's
+		// order only, after an earlier delivery was called off. It ends as if this
+		// one had not been there: without its charges, and with the alert it has.
+		covered := haveBill && bill.Status == database.BillStatusPartial && bill.PaidAmount > bill.TotalAmount
+		if haveBill && (bill.AtTableOrCounter() || covered) {
 			if err := database.DropDeliveryChargesTx(tx, &bill, &delivery, actor); err != nil {
 				return err
 			}
 		}
-		return tx.Create(&database.DeliveryStatusHistory{
-			DeliveryOrderID: deliveryID, Status: terminalStatus,
-			Notes: fmt.Sprintf("Order %s: %s", kind, reason), ChangedBy: actor,
-		}).Error
-	})
+		// A partly paid bill that goes on keeps its money for the rest. Settling it
+		// below asks for a refund only when that is more than the rest costs.
+		var goesOn bool
+		if haveBill && !bill.AtTableOrCounter() {
+			if err := database.LinkDeliveryLinesTx(tx, bill.ID); err != nil {
+				return err
+			}
+			var err error
+			if goesOn, err = database.BillGoesOnWithoutDeliveryTx(tx, &bill, &delivery); err != nil {
+				return err
+			}
+		}
+		// Raised first, so that settling the bill below adds the amount to this
+		// alert instead of raising a second one.
+		paysTheRest := goesOn && bill.Status == database.BillStatusPartial
+		if haveBill && DeliveryHeldCents(&bill) > 0 && !paysTheRest {
+			// An alert for cancelled orders asks for this delivery too, unless its
+			// order is not cancelled with it: then nothing says how much.
+			if !covered && !cancelsOrder {
+				raiseDeliveryRefundReviewAlert(tx, &delivery, &bill, kind)
+			} else if err := askDeliveryRefundTx(tx, &delivery, &bill, kind); err != nil {
+				return err
+			}
+		}
+		if haveOrder {
+			committed, err := database.CancelDeliveryLinkedOrderTx(tx, *delivery.OrderID, actor, reason)
+			switch {
+			case err == nil:
+				orderCancelled = committed
+			case !isOrderAlreadyTerminalErr(err):
+				return fmt.Errorf("cancel order of delivery: %w", err)
+			}
+		}
+		if !haveBill {
+			return nil
+		}
+		return closeBillOfCalledOffDeliveryTx(tx, &delivery, &bill, goesOn, actor, kind)
+	}
+	var err error
+	for range callOffTries {
+		// A new transaction each time: one that holds the old bill must not wait
+		// for another.
+		delivery = database.DeliveryOrder{}
+		if err = s.db.Transaction(callOff); !errors.Is(err, ErrDeliveryMoved) {
+			break
+		}
+	}
 	if err != nil {
 		// errExpiredButPaid and errExpiryAwaitsTransfer are for ExpireUnpaidDeliveries.
-		return err
+		return database.PauseUSDCAfterRefusal(err, actor)
 	}
 
 	// Already terminal on entry — skip all propagation, re-emission, and
@@ -405,56 +473,86 @@ func (s *DeliveryService) cancelDeliveryLinked(deliveryID uint, reason, actor, k
 		return nil
 	}
 
-	// Raised first, so that settling the bill below adds the amount to this
-	// alert instead of raising a second one.
-	if haveBill && DeliveryHeldCents(&bill) > 0 {
-		s.raiseDeliveryRefundReviewAlert(&delivery, &bill, kind)
-	}
-	// Propagate to order + bill outside the delivery tx (each is itself
-	// transactional and idempotent).
-	if delivery.OrderID != nil {
-		if err := database.CancelDeliveryLinkedOrder(*delivery.OrderID, actor, reason); err != nil &&
-			!isOrderAlreadyTerminalErr(err) {
-			log.Printf("delivery cancel: order cancel failed (delivery=%d order=%d): %v", deliveryID, *delivery.OrderID, err)
-		}
-	}
-	// Cancelling the order settles its bill, but a failed delivery's order can
-	// already be delivered.
-	if haveBill {
-		if err := database.SettleBillAfterCancel(bill.ID); err != nil {
-			log.Printf("delivery cancel: bill settle failed (delivery=%d bill=%d): %v", deliveryID, bill.ID, err)
-		}
-		if tableCheckOverpaid(&bill, &delivery) {
-			// The alert of a cancelled order asks for the delivery's charges too.
-			if asked, err := database.CancelledOrderRefundAsked(s.db, &bill); err != nil {
-				log.Printf("delivery cancel: refund alert lookup failed (delivery=%d bill=%d): %v", deliveryID, bill.ID, err)
-			} else if !asked {
-				s.raiseDeliveryRefundReviewAlert(&delivery, &bill, kind)
-			}
-		}
-	}
-	// Bill decision uses the snapshot taken under the bill lock: an unpaid open
-	// bill is closed; a bill carrying ANY guest money is left alone and flagged
-	// for refund review instead (DEL-PAY-03) — money records are never silently
-	// stranded on a cancelled/failed delivery, and refunds are manual by design.
-	// The check of a table or counter stays open: its guests still owe their food.
-	if haveBill && !bill.AtTableOrCounter() && bill.Status == database.BillStatusOpen && bill.PaidAmount == 0 {
-		remaining := bill.TotalAmount - bill.PaidAmount
-		var closeErr error
-		if remaining > 0 {
-			// Operator CloseBill refuses leftover money. Delivery walk-out is
-			// the explicit abandon door for an unpaid cancelled delivery.
-			closeErr = database.AbandonUnpaidOpenBill(bill.ID, actor, "delivery cancelled unpaid")
-		} else {
-			closeErr = database.CloseBill(bill.ID)
-		}
-		if closeErr != nil && !errors.Is(closeErr, database.ErrBillNotOpen) {
-			log.Printf("delivery cancel: bill close failed (delivery=%d bill=%d): %v", deliveryID, bill.ID, closeErr)
-		}
-	}
-
+	orderCancelled()
 	s.emitDeliveryCancelled(&delivery)
 	s.notifyDeliveryTerminated(&delivery, kind)
+	return nil
+}
+
+// closeBillOfCalledOffDeliveryTx settles the bill of a delivery that was called
+// off with its order. bill is the row as it was locked, less the delivery's own
+// charges. goesOn tells that a delivery's own bill stays open for something else.
+func closeBillOfCalledOffDeliveryTx(tx *gorm.DB, delivery *database.DeliveryOrder, bill *database.Bill, goesOn bool, actor, kind string) error {
+	// Cancelling the order settles its bill, but a failed delivery's order can
+	// already be delivered.
+	if err := database.SettleBillAfterCancelTx(tx, bill.ID); err != nil {
+		return err
+	}
+	if bill.AtTableOrCounter() && database.CalledOffDeliveryIsPaid(bill, delivery) {
+		if err := askDeliveryRefundTx(tx, delivery, bill, kind); err != nil {
+			return err
+		}
+		// Adds the amount to that alert.
+		if err := database.SettleBillAfterCancelTx(tx, bill.ID); err != nil {
+			return err
+		}
+	}
+	// An unpaid open bill is closed; a bill carrying ANY guest money is left
+	// alone and flagged for refund review instead (DEL-PAY-03) — money records
+	// are never silently stranded on a cancelled/failed delivery, and refunds are
+	// manual by design. The check of a table or counter stays open: its guests
+	// still owe their food. So does a bill that goes on for something else, which
+	// then loses what the delivery cost, as that check did above.
+	if bill.AtTableOrCounter() || bill.Status != database.BillStatusOpen && bill.Status != database.BillStatusPartial {
+		return nil
+	}
+	if goesOn {
+		if err := database.TakeDeliveryOffBillTx(tx, bill.ID, delivery, actor); err != nil {
+			return err
+		}
+	}
+	// Cancelling the order can have taken its lines off.
+	var now database.Bill
+	if err := tx.Select("id", "total_amount").First(&now, bill.ID).Error; err != nil {
+		return fmt.Errorf("reload bill of called-off delivery: %w", err)
+	}
+	if goesOn {
+		if bill.PaidAmount > now.TotalAmount {
+			return askDeliveryRefundTx(tx, delivery, bill, kind)
+		}
+		return nil
+	}
+	if bill.Status != database.BillStatusOpen || bill.PaidAmount != 0 {
+		return nil
+	}
+	var err error
+	if now.TotalAmount > 0 {
+		// Operator CloseBill refuses leftover money. Delivery walk-out is
+		// the explicit abandon door for an unpaid cancelled delivery.
+		err = database.AbandonUnpaidOpenBillTx(tx, bill.ID, actor, "delivery cancelled unpaid")
+	} else {
+		err = database.CloseBillTx(tx, bill.ID)
+	}
+	switch {
+	case errors.Is(err, database.ErrBillNotOpen):
+		return nil
+	case errors.Is(err, database.ErrBillHasUnpaidRemaining):
+		log.Printf("delivery cancel: bill stays open (delivery=%d bill=%d): %v", delivery.ID, bill.ID, err)
+		return nil
+	}
+	return err
+}
+
+// askDeliveryRefundTx raises the refund alert of a delivery, unless the one of a
+// cancelled order is there: it asks for the delivery's charges too.
+func askDeliveryRefundTx(tx *gorm.DB, delivery *database.DeliveryOrder, bill *database.Bill, kind string) error {
+	asked, err := database.CancelledOrderRefundAsked(tx, bill)
+	if err != nil {
+		return fmt.Errorf("look for the refund alert of a delivery: %w", err)
+	}
+	if !asked {
+		raiseDeliveryRefundReviewAlert(tx, delivery, bill, kind)
+	}
 	return nil
 }
 
@@ -463,43 +561,21 @@ func (s *DeliveryService) cancelDeliveryLinked(deliveryID uint, reason, actor, k
 // The platform never auto-refunds, so the operator must review and refund
 // out-of-band. Metadata carries identifiers only — amounts never enter alert
 // metadata (alerts:read is a broader audience than financial:read).
-func (s *DeliveryService) raiseDeliveryRefundReviewAlert(delivery *database.DeliveryOrder, bill *database.Bill, kind string) {
-	if s.db == nil || delivery == nil || bill == nil {
-		return
-	}
-	alertSvc := operational_alerts.NewService(s.db)
+func raiseDeliveryRefundReviewAlert(db *gorm.DB, delivery *database.DeliveryOrder, bill *database.Bill, kind string) {
+	title, body, metadata := database.DeliveryRefundAlert(delivery, bill, kind)
+	alertSvc := operational_alerts.NewService(db)
 	if _, err := alertSvc.UpsertAlert(context.Background(), operational_alerts.UpsertAlertInput{
 		BusinessID:   delivery.BusinessID,
 		AlertType:    database.OperationalAlertTypePaymentRefundReview,
 		ResourceType: database.OperationalAlertResourceTypeDelivery,
 		ResourceID:   delivery.ID,
 		Priority:     database.OperationalAlertPriorityHigh,
-		Title:        "Paid delivery cancelled — refund review needed",
-		Body: fmt.Sprintf(
-			"Delivery #%s is %s but the guest has paid on bill #%s. Review and refund manually — automatic refunds are never issued.",
-			delivery.DeliveryNumber, kind, bill.BillNumber,
-		),
-		Metadata: map[string]any{
-			"delivery_id":     delivery.ID,
-			"delivery_number": delivery.DeliveryNumber,
-			"bill_id":         bill.ID,
-			"bill_number":     bill.BillNumber,
-			"reason":          kind,
-		},
+		Title:        title,
+		Body:         body,
+		Metadata:     metadata,
 	}); err != nil {
 		log.Printf("delivery refund-review alert failed (delivery=%d bill=%d): %v", delivery.ID, bill.ID, err)
 	}
-}
-
-// releaseDriverTx frees a driver inside the caller's transaction: back
-// online, current delivery cleared. Fixes the permanent-busy brick (R4).
-func releaseDriverTx(tx *gorm.DB, driverID, deliveryID uint) error {
-	return tx.Model(&database.DeliveryDriver{}).
-		Where("id = ? AND current_delivery_id = ?", driverID, deliveryID).
-		Updates(map[string]interface{}{
-			"status":              database.DriverStatusOnline,
-			"current_delivery_id": nil,
-		}).Error
 }
 
 // kitchenStepsToDelivered are the steps an accepted order takes. An order nobody
@@ -563,17 +639,6 @@ func DeliveryHeldCents(bill *database.Bill) int64 {
 	return bill.PaidAmount
 }
 
-// tableCheckOverpaid tells that the check of a table or counter holds money for
-// a delivery that was called off: more than its new total, or, when it was
-// already settled, the fee and driver tip that stay on it.
-func tableCheckOverpaid(bill *database.Bill, delivery *database.DeliveryOrder) bool {
-	if !bill.AtTableOrCounter() || bill.PaidAmount <= 0 {
-		return false
-	}
-	settled := bill.Status != database.BillStatusOpen && bill.Status != database.BillStatusPartial
-	return bill.PaidAmount > bill.TotalAmount || settled && delivery.DeliveryFee+delivery.DriverTip > 0
-}
-
 func isOrderAlreadyTerminalErr(err error) bool {
 	// database.UpdateOrderStatus returns a ValidateTransition error for
 	// terminal→terminal; treat as idempotent success.
@@ -594,7 +659,7 @@ func (s *DeliveryService) notifyDeliveryAccepted(delivery *database.DeliveryOrde
 	locale := guestNotificationLocale(delivery, business)
 	var title, body string
 	if mode == database.DeliveryPaymentOnline {
-		payURL := fmt.Sprintf("%s/delivery/%s/pay", publicSiteBaseURL(), delivery.DeliveryNumber)
+		payURL := deliveryGuestURL(delivery, business, "pay")
 		title, body = localizedAcceptedPayMessage(delivery.DeliveryNumber, payURL, int(deliveryPaymentWindow.Minutes()), locale)
 	} else {
 		total := "—"
@@ -654,6 +719,18 @@ func (s *DeliveryService) notifyDeliveryTerminated(delivery *database.DeliveryOr
 		return
 	}
 	s.notifyCancellation(delivery)
+}
+
+// DeliveryCalledOffWithBill does what follows when a delivery went with its bill,
+// which was voided or closed, or with its order, which the guest cancelled. Those
+// who did that announce the bill and the order themselves.
+func (s *DeliveryService) DeliveryCalledOffWithBill(delivery database.DeliveryOrder) {
+	events.GetHub().PublishJSON(delivery.BusinessID, "delivery.cancelled", &delivery)
+	if err := operational_alerts.NewService(s.db).ResolveAlertForResource(context.Background(), delivery.BusinessID,
+		database.OperationalAlertResourceTypeDelivery, delivery.ID, operational_alerts.Actor{Name: delivery.CancelledBy}, string(delivery.Status)); err != nil {
+		log.Printf("delivery called off with its bill: alert resolve failed (delivery=%d): %v", delivery.ID, err)
+	}
+	s.notifyCancellation(&delivery)
 }
 
 func (s *DeliveryService) emitDeliveryUpdated(delivery *database.DeliveryOrder) {

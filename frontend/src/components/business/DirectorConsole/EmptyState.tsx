@@ -39,7 +39,7 @@ export default function EmptyState({ suggestions, onPick }: EmptyStateProps) {
             key={suggestion}
             type="button"
             onClick={() => onPick(suggestion)}
-            className="px-3 py-1.5 rounded-full border border-warm-200 text-sm text-ink-800 hover:bg-warm-50"
+            className="max-w-full px-3 py-1.5 rounded-2xl border border-warm-200 text-start text-sm text-ink-800 hover:bg-warm-50"
           >
             {suggestion}
           </button>

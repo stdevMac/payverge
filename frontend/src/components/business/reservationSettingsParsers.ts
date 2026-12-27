@@ -1,9 +1,11 @@
+import { tryParseWholeNumber } from "@/lib/parseLocaleDecimal";
+
 export const parseIntegerInput = (value: string, fallback: number) => {
   if (value.trim() === "") {
     return fallback;
   }
 
-  const parsed = Number.parseInt(value, 10);
+  const parsed = tryParseWholeNumber(value) ?? Number.parseInt(value, 10);
   return Number.isNaN(parsed) ? fallback : parsed;
 };
 

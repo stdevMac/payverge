@@ -73,6 +73,8 @@
     "title": "Revisá tu menú",
     "joinsExisting": "Los platos nuevos de {names} se agregan a la categoría que ya tenés.",
     "skipExisting": "Omitir las categorías que ya tenés: {names}",
+    "repeatedDishes": "{count} platos ya están en tu menú. Si los importás, se agregan por segunda vez:",
+    "repeatedDishesOne": "1 plato ya está en tu menú. Si lo importás, se agrega por segunda vez:",
     "checkPrice": "Revisá este precio"
   },
   "pasteList": {

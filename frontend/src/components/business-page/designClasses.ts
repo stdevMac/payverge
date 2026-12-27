@@ -1,6 +1,9 @@
 type CornerRadius = "none" | "small" | "medium" | "large";
 type ShadowIntensity = "none" | "subtle" | "medium" | "strong";
 export type HeroLayout = "centered" | "split-left" | "split-right";
+/** Demo venues were seeded with a layout that does not exist; it is centered. */
+export const heroLayoutOf = (value: unknown): HeroLayout =>
+  value === "split-left" || value === "split-right" ? value : "centered";
 export type SectionDensity = "compact" | "comfortable";
 type MenuLayout = "grid" | "list";
 type HeaderStyle = "banner" | "minimal" | "classic";

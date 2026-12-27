@@ -19,6 +19,9 @@ import (
 const (
 	ErrCodePinRequired = "pin_required"
 	ErrCodePinInvalid  = "pin_invalid"
+	// ErrCodePinNotSet means the person has the power but no PIN yet. The
+	// dashboard offers to set the first one there and repeats the action.
+	ErrCodePinNotSet = "pin_not_set"
 )
 
 // managerPinHeader is the HTTP header the frontend sets after collecting a
@@ -58,9 +61,11 @@ func managerPinPrincipal(staffID uint) string {
 //   - Staff with a configured PIN hash: must supply `X-Manager-Pin`; bcrypt
 //     mismatch returns 403 with code `pin_invalid`. Missing header → 403
 //     with code `pin_required`.
-//   - Staff without a PIN hash yet: action is allowed (we don't lock people
-//     out before onboarding), but the audit row is marked `pin_present=false`
-//     so reviewers can spot it.
+//   - Staff without a PIN hash yet: refused with code `pin_not_set`. Without a
+//     PIN nothing tells the manager from whoever picked up their tablet. The
+//     exception is a bill line and a person who may only take off dishes the
+//     kitchen has not accepted: the handler refuses everything sensitive, so
+//     they go on and the audit row is marked `pin_present=false`.
 //
 // On every accepted call we synchronously append a row to `comp_void_audit`
 // with the supplied `targetType` / `action`. When the handler then refuses the
@@ -95,64 +100,69 @@ func RequireManagerPIN(targetType, action string) gin.HandlerFunc {
 			}
 		}
 
-		tokenType, _ := c.Get("token_type")
-		ts, _ := tokenType.(string)
-
 		// Owners (web3 / OAuth) bypass the PIN — they're the highest authority
 		// on the business and we don't want to invent a separate flow for them.
 		// We still log the audit row so the trail covers them too.
-		if ts != "staff" {
-			entry.PinPresent = false
+		if c.GetString("token_type") != "staff" {
 			runAudited(c, entry)
 			return
 		}
 
-		staffID := staffIDFromContext(c)
-		if staffID == nil {
-			RespondWithError(c, http.StatusForbidden, ErrCodeForbidden, "Staff identity is required for this action")
-			c.Abort()
-			return
-		}
-		entry.StaffID = staffID
-
-		hasPin, err := database.StaffHasPin(*staffID)
-		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-			RespondWithError(c, http.StatusInternalServerError, ErrCodeForbidden, "Failed to verify manager PIN")
-			c.Abort()
-			return
-		}
-
-		supplied := strings.TrimSpace(c.GetHeader(managerPinHeader))
-		if !hasPin || supplied == "" {
-			// Nothing to compare, but a locked staffer is still told so.
-			if _, lerr := pinThrottleResult(*staffID, managerPinThrottleKind,
-				managerPinThrottle.Check(c.Request.Context(), managerPinPrincipal(*staffID), managerPinThrottleKind)); lerr != nil {
-				abortManagerPin(c, lerr)
-				return
-			}
-		}
-
-		if !hasPin {
-			// Pre-enrollment grace: allow the action but mark the audit row
-			// so operators can see who acted without a PIN configured.
-			entry.PinPresent = false
+		limitedByHandler := targetType == "bill_item" && BillReductionLimitFor(c) != database.ReductionUnlimited
+		if passStaffPin(c, entry, limitedByHandler) {
 			runAudited(c, entry)
-			return
 		}
-
-		if supplied == "" {
-			RespondWithError(c, http.StatusForbidden, ErrCodePinRequired, "Enter your own PIN")
-			c.Abort()
-			return
-		}
-
-		if _, err := verifyThrottledPin(c.Request.Context(), *staffID, supplied, managerPinThrottleKind); err != nil {
-			abortManagerPin(c, err)
-			return
-		}
-		entry.PinPresent = true
-		runAudited(c, entry)
 	}
+}
+
+// passStaffPin checks the PIN of the staff member behind the request and notes
+// them on the audit entry. When it returns false it has already answered the
+// request. withoutPinOK lets a person who has no PIN go on.
+func passStaffPin(c *gin.Context, entry *database.CompVoidAudit, withoutPinOK bool) bool {
+	staffID := staffIDFromContext(c)
+	if staffID == nil {
+		RespondWithError(c, http.StatusForbidden, ErrCodeForbidden, "Staff identity is required for this action")
+		c.Abort()
+		return false
+	}
+	entry.StaffID = staffID
+
+	hasPin, err := database.StaffHasPin(*staffID)
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		RespondWithError(c, http.StatusInternalServerError, ErrCodeForbidden, "Failed to verify manager PIN")
+		c.Abort()
+		return false
+	}
+
+	supplied := strings.TrimSpace(c.GetHeader(managerPinHeader))
+	if !hasPin || supplied == "" {
+		// Nothing to compare, but a locked staffer is still told so.
+		if _, lerr := pinThrottleResult(*staffID, managerPinThrottleKind,
+			managerPinThrottle.Check(c.Request.Context(), managerPinPrincipal(*staffID), managerPinThrottleKind)); lerr != nil {
+			abortManagerPin(c, lerr)
+			return false
+		}
+	}
+
+	switch {
+	case !hasPin && withoutPinOK:
+		return true
+	case !hasPin:
+		RespondWithError(c, http.StatusForbidden, ErrCodePinNotSet, "Set your PIN first")
+		c.Abort()
+		return false
+	case supplied == "":
+		RespondWithError(c, http.StatusForbidden, ErrCodePinRequired, "Enter your own PIN")
+		c.Abort()
+		return false
+	}
+
+	if _, err := verifyThrottledPin(c.Request.Context(), *staffID, supplied, managerPinThrottleKind); err != nil {
+		abortManagerPin(c, err)
+		return false
+	}
+	entry.PinPresent = true
+	return true
 }
 
 // abortManagerPin answers a request whose PIN was not accepted. Everything that
@@ -180,6 +190,13 @@ func runAudited(c *gin.Context, entry *database.CompVoidAudit) {
 	c.Next()
 	status := c.Writer.Status()
 	if entry.ID == 0 || status < http.StatusBadRequest || status >= http.StatusInternalServerError {
+		return
+	}
+	markAuditRefused(c, entry)
+}
+
+func markAuditRefused(c *gin.Context, entry *database.CompVoidAudit) {
+	if entry.ID == 0 {
 		return
 	}
 	entry.Action += database.AuditRefusedSuffix

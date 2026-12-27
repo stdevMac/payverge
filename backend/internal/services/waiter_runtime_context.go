@@ -110,9 +110,7 @@ func BuildWaiterRuntimeContext(
 		aiName = "Sage"
 	}
 
-	addr := business.Address
-	businessAddress := fmt.Sprintf("%s, %s, %s %s, %s",
-		addr.Street, addr.City, addr.State, addr.PostalCode, addr.Country)
+	businessAddress := FormatBusinessAddress(business, locale)
 
 	return WaiterRuntimeContext{
 		BusinessID:          business.ID,

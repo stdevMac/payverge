@@ -886,6 +886,11 @@ func TestGenerateMarketingImageSingleflight_IdenticalConcurrentRequestsReserveOn
 	classifierRelease := make(chan struct{})
 	classifier.release = classifierRelease
 	classifier.passed = make(chan struct{}, 2)
+	// Without this the second request could still be on its way to the shared
+	// job when the first one ends, and would rightly start a new one.
+	joined := make(chan struct{}, 2)
+	imageJobJoined = func() { joined <- struct{}{} }
+	t.Cleanup(func() { imageJobJoined = nil })
 	body := `{"name":"Carbonara","play":"featured_dish","aspect_ratio":"4:5","template_style":"editorial","visual_mood":"natural","safe_region":"Headline"}`
 
 	start := make(chan struct{})
@@ -905,6 +910,8 @@ func TestGenerateMarketingImageSingleflight_IdenticalConcurrentRequestsReserveOn
 	close(classifierRelease)
 	<-classifier.passed
 	<-classifier.passed
+	<-joined
+	<-joined
 	<-provider.started
 
 	require.Equal(t, int32(2), classifier.calls.Load(), "both requests crossed the deterministic pre-singleflight barrier")
@@ -992,6 +999,9 @@ func setupMarketingImageHandlerWithProvider(t *testing.T, provider llm.Provider)
 
 	gormDB, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
+	sqlDB, err := gormDB.DB()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = sqlDB.Close() }) // a repeated run (-count) starts empty
 	require.NoError(t, gormDB.AutoMigrate(&database.Business{}, &database.AIImageUsage{}))
 	database.SetTestDB(gormDB)
 	business := &database.Business{BusinessId: "marketing-image-validation-biz", Name: "Validation Cafe", IsActive: true, DefaultLanguage: "en"}

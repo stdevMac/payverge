@@ -6,6 +6,8 @@ import React from "react";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import DeliveryPayPage from "./page";
 import toast from "react-hot-toast";
+import { setInstanceForTests } from "@/hooks/useInstance";
+import { parseInstanceInfo } from "@/lib/instance/instanceInfo";
 import { guestDeliveryApi } from "@/api/delivery";
 import type { PublicDeliveryTrackingDto } from "@/api/delivery";
 import {
@@ -192,6 +194,20 @@ describe("payable state", () => {
 
     const section = await screen.findByTestId("payment-section-stub");
     expect(section).toHaveAttribute("data-hide-tip", "true");
+  });
+
+  it("names the instance when the venue has no name", async () => {
+    setInstanceForTests(
+      parseInstanceInfo({
+        registration_mode: "invite",
+        features: {},
+        product_name: "Bistro OS",
+      }),
+    );
+    mockTrack.mockResolvedValue(buildTracking({ business_name: undefined }));
+    render(<DeliveryPayPage />);
+    expect(await screen.findByText("Bistro OS")).toBeInTheDocument();
+    setInstanceForTests(null);
   });
 
   it("shows the page title key while payable", async () => {

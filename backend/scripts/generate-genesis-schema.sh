@@ -72,7 +72,7 @@ CONTAINER_NAME="${GENESIS_CONTAINER_PREFIX:-payverge-genesis}-$$-${PORT}-$(date 
 DSN="postgres://payverge:genesis@127.0.0.1:${PORT}/payverge?sslmode=disable"
 
 cleanup() {
-  docker rm -f "${CONTAINER_NAME}" >/dev/null 2>&1 || true
+  docker rm -fv "${CONTAINER_NAME}" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 

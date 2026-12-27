@@ -8,11 +8,13 @@
 ## Migrations
 Schema = genesis baseline (`backend/schema/genesis/current_schema.sql`, regenerated at the newest migration) + numbered pairs in `backend/migrations/` (`NNNNNN_name.up.sql` + `.down.sql`).
 
-**2 migrations** currently (HEAD `000002`; release 1.1.0 is at version 1, releases 1.0.0 to 1.0.3 are at version 0, the open-source squash). Verify with `ls backend/migrations`.
+**3 migrations** currently (HEAD `000003`; releases 1.2.0 to 1.3.1 are at version 2, release 1.1.0 is at version 1, releases 1.0.0 to 1.0.3 are at version 0, the open-source squash). Verify with `ls backend/migrations`.
 
 | Migration | Change |
 |---|---|
 | `000001_marketing_activity_handoff_statuses` | `marketing_activities.status` CHECK also allows `ready` and `approved` |
+| `000002_fiscal_reissue_and_guest_consent` | Consent dates, issuer and environment of fiscal documents, credited invoices issued again, cash movement keys |
+| `000003_ledger_dates_bill_numbers_and_stored_terms` | `payment_adjustments` (dated provider refunds and disputes), `business_sequences` and `bills.display_number`, rates on bills, pay rate on approved hours, offer terms on discount lines, refund columns for loyalty |
 
 Status-like columns: `internal/database/status_constraints_test.go` compares the Go constants with the baseline's CHECK lists and varchar lengths, because SQLite enforces neither.
 
@@ -51,7 +53,7 @@ models.go / models_json.go — Bill, Payment, AlternativePayment, etc. + custom 
 | Business | businesses, staff, staff_memberships, staff_invitations, staff_identities, staff_permission_denies, staff_login_codes, business_operating_hours, business_operating_exceptions, business_schedule_settings, business_alert_settings |
 | Menu | menus, offers, bundles, menu_extraction_jobs, menu_extraction_images, menu_wizard_sessions, menu_wizard_messages (categories and items are JSON on `menus.categories`) |
 | Tables/Reservations | tables, table_reservations, reservation_settings, reservation_status_histories, table_combinations, table_combination_members |
-| Bills/Orders | bills, bill_items, bill_history_events, bill_split_shares, orders, payments, alternative_payments, payment_refunds, payment_refund_destinations, crypto_payment_quotes |
+| Bills/Orders | bills, bill_items, bill_history_events, bill_split_shares, orders, payments, alternative_payments, payment_refunds, payment_refund_destinations, payment_adjustments, crypto_payment_quotes, business_sequences (the last bill and order number of each venue) |
 | Inventory | inventory_items, inventory_movements, inventory_recipes, inventory_settings, inventory_alert_logs |
 | Delivery | delivery_orders, delivery_drivers, delivery_zones, delivery_settings, delivery_status_history |
 | CRM | customers, customer_businesses, customer_addresses, customer_preferences, customer_visits, customer_communications (tags and notes are columns on `customer_businesses`) |

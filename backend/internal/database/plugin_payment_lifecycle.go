@@ -148,6 +148,9 @@ func ResolvePendingPluginPayment(billID uint, provider, providerPaymentID string
 
 	resolved := false
 	err := db.Transaction(func(tx *gorm.DB) error {
+		if err := lockBillRowTx(tx, billID); err != nil {
+			return err
+		}
 		var payment AlternativePayment
 		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
 			Where("bill_id = ? AND payment_method = ? AND participant_addr = ?", billID, AlternativePaymentMethod(strings.TrimSpace(provider)), strings.TrimSpace(providerPaymentID)).
@@ -197,15 +200,14 @@ func ResolvePendingPluginPayment(billID uint, provider, providerPaymentID string
 // confirm the request, nor the server a transfer already sent, for a released
 // share. The share is locked first, so a request made meanwhile is seen.
 //
-// A USDC quote does not name its share. One counts when it was issued for the
-// bill after the checkout was opened and the share was used again since.
+// A USDC quote for the share counts when it was issued after the checkout.
 func splitShareSwitchedFromCheckoutTx(tx *gorm.DB, checkout AlternativePayment, now time.Time) (bool, error) {
 	shareID, ok := splitShareIDFromAlternativePayment(checkout)
 	if !ok {
 		return false, nil
 	}
 	var share BillSplitShare
-	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id", "updated_at").
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id").
 		Where("bill_id = ? AND status = ?", checkout.BillID, BillSplitShareStatusHeld).
 		Take(&share, shareID).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -223,14 +225,13 @@ func splitShareSwitchedFromCheckoutTx(tx *gorm.DB, checkout AlternativePayment, 
 		return requests > 0, err
 	}
 
-	if !share.UpdatedAt.After(checkout.CreatedAt) ||
-		(tx.Name() != "postgres" && !tx.Migrator().HasTable(&CryptoPaymentQuote{})) {
+	if tx.Name() != "postgres" && !tx.Migrator().HasTable(&CryptoPaymentQuote{}) {
 		return false, nil
 	}
 	var quotes int64
 	err := tx.Model(&CryptoPaymentQuote{}).
-		Where("bill_id = ? AND status = ? AND expires_at > ? AND issued_at >= ?",
-			checkout.BillID, CryptoPaymentQuoteStatusActive, now, checkout.CreatedAt.UTC().Truncate(time.Second)).
+		Where("bill_id = ? AND split_share_id = ? AND status = ? AND expires_at > ? AND issued_at >= ?",
+			checkout.BillID, shareID, CryptoPaymentQuoteStatusActive, now, checkout.CreatedAt.UTC().Truncate(time.Second)).
 		Count(&quotes).Error
 	return quotes > 0, err
 }

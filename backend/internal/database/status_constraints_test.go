@@ -44,6 +44,7 @@ var statusColumns = []statusColumn{
 	{column: "marketing_activities.status", dir: "services/marketing", prefix: "ActivityStatus"},
 	{column: "missing_translations.status", dir: "database", prefix: "MissingTranslationStatus"},
 	{column: "ops_assistant_requests.status", literals: []string{"pending", "processing", "completed", "failed"}},
+	{column: "payment_adjustments.kind", dir: "database", typ: "PaymentAdjustmentKind"},
 	{column: "report_deliveries.state", dir: "database", typ: "ReportDeliveryState"},
 	{column: "restaurant_spaces.measurement_unit", dir: "database", prefix: "SpaceUnit"},
 	{column: "restaurant_spaces.status", dir: "database", prefix: "SpaceStatus"},

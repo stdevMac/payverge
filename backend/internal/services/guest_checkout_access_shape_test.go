@@ -111,3 +111,19 @@ func BenchmarkGuestCheckoutOnStaffBill(b *testing.B) {
 		})
 	}
 }
+
+// BenchmarkQuoteForTable prices a guest's cart at a table that has an open bill.
+func BenchmarkQuoteForTable(b *testing.B) {
+	service, table := setupGuestCheckoutTest(b)
+	input := checkoutInput(table.TableCode, "bench-quote")
+	if _, err := service.Checkout(context.Background(), input); err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := service.QuoteForTable(context.Background(), table.TableCode, input.Items, ""); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

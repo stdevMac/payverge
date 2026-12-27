@@ -1,13 +1,16 @@
 package database
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math/rand/v2"
+	"slices"
 	"strings"
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/stdevmac/payverge/backend/internal/txhash"
 )
@@ -62,6 +65,14 @@ const (
 	// minus the handler's block-time skew, so one transfer can never fall in
 	// the window of two quotes that shared an exact amount.
 	CryptoQuoteLateTransferGrace = 2 * time.Minute
+	// CryptoQuotePauseDuration is how long a bill gives out no new quote after a
+	// transfer that may be on its way kept staff from voiding or merging it. It
+	// outlasts every quote the bill already had, grace included, so staff get
+	// the bill to themselves at the end however often a guest asks.
+	CryptoQuotePauseDuration = 45 * time.Minute
+	// cryptoTransferReportMargin is how much longer a share stays held than its
+	// quote takes transfers: the last one still needs its confirmations.
+	cryptoTransferReportMargin = 3 * time.Minute
 	// cryptoQuoteInsertAttempts bounds retries when a concurrent issuer took
 	// the same exact amount between our read and our insert. Each failed
 	// attempt implies another issuer succeeded, so with the random start
@@ -87,6 +98,9 @@ var (
 	// ErrCryptoQuoteClientLimitReached: the requesting client already holds
 	// CryptoQuoteMaxActivePerClient active quotes on this bill.
 	ErrCryptoQuoteClientLimitReached = errors.New("too many active crypto payment quotes from this client for this bill")
+	// ErrCryptoQuotesPaused: staff are about to void or merge the bill, so no
+	// new USDC payment may start on it (see CryptoQuotePauseDuration).
+	ErrCryptoQuotesPaused = errors.New("new crypto payments are paused for this bill")
 	// ErrCryptoQuoteAmountsExhausted: every exact amount near this base amount
 	// is held by another live quote for the same wallet.
 	ErrCryptoQuoteAmountsExhausted = errors.New("no unique crypto payment amount available")
@@ -113,9 +127,23 @@ type CryptoPaymentQuote struct {
 	Status            CryptoPaymentQuoteStatus `gorm:"size:16;not null;default:active;index:idx_crypto_payment_quotes_bill_status,priority:2" json:"status"`
 	IssuedAt          time.Time                `gorm:"not null" json:"issued_at"`
 	ExpiresAt         time.Time                `gorm:"not null;index:idx_crypto_payment_quotes_wallet_amount,priority:4" json:"expires_at"`
-	ConsumedAt        *time.Time               `json:"consumed_at,omitempty"`
-	ConsumedTxHash    *string                  `gorm:"size:66" json:"consumed_tx_hash,omitempty"`
-	PaymentID         *uint                    `gorm:"index:idx_crypto_payment_quotes_payment_id,where:payment_id IS NOT NULL" json:"payment_id,omitempty"`
+	// SubmittedAt is when the guest's page opened the wallet to pay this quote.
+	// While it is set the quote reserves its part of the bill (billReservationsTx).
+	// It goes back to nil when the guest says no there or opens another quote for
+	// the same purpose.
+	SubmittedAt *time.Time `json:"-"`
+	// PayerGuestSession is the guest who asked for the quote, as
+	// guestsession.Fingerprint stores a session. It is nil when that is not known.
+	PayerGuestSession *string `gorm:"size:64" json:"-"`
+	// SplitShareID is the share of a split bill the quote pays. It is nil for
+	// one that pays from what nobody reserved.
+	SplitShareID *uint `json:"-"`
+	// BillCents is the part of the bill the quote pays, without the tip, in the
+	// currency of the bill. It is nil for a quote from before this column.
+	BillCents      *int64     `json:"-"`
+	ConsumedAt     *time.Time `json:"consumed_at,omitempty"`
+	ConsumedTxHash *string    `gorm:"size:66" json:"consumed_tx_hash,omitempty"`
+	PaymentID      *uint      `gorm:"index:idx_crypto_payment_quotes_payment_id,where:payment_id IS NOT NULL" json:"payment_id,omitempty"`
 	// ClientKey is an opaque keyed hash of the requesting client (never a raw
 	// IP), held only while the quote is active; see CryptoQuoteMaxActivePerClient.
 	ClientKey *string   `gorm:"size:64" json:"-"`
@@ -136,6 +164,14 @@ type IssueCryptoPaymentQuoteInput struct {
 	BaseMicrounits    int64
 	IssuedAt          time.Time
 	ExpiresAt         time.Time
+	// AmountCents is the part of the bill the quote pays, without the tip. It
+	// has to fit beside what others reserved once the bill is locked. Zero
+	// skips the check and leaves the quote without BillCents.
+	AmountCents int64
+	// SplitShareID is the held share of a split bill the quote pays, or 0.
+	SplitShareID uint
+	// PayerGuestSession is the asking guest (guestsession.Fingerprint), or nil.
+	PayerGuestSession *string
 	// ClientKey identifies the requesting client for the per-client cap. It
 	// must be an opaque 32-hex-char keyed hash, never a raw address; empty
 	// skips the per-client cap (non-guest callers).
@@ -149,10 +185,13 @@ func NormalizeCryptoQuoteAddress(address string) string {
 }
 
 // IssueCryptoPaymentQuote reserves a unique exact amount for one guest quote.
-// It runs as short independent statements (no long transaction): the partial
-// unique index on (chain_id, settlement_address, exact_microunits) WHERE
-// status = 'active' is what guarantees uniqueness under concurrency; the read
-// of taken amounts only makes a collision unlikely.
+// The partial unique index on (chain_id, settlement_address, exact_microunits)
+// WHERE status = 'active' is what guarantees uniqueness under concurrency; the
+// read of taken amounts only makes a collision unlikely.
+//
+// The quote is written under the bill's row lock, and only while the bill takes
+// payments. A void, merge or redemption holds the same lock while it looks for
+// quotes, so none can appear behind its back.
 func IssueCryptoPaymentQuote(in IssueCryptoPaymentQuoteInput) (*CryptoPaymentQuote, error) {
 	return issueCryptoPaymentQuote(db, in)
 }
@@ -186,75 +225,133 @@ func issueCryptoPaymentQuote(conn *gorm.DB, in IssueCryptoPaymentQuoteInput) (*C
 		return nil, fmt.Errorf("expire stale crypto quotes: %w", err)
 	}
 
+	quote := &CryptoPaymentQuote{
+		BillID:            in.BillID,
+		BusinessID:        in.BusinessID,
+		ChainID:           in.ChainID,
+		SettlementAddress: address,
+		PaymentMethod:     strings.TrimSpace(in.PaymentMethod),
+		BaseMicrounits:    in.BaseMicrounits,
+		Status:            CryptoPaymentQuoteStatusActive,
+		IssuedAt:          now,
+		ExpiresAt:         expiresAt,
+		ClientKey:         clientKey,
+		PayerGuestSession: in.PayerGuestSession,
+		CreatedAt:         now,
+		UpdatedAt:         now,
+	}
+	if in.AmountCents > 0 {
+		quote.BillCents = &in.AmountCents
+	}
+	if in.SplitShareID != 0 {
+		quote.SplitShareID = &in.SplitShareID
+	}
+	err := conn.Transaction(func(tx *gorm.DB) error {
+		bill, err := lockPayableBillTx(tx, in.BillID)
+		if err != nil {
+			return err
+		}
+		if in.SplitShareID != 0 {
+			if _, err := heldShareForQuoteTx(tx, in.BillID, in.SplitShareID, now); err != nil {
+				return err
+			}
+		}
+		if err := refusePausedCryptoQuotesTx(tx, in.BillID, in.SplitShareID, now); err != nil {
+			return err
+		}
+		if in.AmountCents > 0 {
+			beside := reservationsBeside{payer: in.PayerGuestSession, shareID: in.SplitShareID}
+			if err := refuseGuestPaymentTx(tx, bill, in.AmountCents, beside, now); err != nil {
+				return err
+			}
+		}
+		return insertCryptoPaymentQuoteTx(tx, quote)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return quote, nil
+}
+
+// lockPayableBillTx locks a bill for a payment that is about to start, or
+// returns ErrBillNotPayable when it no longer takes one. An abandoned bill
+// still does (see applyBillPaymentAmounts).
+func lockPayableBillTx(tx *gorm.DB, billID uint) (*Bill, error) {
+	var bill Bill
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+		Select("id", "business_id", "table_id", "counter_id", "status", "total_amount", "paid_amount").
+		Where("id = ?", billID).Take(&bill).Error; err != nil {
+		return nil, fmt.Errorf("lock bill for payment: %w", err)
+	}
+	switch bill.Status {
+	case BillStatusPaid, BillStatusClosed, BillStatusVoided:
+		return nil, ErrBillNotPayable
+	}
+	return &bill, nil
+}
+
+// insertCryptoPaymentQuoteTx checks the caps and stores the quote with a unique
+// offset, which it fills in.
+func insertCryptoPaymentQuoteTx(tx *gorm.DB, quote *CryptoPaymentQuote) error {
+	now := quote.IssuedAt
 	// One read answers both caps: the bill's live quotes and, of those, the
 	// ones this client holds. NULL client keys never match.
 	// Scanned straight into two ints (Row, not Scan into a struct) so the
 	// folded count costs no more than the plain COUNT it replaced.
 	var activeForBill, activeForClient int64
 	clientKeyArg := ""
-	if clientKey != nil {
-		clientKeyArg = *clientKey
+	if quote.ClientKey != nil {
+		clientKeyArg = *quote.ClientKey
 	}
-	if err := conn.Model(&CryptoPaymentQuote{}).
+	if err := tx.Model(&CryptoPaymentQuote{}).
 		Select("COUNT(*), COALESCE(SUM(CASE WHEN client_key = ? THEN 1 ELSE 0 END), 0)", clientKeyArg).
-		Where("bill_id = ? AND status = ? AND expires_at > ?", in.BillID, CryptoPaymentQuoteStatusActive, now).
+		Where("bill_id = ? AND status = ? AND expires_at > ?", quote.BillID, CryptoPaymentQuoteStatusActive, now).
 		Row().Scan(&activeForBill, &activeForClient); err != nil {
-		return nil, fmt.Errorf("count active crypto quotes: %w", err)
+		return fmt.Errorf("count active crypto quotes: %w", err)
 	}
-	if clientKey != nil && activeForClient >= CryptoQuoteMaxActivePerClient {
-		return nil, ErrCryptoQuoteClientLimitReached
+	if quote.ClientKey != nil && activeForClient >= CryptoQuoteMaxActivePerClient {
+		return ErrCryptoQuoteClientLimitReached
 	}
 	if activeForBill >= CryptoQuoteMaxActivePerBill {
-		return nil, ErrCryptoQuoteLimitReached
+		return ErrCryptoQuoteLimitReached
 	}
 
-	low := in.BaseMicrounits + 1
-	high := in.BaseMicrounits + CryptoQuoteMaxOffsetMicrounits
+	low := quote.BaseMicrounits + 1
+	high := quote.BaseMicrounits + CryptoQuoteMaxOffsetMicrounits
 	reuseCutoff := now.Add(-CryptoQuoteAmountReuseCooldown)
 	for attempt := 0; attempt < cryptoQuoteInsertAttempts; attempt++ {
 		// Re-read on every attempt: a unique violation means another issuer
 		// committed an amount since our last read, possibly more than one.
 		var takenAmounts []int64
-		if err := conn.Model(&CryptoPaymentQuote{}).
+		if err := tx.Model(&CryptoPaymentQuote{}).
 			Where("chain_id = ? AND settlement_address = ? AND exact_microunits BETWEEN ? AND ? AND expires_at > ?",
-				in.ChainID, address, low, high, reuseCutoff).
+				quote.ChainID, quote.SettlementAddress, low, high, reuseCutoff).
 			Pluck("exact_microunits", &takenAmounts).Error; err != nil {
-			return nil, fmt.Errorf("load taken crypto quote amounts: %w", err)
+			return fmt.Errorf("load taken crypto quote amounts: %w", err)
 		}
 		taken := make(map[int64]struct{}, len(takenAmounts))
 		for _, amount := range takenAmounts {
-			taken[amount-in.BaseMicrounits] = struct{}{}
+			taken[amount-quote.BaseMicrounits] = struct{}{}
 		}
 		offset, ok := pickFreeCryptoQuoteOffset(taken)
 		if !ok {
-			return nil, ErrCryptoQuoteAmountsExhausted
+			return ErrCryptoQuoteAmountsExhausted
 		}
-		quote := &CryptoPaymentQuote{
-			BillID:            in.BillID,
-			BusinessID:        in.BusinessID,
-			ChainID:           in.ChainID,
-			SettlementAddress: address,
-			PaymentMethod:     strings.TrimSpace(in.PaymentMethod),
-			BaseMicrounits:    in.BaseMicrounits,
-			OffsetMicrounits:  offset,
-			ExactMicrounits:   in.BaseMicrounits + offset,
-			Status:            CryptoPaymentQuoteStatusActive,
-			IssuedAt:          now,
-			ExpiresAt:         expiresAt,
-			ClientKey:         clientKey,
-			CreatedAt:         now,
-			UpdatedAt:         now,
-		}
-		err := conn.Create(quote).Error
+		quote.ID = 0
+		quote.OffsetMicrounits = offset
+		quote.ExactMicrounits = quote.BaseMicrounits + offset
+		// A savepoint: on Postgres a refused insert would otherwise end the
+		// whole transaction.
+		err := tx.Transaction(func(sp *gorm.DB) error { return sp.Create(quote).Error })
 		if err == nil {
-			return quote, nil
+			return nil
 		}
 		if !isUniqueConstraintError(err) {
-			return nil, fmt.Errorf("create crypto quote: %w", err)
+			return fmt.Errorf("create crypto quote: %w", err)
 		}
 		// A concurrent issuer won this exact amount; never hand it out twice.
 	}
-	return nil, ErrCryptoQuoteAmountsExhausted
+	return ErrCryptoQuoteAmountsExhausted
 }
 
 // pickFreeCryptoQuoteOffset starts at a random offset and probes forward
@@ -319,10 +416,11 @@ func GetCryptoPaymentQuote(id uint) (*CryptoPaymentQuote, error) {
 // operators "this transfer already paid bill X" instead of filing the replay
 // as a wrong-amount payment someone might settle or refund by hand.
 type PaymentTxHashHolder struct {
-	PaymentID  uint
-	BillID     uint
-	BusinessID uint
-	BillNumber string
+	PaymentID     uint
+	BillID        uint
+	BusinessID    uint
+	BillNumber    string
+	DisplayNumber *int64
 }
 
 // FindPaymentTxHashHolder returns the payment already recorded under txHash
@@ -340,7 +438,7 @@ func FindPaymentTxHashHolder(txHash string) (*PaymentTxHashHolder, error) {
 	}
 	var rows []PaymentTxHashHolder
 	err := db.Table("payments").
-		Select("payments.id AS payment_id, payments.bill_id AS bill_id, COALESCE(bills.business_id, 0) AS business_id, COALESCE(bills.bill_number, '') AS bill_number").
+		Select("payments.id AS payment_id, payments.bill_id AS bill_id, COALESCE(bills.business_id, 0) AS business_id, COALESCE(bills.bill_number, '') AS bill_number, bills.display_number AS display_number").
 		Joins("LEFT JOIN bills ON bills.id = payments.bill_id").
 		Where("payments.tx_hash = ?", ref).
 		Limit(1).
@@ -421,27 +519,218 @@ func cryptoQuoteConsumeRefusal(tx *gorm.DB, quoteID uint, billID uint, exactMicr
 	return fmt.Errorf("%w: quote %d", ErrCryptoQuoteUnavailable, quoteID)
 }
 
-// CryptoQuotePaymentInProgressTx reports whether a guest probably has a USDC
-// transfer for a bill on its way: a live quote issued in the last
-// AlternativePaymentRequestTTL. A quote lives longer than that and nothing
-// ends it when the guest walks away, so an older one does not count.
-//
-// refusedQuoteIDs are quotes whose transfer the guest turned down in their
-// wallet; they do not count either.
-func CryptoQuotePaymentInProgressTx(tx *gorm.DB, billID uint, refusedQuoteIDs []uint, now time.Time) (bool, error) {
-	if tx.Name() != "postgres" && !tx.Migrator().HasTable(&CryptoPaymentQuote{}) {
-		return false, nil
-	}
+// SetCryptoPaymentQuoteSubmitted records that the guest's page is opening the
+// wallet to pay a quote, or, with submitted false, that the guest said no
+// there and nothing was sent. Opening reserves the part of the bill the quote
+// pays, so it is refused when that does not fit beside what others reserved
+// (refuseGuestPaymentTx), and with ErrBillNotPayable, ErrCryptoQuotesPaused or
+// ErrCryptoQuoteUnavailable when the quote must not be paid any more. The page
+// then stops before the wallet. It replaces the quotes that the same guest
+// opened before for the same purpose.
+func SetCryptoPaymentQuoteSubmitted(quoteID, billID uint, submitted bool, now time.Time) error {
 	now = now.UTC()
-	query := tx.Model(&CryptoPaymentQuote{}).
-		Where("bill_id = ? AND status = ? AND issued_at > ? AND expires_at > ?",
-			billID, CryptoPaymentQuoteStatusActive, now.Add(-AlternativePaymentRequestTTL), now)
-	if len(refusedQuoteIDs) > 0 {
-		query = query.Where("id NOT IN ?", refusedQuoteIDs)
+	return db.Transaction(func(tx *gorm.DB) error {
+		row := tx.Model(&CryptoPaymentQuote{}).
+			Where("id = ? AND bill_id = ? AND status = ?", quoteID, billID, CryptoPaymentQuoteStatusActive)
+		if !submitted {
+			return row.Updates(map[string]any{"submitted_at": nil, "updated_at": now}).Error
+		}
+		bill, err := lockPayableBillTx(tx, billID)
+		if err != nil {
+			return err
+		}
+		if err := refuseCalledOffDeliveryTx(tx, bill); err != nil {
+			return err
+		}
+		var quote CryptoPaymentQuote
+		if err := tx.Select("id", "bill_id", "split_share_id", "expires_at", "issued_at", "base_microunits", "bill_cents", "payer_guest_session").
+			Where("id = ? AND bill_id = ?", quoteID, billID).Take(&quote).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrCryptoQuoteUnavailable
+			}
+			return fmt.Errorf("load crypto quote: %w", err)
+		}
+		if err := refusePausedCryptoQuotesTx(tx, billID, quote.shareID(), now); err != nil {
+			return err
+		}
+		if quote.SplitShareID != nil {
+			// Money sent for a share somebody else pays or took could not settle.
+			if err := holdShareForTransferTx(tx, billID, &quote, now); err != nil {
+				return err
+			}
+		}
+		cents, err := quoteBillCentsTx(tx, bill, &quote)
+		if err != nil {
+			return err
+		}
+		beside := reservationsBeside{payer: quote.PayerGuestSession, shareID: quote.shareID(), quoteID: quote.ID}
+		if err := refuseGuestPaymentTx(tx, bill, cents, beside, now); err != nil {
+			return err
+		}
+		res := row.Where("expires_at > ?", now).Updates(map[string]any{"submitted_at": now, "updated_at": now})
+		if res.Error != nil {
+			return fmt.Errorf("mark crypto quote submitted: %w", res.Error)
+		}
+		if res.RowsAffected == 0 {
+			return ErrCryptoQuoteUnavailable
+		}
+		return giveUpOpenedQuotesTx(tx, &quote, now)
+	})
+}
+
+// refuseCalledOffDeliveryTx returns ErrBillNotPayable for the bill of a delivery
+// that was called off. Any other bill that was written off still takes money, but
+// this one has nothing left to pay for. The caller holds the bill row lock.
+func refuseCalledOffDeliveryTx(tx *gorm.DB, bill *Bill) error {
+	if bill.AtTableOrCounter() || tx.Name() != "postgres" && !tx.Migrator().HasTable(&DeliveryOrder{}) {
+		return nil
 	}
-	var live int64
-	if err := query.Limit(1).Count(&live).Error; err != nil {
-		return false, fmt.Errorf("check open crypto quotes: %w", err)
+	var last []DeliveryStatus
+	if err := tx.Model(&DeliveryOrder{}).Where("bill_id = ?", bill.ID).Order("id DESC").Limit(1).Pluck("status", &last).Error; err != nil {
+		return fmt.Errorf("look for the delivery of a bill: %w", err)
 	}
-	return live > 0, nil
+	if len(last) > 0 && (last[0] == DeliveryStatusCancelled || last[0] == DeliveryStatusFailed) {
+		return ErrBillNotPayable
+	}
+	return nil
+}
+
+// shareID is the share the quote pays, or 0 when it pays for none.
+func (q *CryptoPaymentQuote) shareID() uint {
+	if q.SplitShareID == nil {
+		return 0
+	}
+	return *q.SplitShareID
+}
+
+// heldShareForQuoteTx locks the share a quote pays, which must still be held.
+// The caller holds the bill row lock.
+func heldShareForQuoteTx(tx *gorm.DB, billID, shareID uint, now time.Time) (*BillSplitShare, error) {
+	var share BillSplitShare
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id", "status", "hold_expires_at").
+		Where("bill_id = ?", billID).Take(&share, shareID).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrSplitShareNotFound
+		}
+		return nil, fmt.Errorf("lock split share of crypto quote: %w", err)
+	}
+	if share.Status != BillSplitShareStatusHeld {
+		return nil, ErrSplitShareAlreadyFinal
+	}
+	if share.HoldExpiresAt != nil && !share.HoldExpiresAt.After(now) {
+		return nil, ErrSplitHoldExpired
+	}
+	return &share, nil
+}
+
+// holdShareForTransferTx keeps the share of a quote reserved until no transfer
+// for it can settle any more, with time to report the last one.
+func holdShareForTransferTx(tx *gorm.DB, billID uint, quote *CryptoPaymentQuote, now time.Time) error {
+	share, err := heldShareForQuoteTx(tx, billID, quote.shareID(), now)
+	switch {
+	case errors.Is(err, ErrSplitShareNotFound), errors.Is(err, ErrSplitShareAlreadyFinal), errors.Is(err, ErrSplitHoldExpired):
+		return ErrCryptoQuoteUnavailable
+	case err != nil:
+		return err
+	}
+	until := quote.ExpiresAt.UTC().Add(CryptoQuoteLateTransferGrace + cryptoTransferReportMargin)
+	if share.HoldExpiresAt == nil || !share.HoldExpiresAt.Before(until) {
+		return nil
+	}
+	if err := tx.Model(&BillSplitShare{}).Where("id = ?", share.ID).
+		Updates(map[string]any{"hold_expires_at": until, "updated_at": now}).Error; err != nil {
+		return fmt.Errorf("hold split share for a transfer: %w", err)
+	}
+	return nil
+}
+
+// cryptoQuotePauseCauseStaffPayment marks a pause that a staff payment asked for.
+const cryptoQuotePauseCauseStaffPayment = "staff_payment"
+
+// cryptoQuoteSharePauseLimit is how many pauses of single shares a bill gets
+// before the next one covers all of it. A guest who gives a share back and takes
+// another one would otherwise never run out of quotes. So staff wait at most
+// twice: until the first payments ran out, and again for what was opened by then.
+const cryptoQuoteSharePauseLimit = 1
+
+// pauseCryptoQuotesTx stops new USDC payments that keep staff waiting: those for
+// the given shares, where 0 stands for payments for no share, or all of the bill
+// without any. Without it a guest who asks for quote after quote keeps the bill
+// for good. A transfer already sent still settles. The history event is the
+// record of the pause; the caller holds the bill row lock and must commit.
+func pauseCryptoQuotesTx(tx *gorm.DB, bill *Bill, shareIDs []uint, actor string, now time.Time) error {
+	pauses, err := loadCryptoQuotePausesTx(tx, bill.ID, now)
+	if err != nil || pauses.wholeBill {
+		return err
+	}
+	details := map[string]interface{}{"minutes": int(CryptoQuotePauseDuration / time.Minute)}
+	if len(shareIDs) > 0 {
+		if !slices.ContainsFunc(shareIDs, func(id uint) bool { return !slices.Contains(pauses.shareIDs, id) }) {
+			return nil
+		}
+		details["cause"] = cryptoQuotePauseCauseStaffPayment
+		if pauses.ofShares < cryptoQuoteSharePauseLimit {
+			details["split_share_ids"] = shareIDs
+		}
+	}
+	if err := tx.Create(&BillHistoryEvent{
+		BillID:     bill.ID,
+		BusinessID: bill.BusinessID,
+		EventType:  BillHistoryEventCryptoPaused,
+		Actor:      actor,
+		Details:    details,
+		CreatedAt:  now.UTC(),
+	}).Error; err != nil {
+		return fmt.Errorf("pause crypto quotes: %w", err)
+	}
+	return nil
+}
+
+// cryptoQuotePauses are the pauses of a bill that still run.
+type cryptoQuotePauses struct {
+	wholeBill bool
+	ofShares  int    // how many cover single shares only
+	shareIDs  []uint // the shares they cover
+}
+
+func loadCryptoQuotePausesTx(tx *gorm.DB, billID uint, now time.Time) (cryptoQuotePauses, error) {
+	var pauses cryptoQuotePauses
+	if tx.Name() != "postgres" && !tx.Migrator().HasTable(&BillHistoryEvent{}) {
+		return pauses, nil
+	}
+	var details []string
+	if err := tx.Model(&BillHistoryEvent{}).
+		Where("bill_id = ? AND created_at > ? AND event_type = ?",
+									billID, now.UTC().Add(-CryptoQuotePauseDuration), BillHistoryEventCryptoPaused).
+		Order("id DESC").Limit(cryptoQuoteSharePauseLimit+1). // nothing is added after a pause of the whole bill
+		Pluck("COALESCE(details, '')", &details).Error; err != nil {
+		return pauses, fmt.Errorf("check paused crypto quotes: %w", err)
+	}
+	for _, raw := range details {
+		var pause struct {
+			ShareIDs []uint `json:"split_share_ids"`
+		}
+		// Whatever cannot be read pauses the whole bill.
+		if err := json.Unmarshal([]byte(raw), &pause); err != nil || len(pause.ShareIDs) == 0 {
+			pauses.wholeBill = true
+			continue
+		}
+		pauses.ofShares++
+		pauses.shareIDs = append(pauses.shareIDs, pause.ShareIDs...)
+	}
+	return pauses, nil
+}
+
+// refusePausedCryptoQuotesTx returns ErrCryptoQuotesPaused while a bill gives
+// out no new quotes for a share, or for no share with 0. The caller holds the
+// bill row lock.
+func refusePausedCryptoQuotesTx(tx *gorm.DB, billID, shareID uint, now time.Time) error {
+	pauses, err := loadCryptoQuotePausesTx(tx, billID, now)
+	if err != nil {
+		return err
+	}
+	if pauses.wholeBill || slices.Contains(pauses.shareIDs, shareID) {
+		return ErrCryptoQuotesPaused
+	}
+	return nil
 }

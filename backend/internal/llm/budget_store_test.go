@@ -267,6 +267,30 @@ func TestBudgetStore_ConservativeThenActualFinalize(t *testing.T) {
 	}
 }
 
+func TestBudgetStore_ChargeHoldKeepsTheWholeReservation(t *testing.T) {
+	db := requireBudgetPostgres(t)
+	store := NewBudgetStore(db)
+	ctx := context.Background()
+	now := time.Date(2026, 7, 10, 11, 0, 0, 0, time.UTC)
+
+	p := testReserveParams(14, "", 5_000_000, 3_000_000, now)
+	if err := store.Reserve(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 { // idempotent
+		if err := store.ChargeHold(ctx, p.ReservationID, now); err != nil {
+			t.Fatalf("charge: %v", err)
+		}
+	}
+	fin, res, _ := store.CommittedSpend(ctx, 14, "", UTCDate(now))
+	if fin != 3_000_000 || res != 0 {
+		t.Fatalf("after an unanswered call: finalized=%d reserved=%d, want 3000000/0", fin, res)
+	}
+	if err := store.ChargeHold(ctx, uuid.NewString(), now); !errors.Is(err, ErrReservationNotFound) {
+		t.Fatalf("unknown reservation: %v", err)
+	}
+}
+
 func TestBudgetStore_ReleaseOnProviderFailure(t *testing.T) {
 	db := requireBudgetPostgres(t)
 	store := NewBudgetStore(db)

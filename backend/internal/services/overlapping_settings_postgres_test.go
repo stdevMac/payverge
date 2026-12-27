@@ -6,6 +6,7 @@ import (
 	"context"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -55,6 +56,75 @@ func TestOverlappingDeliveryAndStaffChanges(t *testing.T) {
 	require.Equal(t, prep, settings.EstimatedPrepTime)
 	require.Equal(t, limit, settings.MaxConcurrentDeliveries)
 	require.Equal(t, note, settings.DeliveryInstructions)
+
+	// Zones changed, added and removed at once by windows that loaded [A, B].
+	centro, norte := cityZoneInput("Centro", "Rosario", 1, true), cityZoneInput("Norte", "Cordoba", 2, true)
+	loaded, err := delivery.UpdateDeliverySettingsDTO(business.ID, UpdateDeliverySettingsInput{Zones: &[]UpdateDeliveryZoneInput{centro, norte}})
+	require.NoError(t, err)
+	ids := map[string]uint{}
+	for _, zone := range loaded.Zones {
+		ids[zone.Name] = zone.ID
+	}
+	centro.ID, centro.DeliveryFee = deliveryTestPtr(int(ids["Centro"])), 7
+	together(
+		save(UpdateDeliverySettingsInput{Zones: &[]UpdateDeliveryZoneInput{centro}, RemovedZoneIDs: &[]uint{}}),
+		save(UpdateDeliverySettingsInput{Zones: &[]UpdateDeliveryZoneInput{cityZoneInput("Sur", "Salta", 3, true)}, RemovedZoneIDs: &[]uint{}}),
+		save(UpdateDeliverySettingsInput{RemovedZoneIDs: &[]uint{ids["Norte"]}}),
+	)
+	after, err := delivery.GetDeliverySettingsDTO(business.ID, false)
+	require.NoError(t, err)
+	fees := map[string]float64{}
+	for _, zone := range after.Zones {
+		fees[zone.Name] = zone.DeliveryFee
+	}
+	require.Equal(t, map[string]float64{"Centro": 7, "Sur": 0}, fees)
+
+	// Page content saved by several editors at once.
+	day := func(d int, open string) []database.BusinessOperatingHours {
+		return []database.BusinessOperatingHours{{DayOfWeek: d, OpenTime: open, CloseTime: "22:00"}}
+	}
+	closure := func(d int) []database.BusinessOperatingException {
+		return []database.BusinessOperatingException{{ExceptionDate: time.Date(2027, 1, d, 0, 0, 0, 0, time.UTC), IsClosed: true}}
+	}
+	feature := func(title string) func() error {
+		return func() error {
+			_, err := database.ChangeBusinessSpecialFeatures(business.ID, []database.BusinessSpecialFeature{{Title: title, IsActive: true}}, nil)
+			return err
+		}
+	}
+	design := func(change func(*database.BusinessDesignSettings)) func() error {
+		return func() error {
+			return database.ChangeBusinessDesign(business.ID, func(d *database.BusinessDesignSettings) error { change(d); return nil })
+		}
+	}
+	for range 2 { // the second round replaces what is there
+		together(
+			func() error { return database.ChangeBusinessOperatingHours(business.ID, day(1, "09:00"), nil) },
+			func() error { return database.ChangeBusinessOperatingHours(business.ID, day(1, "09:00"), nil) },
+			func() error { return database.ChangeBusinessOperatingHours(business.ID, day(2, "10:00"), nil) },
+			func() error { return database.ChangeBusinessOperatingExceptions(business.ID, closure(1), nil) },
+			func() error { return database.ChangeBusinessOperatingExceptions(business.ID, closure(1), nil) },
+			func() error { return database.ChangeBusinessOperatingExceptions(business.ID, closure(2), nil) },
+		)
+	}
+	together(feature("Wifi"), feature("Patio"),
+		design(func(d *database.BusinessDesignSettings) { d.PrimaryColor = "#111111" }),
+		design(func(d *database.BusinessDesignSettings) { d.ShowImages = false }),
+	)
+	hours, err := database.GetBusinessOperatingHours(business.ID)
+	require.NoError(t, err)
+	require.Len(t, hours, 2)
+	closures, err := database.GetBusinessOperatingExceptions(business.ID)
+	require.NoError(t, err)
+	require.Len(t, closures, 2)
+	features, err := database.GetBusinessSpecialFeatures(business.ID)
+	require.NoError(t, err)
+	require.Len(t, features, 2)
+	require.Equal(t, 1, features[1].DisplayOrder)
+	styled, err := database.GetBusinessByID(business.ID)
+	require.NoError(t, err)
+	require.Equal(t, "#111111", styled.DesignSettings.PrimaryColor)
+	require.False(t, styled.DesignSettings.ShowImages)
 
 	// A role change must not bring back somebody removed at the same moment.
 	rbac := NewRBACService(database.GetDBWrapper())

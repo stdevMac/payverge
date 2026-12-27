@@ -246,6 +246,7 @@ export default function AdminTranslationsPage() {
               label="Status filter"
               selectedKeys={[status]}
               onChange={(e) => {
+                if (!e.target.value) return;
                 setStatus(e.target.value as MissingTranslationStatus);
                 setPage(0);
                 setMutationErrors({});
@@ -262,6 +263,7 @@ export default function AdminTranslationsPage() {
               label="Locale filter"
               selectedKeys={[locale || "all"]}
               onChange={(e) => {
+                if (!e.target.value) return;
                 setLocale(e.target.value === "all" ? "" : e.target.value);
                 setPage(0);
                 setMutationErrors({});

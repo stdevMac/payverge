@@ -136,6 +136,7 @@ func splitReceiptResponse(receipt *database.BillSplitShareReceipt) gin.H {
 	return gin.H{
 		"share_id":          receipt.ShareID,
 		"bill_number":       receipt.BillNumber,
+		"display_number":    receipt.DisplayNumber,
 		"display_name":      receipt.DisplayName,
 		"mode":              receipt.Mode,
 		"status":            receipt.Status,
@@ -240,6 +241,9 @@ func splitHandlerError(c *gin.Context, err error) {
 		errors.Is(err, database.ErrSplitShareAlreadyFinal):
 		// Guest-stable code for share/amount races (FE guestPaymentErrors mapper).
 		server.RespondWithError(c, http.StatusConflict, "split_share_conflict", err.Error())
+	case errors.Is(err, database.ErrOnlineCheckoutInProgress):
+		// The guest wants to give back a share whose USDC may be on its way.
+		server.RespondWithError(c, http.StatusConflict, server.ErrCodeOnlineCheckoutInProgress, "A payment for this share is on its way")
 	case errors.Is(err, database.ErrBillNotPayable):
 		server.RespondWithError(c, http.StatusConflict, "split_not_open", err.Error())
 	case errors.Is(err, database.ErrPaymentTxHashConflict),
@@ -506,6 +510,7 @@ func (h *SplittingHandler) GetBillSplitOptions(c *gin.Context) {
 		"success": true,
 		"bill": gin.H{
 			"bill_number":        bill.BillNumber,
+			"display_number":     bill.DisplayNumber,
 			"total_amount":       float64(bill.TotalAmount) / 100.0,
 			"paid_amount":        float64(bill.PaidAmount) / 100.0,
 			"remaining_amount":   float64(remainingAmount) / 100.0,

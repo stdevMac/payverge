@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -388,6 +389,7 @@ func PromotionLinesToBillItems(lines []database.OrderItem) []database.BillItem {
 			ParentBundleID:     line.ParentBundleID,
 			BundleOccurrenceID: line.BundleOccurrenceID,
 			SourceOfferID:      line.SourceOfferID,
+			DiscountTerms:      line.DiscountTerms,
 			Subtotal:           line.Subtotal,
 			CreatedAt:          stamp,
 		})
@@ -474,7 +476,23 @@ func resolveMenuItemOptions(itemName string, selected []database.MenuItemOption,
 			"option '%s' not found for menu item '%s'", option.Name, itemName)
 	}
 
-	return resolved, nil
+	return WithoutRepeatedDiscounts(resolved), nil
+}
+
+// WithoutRepeatedDiscounts drops an option that takes money off when the same
+// one is already chosen. A smaller size is smaller once, however often a request
+// lists it. Options that cost something can be ordered twice.
+func WithoutRepeatedDiscounts(options []database.MenuItemOption) []database.MenuItemOption {
+	kept := options[:0:0]
+	for _, option := range options {
+		if option.PriceChange < 0 && slices.ContainsFunc(kept, func(other database.MenuItemOption) bool {
+			return other.ID == option.ID && other.Name == option.Name
+		}) {
+			continue
+		}
+		kept = append(kept, option)
+	}
+	return kept
 }
 
 // ApplyPromotionsToOrder is ApplyPromotionsToOrderInCurrency for a currency
@@ -695,7 +713,12 @@ func ApplyPromotionsToOrderInCurrency(
 		unitPrice := resolved.Price
 
 		unitPriceCents := majorToMinor(unitPrice)
-		subtotalCents := (unitPriceCents + optionTotalCents(resolvedOptions)) * int64(quantity)
+		// Cheaper options can make a dish free, but they do not pay for others.
+		dishCents := unitPriceCents + optionTotalCents(resolvedOptions)
+		if dishCents < 0 {
+			dishCents = 0
+		}
+		subtotalCents := dishCents * int64(quantity)
 		item := database.OrderItem{
 			ID:              uuid.NewString(),
 			ItemType:        OrderItemTypeMenuItem,
@@ -851,6 +874,7 @@ func ApplyPromotionsToOrderInCurrency(
 			Options:       []database.MenuItemOption{},
 			Subtotal:      -appliedDiscount,
 			SourceOfferID: &offerID,
+			DiscountTerms: database.TermsOfOffer(offer),
 		}
 		discountLines = append(discountLines, discountLine)
 		appliedOffers = append(appliedOffers, AppliedOffer{

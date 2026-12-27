@@ -45,6 +45,7 @@
     "permissionsMissing": "The Mercado Pago connection is missing store permissions. Ask the owner to reconnect it in Payments & apps.",
     "rejected": "Mercado Pago refused this charge. Check the Mercado Pago account and try again.",
     "chargeInProgress": "Another charge for this bill is being sent. Wait a few seconds and try again.",
+    "guestPayingOnline": "A guest is paying this bill in USDC, and the charge leaves no room for it. Wait for that payment, which can take up to half an hour, or charge less.",
     "amountTooSmall": "The amount is too small to charge in this currency.",
     "balanceChanged": "The bill's balance changed. Check the amount and try again.",
     "currencyMismatch": "This Mercado Pago account charges in another currency than your business. Ask the owner to check the currency in Settings.",

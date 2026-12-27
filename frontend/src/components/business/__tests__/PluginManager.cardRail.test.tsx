@@ -43,6 +43,11 @@ jest.mock("@/hooks/useBusinessAccess", () => ({
   }),
 }));
 
+let mockIsStaff = false;
+jest.mock("@/contexts/StaffPermissionsContext", () => ({
+  useStaffPermissionsContext: () => ({ isStaff: mockIsStaff, permissions: [] }),
+}));
+
 jest.mock("@/api/business", () => ({
   businessApi: {
     getBusiness: jest.fn(),
@@ -178,6 +183,7 @@ describe("PluginManager card rail honesty", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockSearch = "";
+    mockIsStaff = false;
     window.history.replaceState({}, "", "/business/42/dashboard?tab=plugins");
     venueIn("AR");
     (pluginAPI.business.getPluginConfig as jest.Mock).mockResolvedValue({
@@ -215,6 +221,21 @@ describe("PluginManager card rail honesty", () => {
     fireEvent.click(screen.getByRole("button", { name: "Enable MercadoPago" }));
     expect(await screen.findByTestId("plugin-config-modal")).toBeInTheDocument();
     expect(pluginAPI.business.enablePlugin).not.toHaveBeenCalled();
+  });
+
+  it("shows a manager the payment providers, but leaves them to the owner", async () => {
+    mockIsStaff = true;
+    mockSearch = `plugin=${PLUGIN.mercadopago}`;
+    render(<PluginManager businessId="42" />);
+    expect(await screen.findByText("MercadoPago")).toBeInTheDocument();
+    expect(
+      screen.getAllByText(
+        "businessDashboard.dashboard.pluginManager.ownerOnly",
+      ),
+    ).toHaveLength(2);
+    expect(screen.queryByRole("button", { name: /Enable|Configure/ })).toBeNull();
+    expect(screen.queryByTestId("card-rail-callout")).toBeNull();
+    expect(screen.queryByTestId("plugin-config-modal")).toBeNull();
   });
 
   it("hides the card-rail callout once a card processor is enabled", async () => {

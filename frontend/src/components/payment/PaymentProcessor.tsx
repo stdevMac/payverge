@@ -35,19 +35,24 @@ import {
   CrossChainWalletProvider,
   useCrossChainWallet,
 } from "../../lib/lifi/WalletConnectProvider";
-import { getCryptoQuote, updateBillPayment } from "../../api/bills";
+import {
+  getCryptoQuote,
+  reportCryptoQuoteSubmitted,
+  updateBillPayment,
+} from "../../api/bills";
 import {
   readCryptoInflight,
   writeCryptoInflight,
   clearCryptoInflight,
   isWalletRejection,
-  rememberRefusedCryptoQuote,
   type CryptoInflight,
 } from "../../lib/cryptoPaymentResume";
 import { asDollars } from "@/types/money";
 import { isUsableGuestSettlementAddress } from "@/lib/isEvmAddress";
 import { formatUsdcMicrounits } from "@/lib/usdcAmount";
 import { formatCurrency as formatCurrencyIntl } from "../../api/currency";
+import { useInstance } from "@/hooks/useInstance";
+import { siteNameOf } from "@/lib/instance/instanceInfo";
 import { useGuestTranslation } from "../../i18n/GuestTranslationProvider";
 
 interface PaymentProcessorProps {
@@ -126,6 +131,7 @@ function PaymentProcessorInner({
   // guest sees the same figure their wallet asks them to sign.
   const [quotedMicrounits, setQuotedMicrounits] = useState<number | null>(null);
   const { t, currentLanguage } = useGuestTranslation();
+  const siteName = siteNameOf(useInstance().instance);
 
   // Standalone wallet hooks (NOT Dynamic Labs - uses WalletConnect)
   const {
@@ -441,7 +447,8 @@ function PaymentProcessorInner({
     setTxHash(null);
     setTransferConfirmed(false);
     setQuotedMicrounits(null);
-    let quoteId: number | null = null;
+    let reportedQuote: string | null = null;
+    let walletOpened = false;
 
     try {
       // Get the target network from config
@@ -486,7 +493,6 @@ function PaymentProcessorInner({
           t("paymentProcessor.currencyConversionUnavailable") as string,
         );
       }
-      quoteId = quote.quote_id;
       setQuotedMicrounits(quote.usd_microunits);
 
       // Get USDC contract address based on configured network
@@ -509,6 +515,18 @@ function PaymentProcessorInner({
             "Wallet account unavailable. Please reconnect your wallet.",
         );
       }
+      // Only an accepted report keeps room on the bill for the transfer, so
+      // without one, whatever the reason, the wallet stays closed.
+      reportedQuote = quote.quote_token;
+      try {
+        await reportCryptoQuoteSubmitted(billToken, quote.quote_token);
+      } catch (err: unknown) {
+        // Without a code there is only English text.
+        throw guestPaymentErrorInfo(err).code
+          ? err
+          : new Error(t("payment.errors.generic") as string);
+      }
+      walletOpened = true;
       const hash = await walletClient.writeContract({
         address: USDC_ADDRESS as `0x${string}`,
         abi: [
@@ -543,8 +561,12 @@ function PaymentProcessorInner({
       await confirmAndFinalize(record);
     } catch (err: unknown) {
       console.error("Payment failed:", err);
-      if (quoteId !== null && isWalletRejection(err)) {
-        rememberRefusedCryptoQuote(billToken, quoteId);
+      if (reportedQuote && (!walletOpened || isWalletRejection(err))) {
+        // Nothing was sent: the bill is free for the others again. The first
+        // report may have arrived although its answer did not.
+        reportCryptoQuoteSubmitted(billToken, reportedQuote, true).catch(
+          () => {},
+        );
       }
       showPaymentError(err);
     } finally {
@@ -715,7 +737,10 @@ function PaymentProcessorInner({
         </Button>
 
         <p className="text-xs text-gray-500 text-center mt-1">
-          {(t("paymentProcessor.noWalletPrimer") as string) ||
+          {(t("paymentProcessor.noWalletPrimer") as string).replace(
+            "Payverge",
+            () => siteName,
+          ) ||
             "Don't have a wallet? Pay by card or cash instead — no account needed."}
         </p>
       </div>
@@ -821,7 +846,7 @@ function PaymentProcessorInner({
                 {`${formatUsdcMicrounits(quotedMicrounits)} USDC`}
               </span>
             </div>
-            <p className="text-xs text-gray-500 text-left">
+            <p className="text-xs text-gray-500 text-start">
               {guestText(
                 "paymentProcessor.exactUsdcHint",
                 "The last digits of this amount link your transfer to this bill.",
@@ -966,7 +991,7 @@ function PaymentProcessorInner({
           <Button
             variant="bordered"
             onPress={handleBack}
-            startContent={<ArrowLeft className="w-4 h-4" />}
+            startContent={<ArrowLeft className="w-4 h-4 rtl:rotate-180" />}
           >
             {guestText("paymentProcessor.goBack", "Go Back")}
           </Button>
@@ -1042,7 +1067,7 @@ function PaymentProcessorInner({
                     (t("paymentProcessor.goBackAria") as string) || "Go back"
                   }
                 >
-                  <ArrowLeft className="w-4 h-4" />
+                  <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
                 </Button>
               )}
               <h2 className="text-xl font-semibold">

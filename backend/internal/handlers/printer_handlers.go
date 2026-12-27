@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"html"
 	"net/http"
 	"strconv"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 
+	"github.com/stdevmac/payverge/backend/internal/config"
 	"github.com/stdevmac/payverge/backend/internal/database"
 	"github.com/stdevmac/payverge/backend/internal/server"
 	printsvc "github.com/stdevmac/payverge/backend/internal/services/print"
@@ -74,6 +76,17 @@ func (h *PrinterHandlers) CreatePrinter(c *gin.Context) {
 	}
 	if req.CodePage == "" {
 		req.CodePage = "CP858"
+	}
+	if req.FallbackPrinterID != nil {
+		var owned int64
+		if err := h.db.Model(&database.Printer{}).Where("id = ? AND business_id = ?", *req.FallbackPrinterID, businessID).Count(&owned).Error; err != nil {
+			server.RespondWithError(c, http.StatusInternalServerError, server.ErrCodeInternal, "Could not create printer")
+			return
+		}
+		if owned == 0 {
+			server.RespondWithError(c, http.StatusNotFound, server.ErrCodeNotFound, "Fallback printer not found")
+			return
+		}
 	}
 	p := database.Printer{
 		BusinessID:        businessID,
@@ -259,7 +272,7 @@ const testPrintHTMLTemplate = `<!doctype html>
   html, body { width: %dmm; margin: 0; }
   body { box-sizing: border-box; font-family: ui-monospace, monospace; font-size: 14px; text-align: center; padding: 6mm 4mm; }
 </style></head><body>
-<h1>Payverge</h1>
+<h1>%s</h1>
 <p>%s</p>
 <p style="font-size:10px;color:#444">%s</p>
 </body></html>`
@@ -274,7 +287,7 @@ func renderTestPrintHTML(lang string, paperWidthMM int) string {
 	if paperWidthMM != 58 {
 		paperWidthMM = 80
 	}
-	return fmt.Sprintf(testPrintHTMLTemplate, lang, paperWidthMM, paperWidthMM, c.Body, c.Hint)
+	return fmt.Sprintf(testPrintHTMLTemplate, lang, paperWidthMM, paperWidthMM, html.EscapeString(config.ProductName()), c.Body, c.Hint)
 }
 
 // TestPrint enqueues a simple "Hello, printer!" job to verify the integration.

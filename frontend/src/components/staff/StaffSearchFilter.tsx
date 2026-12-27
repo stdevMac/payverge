@@ -59,12 +59,12 @@ export default function StaffSearchFilter({
           <Select
             aria-label={tString("search.filterByRole")}
             placeholder={tString("search.filterByRole")}
-            // Picking the shown role again would clear the filter to no role at all.
-            disallowEmptySelection
             selectedKeys={[roleFilter]}
-            onSelectionChange={(keys) =>
-              setRoleFilter(Array.from(keys)[0] as any)
-            }
+            onSelectionChange={(keys) => {
+              // Picking the shown role again sends an empty choice.
+              const role = Array.from(keys)[0] as typeof roleFilter | undefined;
+              if (role) setRoleFilter(role);
+            }}
             className="w-full sm:w-44"
             size="md"
             variant="bordered"

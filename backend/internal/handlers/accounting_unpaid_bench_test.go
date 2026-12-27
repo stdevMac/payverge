@@ -48,7 +48,7 @@ func BenchmarkGetUnpaidBills(b *testing.B) {
 	b.Cleanup(func() { database.SetTestDB(prev) })
 
 	if err := gormDB.AutoMigrate(
-		&database.Business{}, &database.Table{}, &database.Bill{},
+		&database.Business{}, &database.Table{}, &database.Bill{}, &database.DeliveryOrder{},
 	); err != nil {
 		b.Fatal(err)
 	}
@@ -114,13 +114,15 @@ func BenchmarkGetUnpaidBills(b *testing.B) {
 			paid = 0
 			status = database.BillStatusVoided
 		}
+		number := int64(i + 1)
 		rows = append(rows, &database.Bill{
-			BusinessID:  business.ID,
-			TableID:     tableIDs[i%len(tableIDs)],
-			BillNumber:  fmt.Sprintf("BENCH-UNPAID-%d", i),
-			TotalAmount: total,
-			PaidAmount:  paid,
-			Status:      status,
+			BusinessID:    business.ID,
+			TableID:       tableIDs[i%len(tableIDs)],
+			BillNumber:    fmt.Sprintf("BENCH-UNPAID-%d", i),
+			DisplayNumber: &number,
+			TotalAmount:   total,
+			PaidAmount:    paid,
+			Status:        status,
 		})
 		if len(rows) == 500 {
 			flush()

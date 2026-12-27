@@ -101,6 +101,10 @@
 			response_header_timeout {args[0]}
 			read_timeout {args[0]}
 			write_timeout {args[0]}
+			# Must stay below read_timeout, which also runs while a connection is
+			# idle. Otherwise a request that takes a connection at the moment it
+			# times out gets a 504, and Caddy cannot repeat a POST or PUT.
+			keepalive 30s
 		}
 	}
 }

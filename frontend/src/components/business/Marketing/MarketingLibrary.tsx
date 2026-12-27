@@ -444,11 +444,12 @@ export function MarketingLibrary({
               trigger:
                 "min-h-8 border border-warm-200 bg-warm-50 shadow-sm hover:border-brand/35 data-[open=true]:border-brand",
             }}
-            onChange={(event) =>
+            onChange={(event) => {
+              if (!event.target.value) return;
               setPlay(
                 isMarketingPlay(event.target.value) ? event.target.value : "",
-              )
-            }
+              );
+            }}
             items={PLAY_FILTER_OPTIONS}
           >
             {(option) => (

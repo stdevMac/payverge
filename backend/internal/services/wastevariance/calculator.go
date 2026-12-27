@@ -142,8 +142,9 @@ func (c *Calculator) Analyze(businessID uint, period string, loc *time.Location)
 	}
 	for _, a := range aggs {
 		switch a.MovementType {
-		case database.InventoryMovementTypePurchase, database.InventoryMovementTypeRestock:
-			// procurement — excluded from usage
+		case database.InventoryMovementTypePurchase, database.InventoryMovementTypeRestock,
+			database.InventoryMovementTypeOpening:
+			// stock coming in — excluded from usage
 		default:
 			getLed(a.InventoryItemID).actual += -a.TotalDelta
 		}

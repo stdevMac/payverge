@@ -56,6 +56,7 @@ func setupAiAttributionDB(t testing.TB, gormLogger logger.Interface) *Business {
 		bundle_id INTEGER,
 		parent_bundle_id INTEGER,
 		source_offer_id INTEGER,
+		discount_terms TEXT,
 		order_id INTEGER,
 		subtotal REAL NOT NULL,
 		created_at DATETIME

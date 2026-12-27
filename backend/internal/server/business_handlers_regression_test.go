@@ -30,7 +30,7 @@ func performBusinessJSONRequest(t *testing.T, router *gin.Engine, method, path s
 	return w
 }
 
-func createSQLiteBusinessRegressionBillItemsTable(t *testing.T, db *gorm.DB) {
+func createSQLiteBusinessRegressionBillItemsTable(t testing.TB, db *gorm.DB) {
 	t.Helper()
 	require.NoError(t, db.Exec(`
 CREATE TABLE bill_items (
@@ -45,6 +45,7 @@ CREATE TABLE bill_items (
 	bundle_id integer,
 	parent_bundle_id integer,
 	source_offer_id integer,
+	discount_terms text,
 	order_id INTEGER,
 	subtotal real NOT NULL,
 	created_at datetime
@@ -660,4 +661,36 @@ func TestExportPaymentHistory_ReturnsPaymentCSV(t *testing.T) {
 	assert.Contains(t, w.Body.String(), "Date,Bill Number,Table,Amount,Tip Amount,Currency,Status,Payer Address,Transaction Hash,Method,Bill On Screen")
 	assert.Contains(t, w.Body.String(), "EXPORT-001")
 	assert.NotContains(t, w.Body.String(), "Total Amount,Tip Amount,Status,Items")
+}
+
+// The discount lines name their order by the number the venue shows, not by the
+// id of the row.
+func TestGetBill_NamesTheOrdersOfDiscounts(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	gormDB := setupBillAccessMiddlewareDB(t)
+	require.NoError(t, gormDB.AutoMigrate(&database.Order{}))
+	business, bill := createBillAccessFixture(t, "0xOwnerA", false)
+	order := &database.Order{ID: 1834, BusinessID: business.ID, BillID: bill.ID, OrderNumber: "12"}
+	require.NoError(t, gormDB.Create(order).Error)
+	require.NoError(t, gormDB.Create(&database.BillItem{
+		ID: "d1", BillID: bill.ID, Name: "Lunch", ItemType: "discount", OrderID: &order.ID, Quantity: 1,
+	}).Error)
+
+	router := gin.New()
+	router.GET("/bills/:bill_id",
+		func(c *gin.Context) {
+			c.Set("token_type", "web3")
+			c.Set("address", "0xOwnerA")
+		},
+		GetBill,
+	)
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, fmt.Sprintf("/bills/%d", bill.ID), nil))
+
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var body struct {
+		OrderNumbers map[string]string `json:"order_numbers"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+	assert.Equal(t, map[string]string{"1834": "12"}, body.OrderNumbers)
 }

@@ -46,8 +46,9 @@ func TestBillSearchFindsWhatTheOperatorSees(t *testing.T) {
 	at := time.Date(2026, 5, 11, 12, 0, 0, 0, time.UTC)
 	add := func(id uint, number string, businessID, tableID uint, counterID *uint, cents int64) {
 		at = at.Add(-time.Minute)
+		shown := int64(id + 400)
 		require.NoError(t, db.Create(&Bill{
-			ID: id, BusinessID: businessID, BillNumber: number, Status: BillStatusPaid, Items: "[]",
+			ID: id, BusinessID: businessID, BillNumber: number, DisplayNumber: &shown, Status: BillStatusPaid, Items: "[]",
 			TableID: tableID, CounterID: counterID, TotalAmount: cents, CreatedAt: at,
 		}).Error)
 	}
@@ -59,8 +60,8 @@ func TestBillSearchFindsWhatTheOperatorSees(t *testing.T) {
 	add(500, "PV-f", other.ID, foreign, nil, 29000)
 
 	for search, want := range map[string][]string{
-		// The number on the bill, which is its id.
-		"377": {"PV-a"}, "#378": {"PV-b"}, "# 379": {"PV-c"},
+		// The number on the bill. Its database id means nothing to the operator.
+		"777": {"PV-a"}, "#778": {"PV-b"}, "# 779": {"PV-c"}, "377": {}, "#378": {},
 		// A table's database id means nothing to the operator.
 		"1": {"PV-d"}, "2": {"PV-d"}, "table 2": {},
 		// Places by name, in part and with the word the screen puts before it.

@@ -22,6 +22,10 @@
   "disable": "Disable",
   "enable": "Enable",
   "disabledBadge": "Disabled",
+  "printLanguage": {
+    "label": "Language of printed tickets",
+    "hint": "Used for receipts and kitchen tickets that print on their own."
+  },
   "kindLabels": {
     "bill": "Bill",
     "receipt": "Receipt",

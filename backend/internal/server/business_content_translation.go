@@ -203,17 +203,21 @@ func scheduleBusinessContentTranslationBackfill(businessID uint, languageCode st
 }
 
 // deleteSpecialFeatureTranslations clears stored special-feature translations for
-// a business. UpdateBusinessSpecialFeatures replaces the feature rows wholesale
+// a business: those of entityIDs, or all when it is nil. UpdateBusinessSpecialFeatures replaces the feature rows wholesale
 // (new IDs each save), so old ID-keyed translations are orphaned; clearing them
 // keeps the table bounded and lets the storefront read path regenerate fresh
 // translations against the new feature IDs.
-func deleteSpecialFeatureTranslations(businessID uint) error {
+func deleteSpecialFeatureTranslations(businessID uint, entityIDs []uint) error {
 	dbw := database.GetDBWrapper()
 	if dbw == nil {
 		return nil
 	}
-	return dbw.GetGorm().
-		Where("business_id = ? AND entity_type = ?", businessID, specialFeatureTranslationEntityType).
+	rows := dbw.GetGorm().
+		Where("business_id = ? AND entity_type = ?", businessID, specialFeatureTranslationEntityType)
+	if entityIDs != nil {
+		rows = rows.Where("entity_id IN ?", entityIDs)
+	}
+	return rows.
 		Delete(&database.Translation{}).Error
 }
 

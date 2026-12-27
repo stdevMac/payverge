@@ -60,6 +60,12 @@ jest.mock("qrcode", () => ({
   default: { toDataURL: (...args: unknown[]) => mockQrToDataUrl(...args) },
 }));
 
+// The owner works at another address than the guests.
+jest.mock("@/config/publicConfig", () => ({
+  ...jest.requireActual("@/config/publicConfig"),
+  getSiteUrl: () => "https://eat.example.com",
+}));
+
 import { PrintMenuStudio } from "../PrintMenuStudio";
 
 const tString = (key: string) => key;
@@ -294,6 +300,10 @@ describe("PrintMenuStudio", () => {
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB",
       );
     });
+    expect(mockQrToDataUrl).toHaveBeenLastCalledWith(
+      "https://eat.example.com/b/cafe-test",
+      expect.anything(),
+    );
 
     // The fine-tune drawer's own QR checkbox reads the same `includeQr`
     // state, so it must reflect the side rail's toggle.
@@ -868,5 +878,14 @@ describe("PrintMenuStudio", () => {
     expect(
       within(panel).getByRole("checkbox", { name: "Trucha Asada" }),
     ).toBeChecked();
+  });
+
+  it("prints the country of the venue by its name", async () => {
+    const user = userEvent.setup();
+    render(<PrintMenuStudio {...baseProps} />);
+    await chooseLook(user, "print.family.gallery");
+    await personalize(user);
+    await waitFor(() => expect(previewDocument()).toContain("78701"));
+    expect(previewDocument()).toContain("United States");
   });
 });

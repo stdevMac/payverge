@@ -21,6 +21,7 @@ jest.mock("../../api/bills", () => ({
     expires_at: Math.floor(Date.now() / 1000) + 600,
     quote_token: "tok.x",
   }),
+  reportCryptoQuoteSubmitted: jest.fn().mockResolvedValue(undefined),
 }));
 
 const updateBillPaymentMock = () =>
@@ -264,15 +265,19 @@ describe("PaymentProcessor (direct USDC)", () => {
     });
   });
 
-  it("remembers a quote only when the guest turned the transfer down", async () => {
-    const key = "payverge_crypto_refused_quotes:B-refused";
-    window.sessionStorage.clear();
+  it("says when the wallet opens and when the guest turned it down", async () => {
+    const { reportCryptoQuoteSubmitted } = require("../../api/bills");
+    reportCryptoQuoteSubmitted.mockClear();
+    mockWriteContract.mockImplementationOnce(async () => {
+      expect(reportCryptoQuoteSubmitted.mock.calls).toEqual([["B-77", "tok.x"]]);
+      throw Object.assign(new Error("failed"), { code: 4001 });
+    });
     const pay = async () => {
       const view = render(
         <PaymentProcessor
-          isOpen={true}
+          isOpen
           onClose={jest.fn()}
-          billToken="B-refused"
+          billToken="B-77"
           totalAmount={55}
           tipAmount={5}
           businessName="Cafe"
@@ -280,26 +285,81 @@ describe("PaymentProcessor (direct USDC)", () => {
           currency="USD"
         />,
       );
-      const calls = mockWriteContract.mock.calls.length;
       fireEvent.click(await screen.findByText(/Pay \$55\b/i));
-      await waitFor(() =>
-        expect(mockWriteContract.mock.calls.length).toBe(calls + 1),
-      );
       await screen.findByText(/try again/i);
       view.unmount();
     };
+    await pay();
+    expect(reportCryptoQuoteSubmitted).toHaveBeenLastCalledWith(
+      "B-77",
+      "tok.x",
+      true,
+    );
 
+    // A wallet that failed some other way may still have sent it.
+    reportCryptoQuoteSubmitted.mockClear();
     mockWriteContract.mockRejectedValueOnce(new Error("wallet timed out"));
     await pay();
-    expect(window.sessionStorage.getItem(key)).toBeNull();
+    expect(reportCryptoQuoteSubmitted).toHaveBeenCalledTimes(1);
+  });
 
-    mockWriteContract.mockRejectedValueOnce(
-      Object.assign(new Error("failed"), {
-        cause: { name: "UserRejectedRequestError", code: 4001 },
-      }),
+  it.each([
+    [
+      "others at the table are paying what is left",
+      { response: { status: 409, data: { code: "online_checkout_in_progress" } } },
+      "payment.errors.onlineCheckoutInProgress",
+    ],
+    [
+      "one of them opened a USDC payment",
+      {
+        response: {
+          status: 409,
+          data: {
+            code: "online_checkout_in_progress",
+            params: { payment: "usdc" },
+          },
+        },
+      },
+      "payment.errors.usdcPaymentInProgress",
+    ],
+    [
+      "the bill was paid or closed",
+      { response: { status: 409, data: { code: "bill_not_payable" } } },
+      "payment.errors.billNotPayable",
+    ],
+    [
+      "the server cannot say",
+      { response: { status: 503, data: { error: "Payment quote unavailable" } } },
+      "payment.errors.generic",
+    ],
+    ["there is no answer", new Error("timeout"), "payment.errors.generic"],
+  ])("keeps the wallet closed when %s", async (_why, refusal, messageKey) => {
+    const { reportCryptoQuoteSubmitted } = require("../../api/bills");
+    mockWriteContract.mockClear();
+    reportCryptoQuoteSubmitted.mockClear();
+    reportCryptoQuoteSubmitted.mockRejectedValueOnce(refusal);
+    render(
+      <PaymentProcessor
+        isOpen
+        onClose={jest.fn()}
+        billToken="B-77"
+        totalAmount={55}
+        tipAmount={5}
+        businessName="Cafe"
+        businessAddress="0xbiz"
+        currency="USD"
+      />,
     );
-    await pay();
-    expect(window.sessionStorage.getItem(key)).toBe("[9]");
+    fireEvent.click(await screen.findByText(/Pay \$55\b/i));
+    await screen.findByText(/try again/i);
+    expect(screen.getAllByText(messageKey).length).toBeGreaterThan(0);
+    expect(mockWriteContract).not.toHaveBeenCalled();
+    // The report may have arrived all the same: take it back.
+    expect(reportCryptoQuoteSubmitted).toHaveBeenLastCalledWith(
+      "B-77",
+      "tok.x",
+      true,
+    );
   });
 
   it("shows the exact payer-bound USDC amount while the wallet prompt is open", async () => {

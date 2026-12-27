@@ -152,6 +152,22 @@ func TestExportProfitLossCSVLocalizesHeaders(t *testing.T) {
 		csvHeaderLine(t, getWithLang(t, router, base+"&lang=en", "es-AR")))
 }
 
+// The file is named after the venue's first and last day, wherever the server is.
+func TestExportProfitLossCSVNamesTheDaysOfTheVenue(t *testing.T) {
+	router, business := payrollExportRouter(t, "0xPnLDays")
+	for _, venue := range []struct {
+		zone   string
+		cutoff int
+	}{{"Asia/Tokyo", 0}, {"America/Argentina/Buenos_Aires", 0}, {"America/Argentina/Buenos_Aires", 240}} {
+		require.NoError(t, database.GetDB().Model(business).Updates(map[string]any{
+			"timezone": venue.zone, "service_day_start_minute": venue.cutoff}).Error)
+		resp := getWithLang(t, router, fmt.Sprintf(
+			"/inside/businesses/%d/accounting/profit-loss/export.csv?start=2026-06-01&end=2026-06-30", business.ID), "")
+		assert.Equal(t, `attachment; filename="profit-loss-2026-06-01-2026-06-30.csv"`,
+			resp.Header().Get("Content-Disposition"), "%s, day starts at minute %d", venue.zone, venue.cutoff)
+	}
+}
+
 // TestExportProfitLossCSVKeepsMachineSectionTokens — section/category values are
 // the report's stable keys ("revenue", "net_profit_loss"); localizing them would
 // break every downstream consumer.

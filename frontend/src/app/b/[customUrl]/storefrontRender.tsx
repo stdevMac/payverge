@@ -7,6 +7,9 @@ import { getSiteUrl } from "@/config/publicConfig";
 import { Metadata } from "next";
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
+import { productNameOf, siteNameOf } from "@/lib/instance/instanceInfo";
+import { getServerInstanceInfo } from "@/lib/instance/serverInstance";
+import { titleWithSite } from "@/lib/instance/siteTitle";
 import { visitorAddressHeaders } from "@/lib/proxy/visitorAddress";
 import {
   dehydrate,
@@ -43,22 +46,25 @@ import {
 // businessPage.errors.notFound + businessPage.error.notFoundBody in all 21
 // locales; a dynamic import loads only the requested bundle server-side.
 // Any failure falls back to the English literals.
-async function notFoundMetadata(lang?: string): Promise<Metadata> {
-  if (lang) {
+async function notFoundMetadata(
+  lang: string,
+  siteName: string,
+): Promise<Metadata> {
+  if (lang !== "en") {
     try {
       const messages = (await import(`@/i18n/guest-messages/${lang}.json`))
         .default as Record<string, any>;
       const title = messages?.businessPage?.errors?.notFound;
       const description = messages?.businessPage?.error?.notFoundBody;
       if (typeof title === "string" && typeof description === "string") {
-        return { title: `${title} | Payverge`, description };
+        return { title: titleWithSite(title, siteName), description };
       }
     } catch {
       // fall through to English
     }
   }
   return {
-    title: "Business Not Found | Payverge",
+    title: titleWithSite("Business Not Found", siteName),
     description: "The requested business page could not be found.",
   };
 }
@@ -100,27 +106,29 @@ async function venueMetadata({
     visitorAddressHeaders(await headers()),
   );
   const business = result.business;
+  const instance = await getServerInstanceInfo();
+  const siteName = siteNameOf(instance);
 
   if (!business) {
     if (result.reason === "not_found") {
-      return notFoundMetadata(lang);
+      return notFoundMetadata(resolvedLocale.locale, siteName);
     }
     // Transient failure - show a neutral title so users don't see a scary
     // 'Not Found' flash while the page is actually still loading. noindex it:
     // a backend blip must never get indexed as the storefront's snippet.
     return {
-      title: "Loading business… | Payverge",
+      title: titleWithSite("Loading business…", siteName),
       description: "Loading business page…",
       robots: { index: false, follow: false },
     };
   }
 
-  const title = `${business.name} | Payverge`;
+  const title = titleWithSite(business.name, siteName);
   const snippetLocale = resolvedLocale.locale;
   const description = sanitizeStorefrontProse(
     business.description,
     snippetLocale,
-    `Visit ${business.name} - Powered by Payverge`,
+    `Visit ${business.name} - Powered by ${productNameOf(instance)}`,
   );
 
   const baseUrl = getSiteUrl();

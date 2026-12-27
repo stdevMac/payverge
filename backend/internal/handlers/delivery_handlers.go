@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -286,6 +287,12 @@ func (h *DeliveryHandler) CreateDeliveryOrder(c *gin.Context) {
 			serverhelpers.RespondWithError(c, http.StatusBadRequest, deliveryValidationCode(err), deliveryCreateErrorMessage(err))
 		case errors.Is(err, services.ErrDeliveryScopedNotFound):
 			serverhelpers.RespondWithError(c, http.StatusNotFound, serverhelpers.ErrCodeBusinessNotFound, deliveryCreateErrorMessage(err))
+		case errors.Is(err, services.ErrOrderCancelled):
+			serverhelpers.RespondWithError(c, http.StatusConflict, "order_already_cancelled", "This order was cancelled. Enter it again as a new order")
+		case errors.Is(err, services.ErrOrderHasDelivery):
+			serverhelpers.RespondWithError(c, http.StatusConflict, serverhelpers.ErrCodeDeliveryLinkedOrder, "This order already has a delivery")
+		case errors.Is(err, database.ErrBillNotOpen):
+			serverhelpers.RespondWithError(c, http.StatusConflict, services.OrderErrCodeBillNotOpen, "The bill is already paid or closed. Enter the order on a new bill")
 		default:
 			serverhelpers.RespondWithError(c, http.StatusInternalServerError, "", "Failed to process delivery operation")
 		}
@@ -535,16 +542,27 @@ func (h *DeliveryHandler) UpdateDeliveryStatus(c *gin.Context) {
 
 	changedBy := deliveryActor(c)
 
-	if err := h.deliveryService.UpdateDeliveryStatusByBusiness(businessID, uint(deliveryID), req.Status, req.Location, changedBy, serverhelpers.BillReductionLimitFor(c)); err != nil {
+	reduction := serverhelpers.BillReduction{
+		BusinessID: businessID, TargetType: "delivery", TargetID: c.Param("delivery_id"), Action: "void", Reason: string(req.Status),
+	}
+	answered, err := serverhelpers.ReduceBill(c, reduction, func(limit database.BillReductionLimit) error {
+		return h.deliveryService.UpdateDeliveryStatusByBusiness(businessID, uint(deliveryID), req.Status, req.Location, changedBy, limit)
+	})
+	if answered {
+		return
+	}
+	if err != nil {
 		switch {
 		case errors.Is(err, database.ErrReductionNeedsManager):
 			serverhelpers.RespondManagerRequired(c)
+		case errors.Is(err, services.ErrDeliveryMoved):
+			serverhelpers.RespondWithError(c, http.StatusConflict, serverhelpers.ErrCodeDeliveryMoved, serverhelpers.DeliveryMovedMessage)
 		case errors.Is(err, services.ErrInvalidDeliveryStatus):
 			serverhelpers.RespondWithError(c, http.StatusBadRequest, serverhelpers.ErrCodeInvalidInput, "Invalid delivery status")
 		case errors.Is(err, services.ErrDeliveryStatusTerminal):
 			// The delivery is delivered/cancelled/failed — a final state that can't
 			// change. 409 Conflict distinguishes "already done" from a bad request.
-			serverhelpers.RespondWithError(c, http.StatusConflict, serverhelpers.ErrCodeConflict, "Delivery is already in a final state and cannot change")
+			serverhelpers.RespondWithError(c, http.StatusConflict, serverhelpers.ErrCodeDeliveryClosed, "Delivery is already in a final state and cannot change")
 		case errors.Is(err, services.ErrInvalidDeliveryTransition):
 			// The requested edge is not allowed by the delivery state machine
 			// (backward move, or an advance that would bypass payment). 400 with a
@@ -606,7 +624,7 @@ func (h *DeliveryHandler) AssignDriver(c *gin.Context) {
 		case errors.Is(err, services.ErrDriverNotAvailable):
 			serverhelpers.RespondWithError(c, http.StatusConflict, serverhelpers.ErrCodeConflict, "Driver is not available")
 		case errors.Is(err, services.ErrDeliveryStatusTerminal):
-			serverhelpers.RespondWithError(c, http.StatusConflict, serverhelpers.ErrCodeConflict, "Delivery is already in a final state and cannot change")
+			serverhelpers.RespondWithError(c, http.StatusConflict, serverhelpers.ErrCodeDeliveryClosed, "Delivery is already in a final state and cannot change")
 		case errors.Is(err, services.ErrInvalidDeliveryTransition):
 			// Same state-machine rejections as UpdateDeliveryStatus (confirmed
 			// unpaid prepay, pending+online skip-Accept, backward edges).
@@ -647,15 +665,26 @@ func (h *DeliveryHandler) CancelDeliveryOrder(c *gin.Context) {
 		return
 	}
 
-	if err := h.deliveryService.CancelDeliveryOrderByBusiness(businessID, uint(deliveryID), req.Reason, deliveryActor(c), serverhelpers.BillReductionLimitFor(c)); err != nil {
+	reduction := serverhelpers.BillReduction{
+		BusinessID: businessID, TargetType: "delivery", TargetID: c.Param("delivery_id"), Action: "void", Reason: req.Reason,
+	}
+	answered, err := serverhelpers.ReduceBill(c, reduction, func(limit database.BillReductionLimit) error {
+		return h.deliveryService.CancelDeliveryOrderByBusiness(businessID, uint(deliveryID), req.Reason, deliveryActor(c), limit)
+	})
+	if answered {
+		return
+	}
+	if err != nil {
 		switch {
 		case errors.Is(err, database.ErrReductionNeedsManager):
 			serverhelpers.RespondManagerRequired(c)
+		case errors.Is(err, services.ErrDeliveryMoved):
+			serverhelpers.RespondWithError(c, http.StatusConflict, serverhelpers.ErrCodeDeliveryMoved, serverhelpers.DeliveryMovedMessage)
 		case errors.Is(err, services.ErrDeliveryStatusTerminal):
 			// Cancelling an already-terminal delivery is a conflict, not a server
 			// error. (The lifecycle path is idempotent for already-cancelled, but a
 			// delivered/failed order surfaces this sentinel.)
-			serverhelpers.RespondWithError(c, http.StatusConflict, serverhelpers.ErrCodeConflict, "Delivery is already in a final state and cannot be cancelled")
+			serverhelpers.RespondWithError(c, http.StatusConflict, serverhelpers.ErrCodeDeliveryClosed, "Delivery is already in a final state and cannot be cancelled")
 		case errors.Is(err, services.ErrInvalidDeliveryTransition):
 			serverhelpers.RespondWithError(c, http.StatusBadRequest, serverhelpers.ErrCodeInvalidInput, "This delivery cannot be cancelled")
 		default:
@@ -1207,7 +1236,13 @@ func (h *DeliveryHandler) UpdateDeliverySettings(c *gin.Context) {
 				return
 			}
 			kind := serverhelpers.ExternalPartnerKindDelivery
-			changed, cmpErr := serverhelpers.ExternalPartnerLinksChanged([]byte(current.ExternalPartnerLinks), normalizedLinks, &kind)
+			next := normalizedLinks
+			if input.ExternalPartnerLinksBase != nil {
+				if merged, mergeErr := services.MergeExternalPartnerLinks(*input.ExternalPartnerLinksBase, json.RawMessage(current.ExternalPartnerLinks), next); mergeErr == nil {
+					next = merged
+				}
+			}
+			changed, cmpErr := serverhelpers.ExternalPartnerLinksChanged([]byte(current.ExternalPartnerLinks), next, &kind)
 			if cmpErr != nil {
 				log.Printf("demo delivery partner link compare failed for business %d: %v", businessID, cmpErr)
 			}
@@ -1224,6 +1259,10 @@ func (h *DeliveryHandler) UpdateDeliverySettings(c *gin.Context) {
 		switch {
 		case errors.Is(err, services.ErrDeliveryScopedNotFound):
 			serverhelpers.RespondWithError(c, http.StatusNotFound, serverhelpers.ErrCodeBusinessNotFound, "business not found")
+		case errors.Is(err, services.ErrTooManyPartnerLinks):
+			serverhelpers.RespondWithError(c, http.StatusConflict, serverhelpers.ErrCodePartnerLinksTooMany, "A partner link was added in another window, and there can be 5 at most. Remove one or reload the page.")
+		case errors.Is(err, services.ErrDeliveryZoneRemoved):
+			serverhelpers.RespondWithError(c, http.StatusConflict, serverhelpers.ErrCodeDeliveryZoneRemoved, "A changed delivery zone was deleted in the meantime. Remove it from the list or reload.")
 		case errors.Is(err, services.ErrDeliveryValidation):
 			serverhelpers.RespondWithError(c, http.StatusBadRequest, deliveryValidationCode(err), deliveryCreateErrorMessage(err))
 		case isDeliverySettingsValidationMessage(err):
@@ -1453,7 +1492,7 @@ func (h *DeliveryHandler) TrackDelivery(c *gin.Context) {
 	// capability for the whole life of the order.
 	var bill database.Bill
 	billLoaded := false
-	if err := database.GetDB().Select("id", "bill_number", "public_token", "status", "total_amount", "paid_amount", "settlement_addr", "tipping_addr", "table_id", "counter_id").
+	if err := database.GetDB().Select("id", "bill_number", "display_number", "public_token", "status", "total_amount", "paid_amount", "settlement_addr", "tipping_addr", "table_id", "counter_id").
 		First(&bill, deliveryOrder.BillID).Error; err == nil {
 		billLoaded = true
 	}
@@ -1505,6 +1544,7 @@ func (h *DeliveryHandler) TrackDelivery(c *gin.Context) {
 		billSummary = gin.H{
 			"id":                 bill.ID,
 			"bill_number":        bill.BillNumber,
+			"display_number":     bill.DisplayNumber,
 			"status":             bill.Status,
 			"total_amount":       float64(bill.TotalAmount) / 100.0,
 			"paid_amount":        float64(bill.PaidAmount) / 100.0,
@@ -1532,7 +1572,7 @@ func (h *DeliveryHandler) TrackDelivery(c *gin.Context) {
 		"payment_mode":        paymentMode,
 		"awaiting_payment":    awaitingPayment,
 		"payment_expires_at":  deliveryOrder.PaymentExpiresAt,
-		"cancellation_reason": deliveryOrder.CancellationReason,
+		"cancellation_reason": services.GuestCancellationReason(deliveryOrder.CancellationReason),
 		"held_amount":         heldAmount,
 		"bill":                billSummary,
 		// Currency fields consumed by PaymentSection on the guest pay page.

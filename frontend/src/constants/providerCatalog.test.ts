@@ -18,7 +18,16 @@ describe("#829 provider catalog kinds", () => {
     expect(deliveryKeys).not.toContain("opentable");
     expect(deliveryKeys).not.toContain("resy");
     expect(deliveryKeys.sort()).toEqual(
-      ["careem", "deliveroo", "doordash", "talabat", "ubereats", "zomato"].sort(),
+      [
+        "careem",
+        "deliveroo",
+        "doordash",
+        "pedidosya",
+        "rappi",
+        "talabat",
+        "ubereats",
+        "zomato",
+      ].sort(),
     );
   });
 

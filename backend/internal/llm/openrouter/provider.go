@@ -16,8 +16,10 @@ import (
 	"io"
 	"math/rand/v2"
 	"net/http"
+	"net/http/httptrace"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/stdevmac/payverge/backend/internal/circuitbreaker"
@@ -60,6 +62,7 @@ type requestBudget interface {
 	ReserveForRequest(context.Context, llm.GenerateRequest) (string, bool, error)
 	FinalizeRequest(context.Context, string, *llm.Response, string) error
 	ReleaseRequest(context.Context, string) error
+	ChargeUnanswered(context.Context, string) error
 }
 
 // Option configures a Provider at construction time.
@@ -395,6 +398,12 @@ type wireError struct {
 	Code    json.RawMessage `json:"code"` // may be int or string; unused, kept tolerant
 }
 
+// unansweredError marks a request that was sent and got no readable answer, so
+// the provider may still bill it.
+type unansweredError struct{ error }
+
+func (e unansweredError) Unwrap() error { return e.error }
+
 // doGenerate sends one chat-completions request and returns the parsed result.
 // The caller's deadline bounds it, however long that is; a caller without one
 // gets llm.ProviderDeadline, so no request can hang forever.
@@ -410,6 +419,14 @@ func (p *Provider) doGenerate(callerCtx context.Context, req llm.GenerateRequest
 		return nil, fmt.Errorf("openrouter: marshal request: %w", err)
 	}
 
+	var sent atomic.Bool
+	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+		WroteRequest: func(info httptrace.WroteRequestInfo) {
+			if info.Err == nil {
+				sent.Store(true)
+			}
+		},
+	})
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, p.baseURL+"/chat/completions", bytes.NewReader(body))
 	if err != nil {
 		return nil, fmt.Errorf("openrouter: build http request: %w", err)
@@ -443,22 +460,28 @@ func (p *Provider) doGenerate(callerCtx context.Context, req llm.GenerateRequest
 	if doErr != nil {
 		// Both a transport failure and a short-circuited ErrOpen surface as an
 		// upstream error so callers (and isRetryable) treat them uniformly.
-		return nil, fmt.Errorf("%w: %w", llm.ErrUpstream, doErr)
+		err := fmt.Errorf("%w: %w", llm.ErrUpstream, doErr)
+		if sent.Load() {
+			return nil, unansweredError{err}
+		}
+		return nil, err
 	}
 	defer resp.Body.Close()
 
 	raw, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, fmt.Errorf("openrouter: read body: %w", err)
-	}
-
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		if err != nil {
+			return nil, fmt.Errorf("openrouter: read body: %w", err)
+		}
 		return nil, classifyError(resp.StatusCode, raw)
+	}
+	if err != nil {
+		return nil, unansweredError{fmt.Errorf("openrouter: read body: %w", err)}
 	}
 
 	var wr wireResponse
 	if err := json.Unmarshal(raw, &wr); err != nil {
-		return nil, fmt.Errorf("%w: %v", llm.ErrMalformedResponse, err)
+		return nil, unansweredError{fmt.Errorf("%w: %v", llm.ErrMalformedResponse, err)}
 	}
 	if len(wr.Choices) == 0 {
 		return nil, fmt.Errorf("%w: no choices", llm.ErrMalformedResponse)

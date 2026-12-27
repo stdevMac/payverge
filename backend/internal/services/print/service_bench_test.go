@@ -30,6 +30,7 @@ func setupPrintReceiptBenchDB(b *testing.B) (*gorm.DB, uint, *uint, []database.B
 		&database.Printer{},
 		&database.Table{},
 		&database.Payment{},
+		&database.AlternativePayment{},
 		&database.Bill{},
 		&database.PrintJob{},
 	); err != nil {

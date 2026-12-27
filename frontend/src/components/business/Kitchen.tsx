@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
+import { isPinEntryCancelled, useWithManagerPin } from "./managerPin";
 import {
   Button,
   Modal,
@@ -47,7 +48,7 @@ import { useSessionTabState } from "@/hooks/useSessionTabState";
 import DashboardLockedTabView from "./DashboardLockedTabView";
 import {
   localizedErrorMessage,
-  managerRequiredOr,
+  reductionRefusedOr,
 } from "@/utils/localizedError";
 import { sortOrdersFifo } from "@/utils/orderSorting";
 import { useSSEEvents, SSEEvent } from "@/hooks/useSSEEvents";
@@ -110,6 +111,7 @@ import {
   kitchenBoardGate,
   kitchenEnabledFromBusiness,
 } from "./kitchenEnabled";
+import { orderBillNumber } from "@/lib/operatorBillNumber";
 
 /** The label is always whole: too narrow a card moves the button down. */
 const CARD_ACTION_CLASS = "min-h-11 min-w-fit flex-1";
@@ -181,6 +183,7 @@ const Kitchen: React.FC<KitchenProps> = ({
 }) => {
   // Translation setup
   const { locale } = useSimpleLocale();
+  const { withManagerPin } = useWithManagerPin();
   const [currentLocale, setCurrentLocale] = useState(locale);
   const operationalAlerts = useOptionalOperationalAlerts();
   const router = useRouter();
@@ -803,10 +806,8 @@ const Kitchen: React.FC<KitchenProps> = ({
     setCancelLoading(true);
     noteOwnAction("cancel", cancelModalOrder.id);
     try {
-      const { refund_due } = await cancelOrder(
-        businessId,
-        cancelModalOrder.id,
-        cancelReason,
+      const { refund_due } = await withManagerPin((pin) =>
+        cancelOrder(businessId, cancelModalOrder.id, cancelReason, pin),
       );
       showRefundDue(
         refund_due,
@@ -836,8 +837,9 @@ const Kitchen: React.FC<KitchenProps> = ({
       });
     } catch (error) {
       forgetOwnAction("cancel", cancelModalOrder.id);
+      if (isPinEntryCancelled(error)) return;
       toast.error(
-        managerRequiredOr(
+        reductionRefusedOr(
           error,
           currentLocale,
           tString("failedToCancelOrder").replace(
@@ -1168,7 +1170,7 @@ const Kitchen: React.FC<KitchenProps> = ({
                       type="button"
                       aria-label={tString("order.viewBillAria").replace(
                         "{billId}",
-                        String(selectedOrder.bill_id),
+                        orderBillNumber(selectedOrder),
                       )}
                       onClick={() =>
                         router.push(
@@ -1177,7 +1179,7 @@ const Kitchen: React.FC<KitchenProps> = ({
                       }
                       className="rounded font-medium text-brand underline decoration-brand/40 underline-offset-2 hover:text-brand-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                     >
-                      #{selectedOrder.bill_id}
+                      #{orderBillNumber(selectedOrder)}
                     </button>
                   </div>
                   <div>
@@ -1771,7 +1773,7 @@ const Kitchen: React.FC<KitchenProps> = ({
                         type="button"
                         aria-label={tString("order.viewBillAria").replace(
                           "{billId}",
-                          String(order.bill_id),
+                          orderBillNumber(order),
                         )}
                         onClick={(event) => {
                           event.stopPropagation();
@@ -1783,7 +1785,7 @@ const Kitchen: React.FC<KitchenProps> = ({
                       >
                         {tString("order.billPrefix").replace(
                           "{billId}",
-                          String(order.bill_id),
+                          orderBillNumber(order),
                         )}
                       </button>
                     </div>

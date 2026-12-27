@@ -13,7 +13,8 @@
   "menu": {
     "description": "Buscá en el menú o saltá a una categoría para agregar platos más rápido.",
     "noItemsMatch": "Ningún plato coincide con \"{query}\". Probá con otra búsqueda.",
-    "noItemsAvailable": "Agregá platos a tu menú para crear una cuenta."
+    "noItemsAvailable": "Agregá platos a tu menú para crear una cuenta.",
+    "bundleSave": "Ahorrá"
   },
   "form": {
     "chooseTable": "Elegí una mesa",
@@ -45,7 +46,7 @@
   },
   "unsentOrder": {
     "subtitle": "Los platos ya están en la cuenta. Envialos de nuevo a la cocina; el pedido nunca se crea dos veces.",
-    "leaveDescription": "La cuenta queda abierta con estos platos, pero la cocina no los va a preparar. Después no vas a poder enviar este pedido desde la cuenta."
+    "leaveDescription": "La cuenta queda abierta con estos platos, pero la cocina no los va a preparar. Después vas a poder enviarlos desde la cuenta."
   },
   "success": {
     "approveHint": "Cuenta creada para {location}. Aprobá el pedido en Cocina para empezar a prepararlo.",

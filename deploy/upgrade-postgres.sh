@@ -89,18 +89,33 @@ grep -q 'pgdata:/var/lib/postgresql' docker-compose.yml ||
 	die "docker-compose.yml here is from a release before PostgreSQL 18. Upgrade the release files first (bash install.sh --version <new>), then run this again."
 command -v docker >/dev/null 2>&1 || die "docker not found"
 
-# env_get KEY: last value of KEY in .env, quotes removed (as install.sh).
+# env_get KEY: last value of KEY in .env, read as docker compose reads it (as
+# install.sh): KEY=v, KEY =v or KEY: v, also indented or after "export"; quotes
+# removed, and in an unquoted value also a " # comment" and spaces at the end.
 env_get() {
-	local key=$1 line value=""
+	local line raw="" value="" quote char
+	local re="^[[:space:]]*(export[[:space:]]+)?$1[[:space:]]*[=:][[:space:]]*"
 	[[ -f .env ]] || return 0
 	while IFS= read -r line || [[ -n $line ]]; do
-		case $line in
-		"$key="*) value=${line#*=} ;;
-		esac
+		[[ ! $line =~ $re ]] || raw=${line#"${BASH_REMATCH[0]}"}
 	done <.env
-	value=${value%$'\r'}
-	if [[ $value == \'*\' || $value == \"*\" ]]; then
-		value=${value:1:${#value}-2}
+	raw=${raw%$'\r'}
+	quote=${raw:0:1}
+	if [[ $quote == \' || $quote == \" ]]; then
+		raw=${raw:1}
+		while [[ -n $raw ]]; do
+			char=${raw:0:1}
+			[[ $char != "$quote" ]] || break
+			if [[ $char == \\ && ${raw:1:1} == "$quote" ]]; then
+				char=$quote
+				raw=${raw:1}
+			fi
+			value+=$char
+			raw=${raw:1}
+		done
+	else
+		value=${raw%%" #"*}
+		value=${value%"${value##*[![:space:]]}"}
 	fi
 	printf '%s' "$value"
 }
