@@ -22,7 +22,9 @@ import (
 //   - owed is the bill without the lines of its cancelled orders.
 //   - The cancelled lines leave the bill, unless what is collected still covers
 //     the bill with them and is more than owed: then the bill stays as the
-//     guest paid it, for receipts and invoices, until money goes back.
+//     guest paid it, for receipts and invoices, until money goes back. A bill
+//     that stays partly paid because an order waits is not finished, so they
+//     leave it: what is added next would be charged on top of them.
 //   - One alert asks to refund what is collected above owed. It is resolved
 //     when nothing is.
 //   - A settled bill stays settled, whoever sends the money back: its guests
@@ -218,6 +220,13 @@ func settleCancelledOrdersTx(tx *gorm.DB, bill *Bill, newPaid int64, change bill
 	}
 	overpaid := newPaid - owed.TotalAmount
 	asPaid := changed && newPaid >= bill.TotalAmount && overpaid > billPaymentAmountTolerance
+	if asPaid && !billStatusIsSettled(bill.Status) {
+		waits, err := billWaitsForOrderTx(tx, bill.ID, 0)
+		if err != nil {
+			return err
+		}
+		asPaid = !waits
+	}
 	if changed && !asPaid {
 		if err := tx.Where("bill_id = ? AND COALESCE(order_id, 0) IN ?", bill.ID, cancelled).Delete(&BillItem{}).Error; err != nil {
 			return fmt.Errorf("failed to remove cancelled order items: %w", err)
