@@ -152,10 +152,9 @@ func resolvePaidBillOperationalAlert(ctx context.Context, bill *database.Bill, r
 	if bill == nil || bill.Status != database.BillStatusPaid {
 		return
 	}
-	if err := operational_alerts.NewService(database.GetDB()).ResolveAlertForResource(
+	if err := operational_alerts.NewService(database.GetDB()).ResolveAlertsOfPaidBill(
 		ctx,
 		bill.BusinessID,
-		database.OperationalAlertResourceTypeBill,
 		bill.ID,
 		operational_alerts.Actor{Name: "payment"},
 		reason,

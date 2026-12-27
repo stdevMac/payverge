@@ -405,6 +405,16 @@ func (s *Service) ResolveAlertForResource(ctx context.Context, businessID uint, 
 // the other alerts is what raised it, and only staff can say the money is
 // settled.
 func (s *Service) ResolveAlertsForResources(ctx context.Context, businessID uint, resourceType database.OperationalAlertResourceType, resourceIDs []uint, actor Actor, reason string) error {
+	return s.resolveAlertsForResources(ctx, businessID, resourceType, resourceIDs, resourceType == database.OperationalAlertResourceTypeDelivery, actor, reason)
+}
+
+// ResolveAlertsOfPaidBill resolves the alerts of a bill that a payment settled.
+// Its refund review stays: a cancel beside the payment can have raised it.
+func (s *Service) ResolveAlertsOfPaidBill(ctx context.Context, businessID, billID uint, actor Actor, reason string) error {
+	return s.resolveAlertsForResources(ctx, businessID, database.OperationalAlertResourceTypeBill, []uint{billID}, true, actor, reason)
+}
+
+func (s *Service) resolveAlertsForResources(ctx context.Context, businessID uint, resourceType database.OperationalAlertResourceType, resourceIDs []uint, keepRefundReview bool, actor Actor, reason string) error {
 	ctx, cancel := database.Detached(ctx, database.DetachedStepLimit)
 	defer cancel()
 	if len(resourceIDs) == 0 {
@@ -414,17 +424,18 @@ func (s *Service) ResolveAlertsForResources(ctx context.Context, businessID uint
 	for _, id := range resourceIDs {
 		ids = append(ids, int64(id))
 	}
-	var alertIDs []uint
-	if err := s.db.WithContext(ctx).
+	query := s.db.WithContext(ctx).
 		Model(&database.OperationalAlert{}).
 		Where("business_id = ? AND resource_type = ? AND resource_id IN ? AND status IN ?",
 			businessID, resourceType, ids, []database.OperationalAlertStatus{
 				database.OperationalAlertStatusOpen,
 				database.OperationalAlertStatusClaimed,
-			}).
-		Where("NOT (resource_type = ? AND alert_type = ?)",
-			database.OperationalAlertResourceTypeDelivery, database.OperationalAlertTypePaymentRefundReview).
-		Order("id ASC").
+			})
+	if keepRefundReview {
+		query = query.Where("alert_type <> ?", database.OperationalAlertTypePaymentRefundReview)
+	}
+	var alertIDs []uint
+	if err := query.Order("id ASC").
 		Pluck("id", &alertIDs).Error; err != nil {
 		return err
 	}
