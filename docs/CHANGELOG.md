@@ -8,6 +8,20 @@ follows [Semantic Versioning](https://semver.org/).
 
 ## [1.5.0](https://github.com/stdevMac/payverge/compare/v1.4.0...v1.5.0) (2026-12-27)
 
+The demo restaurants now show real photographs instead of drawings: 14 dishes, both
+restaurant headers and the lunch offer. Every photo is openly licensed, and the
+photographers are credited in [CREDITS.md](licensing/CREDITS.md).
+
+### Upgrade notes
+
+The database structure does not change, and there are no new settings. If you do not use
+the demo restaurants, nothing changes for you.
+
+**If your server loads the demo restaurants** (`DEMO_DATA=true`), they are deleted and
+created again the first time the new version starts, so changes made in them are lost.
+Your own restaurants are not touched. On a public demo with a nightly reset, take a new
+snapshot after the upgrade; see
+[public-demo.md](self-hosting/public-demo.md#rotate-the-admin-password).
 
 ### Features
 
