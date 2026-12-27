@@ -5279,3 +5279,30 @@ In-memory SQLite, 300 runs, `-count=3`, on a busy machine.
 cd backend
 go test ./internal/database -run '^$' -bench EndBill -benchmem -benchtime=300x -count=3
 ```
+
+## One refund alert for a called-off delivery, 2026-12-26
+
+A settled bill whose total is more than its lines now reads the charges of its called-off
+deliveries, one query over `idx_delivery_orders_bill_id`; any other bill reads nothing more. A staff-made
+delivery checks its bill and order under the lock of the bill, which is one more lookup of a live
+delivery. A settled USDC payment looks for the alert that an earlier try raised, one more lookup over
+the unique index of active alerts. `SettleRefundInFull` grows in SQLite only: there the code asks first
+whether the table of deliveries exists. In-memory SQLite, 300 runs, `-count=3`.
+
+| Benchmark | ms/op before | ms/op after | KB/op | allocs/op |
+|---|---:|---:|---:|---:|
+| `CreateDeliveryOrderSQLite` | 0.28–0.29 | 0.31 | 164 → 172 | 1,600 → 1,630 |
+| `ProcessCryptoPaymentSQLite` | 0.75–0.81 | 0.74–0.76 | 657 → 665 | 5,831 → 5,924 |
+| `SettleRefundInFull` | 0.041 | 0.075–0.077 | 63 → 98 | 233 → 436 |
+| `ProviderRefund` | 0.18 | 0.17 | 127 → 127 | 1,156 → 1,156 |
+| `BillRefundDue`, paid | 0.015–0.016 | 0.016–0.017 | 23 → 23 | 127 → 127 |
+| `BillRefundDue`, with a cancelled order | 0.10–0.11 | 0.10 | 58 → 58 | 744 → 744 |
+| `AcceptAndCancelDeliverySQLite` | 1.35–1.39 | 1.36–1.37 | 1,178 → 1,179 | 7,523 → 7,525 |
+| `UpdateOrderStatusApproveCancel` | 0.70 | 0.69 | 467 → 467 | 4,121 → 4,121 |
+
+```bash
+cd backend
+go test ./internal/services -run '^$' -bench 'CreateDeliveryOrderSQLite|AcceptAndCancelDelivery' -benchmem -benchtime=300x -count=3
+go test ./internal/database -run '^$' -bench 'BillRefundDue|ProviderRefund|SettleRefundInFull|UpdateOrderStatusApproveCancel' -benchmem -benchtime=300x -count=3
+go test ./internal/handlers -run '^$' -bench ProcessCryptoPaymentSQLite -benchmem -benchtime=300x -count=3
+```

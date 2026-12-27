@@ -172,6 +172,17 @@ nothing was changed, and staff can try again.
 - It was paid and nothing else is on it: it stays as it is, and staff see an alert
   to check the refund. A payment does not end that alert, and staff see one, also
   when a payment lands beside the cancel. It ends when all the money went back.
+- It was paid and the order of the delivery was cancelled with it: the delivery fee
+  and the driver's tip are not owed any more, also when the dishes were never on the
+  bill or other dishes stay. The bill keeps the amount as the guest paid it, and the
+  alert names what to refund. Returning exactly that ends the alert and takes the
+  charges off the bill. Only staff know what to give back when the dishes went out
+  before the delivery failed, or when the delivery was not made from an order: that
+  alert names no amount for the delivery, and it stays until all money went back or
+  staff close it.
+
+One bill has one alert for all this, however many deliveries of an order are called
+off and whoever does it: staff, the driver or the guest.
 
 A dish added by hand always stays. Up to 1.3.1 guest checkout did not link the
 lines of a delivery to its order, so calling it off links them first.
@@ -181,6 +192,14 @@ bill (`items_on_bill: false`). Its dishes go on the bill when the delivery is
 accepted, once, before the guest is asked to pay or the kitchen starts
 (`ChargeWaitingDeliveryOrder`). A bill that is paid or closed takes no more dishes:
 the answer is `409 order_bill_not_open` and the delivery keeps waiting.
+
+`POST /inside/businesses/:id/delivery-orders` makes such a delivery, or one for a
+bill without an order. It checks both under the lock of the bill, and refuses with
+409 when there is nothing left to deliver or to charge: `order_already_cancelled`,
+`delivery_linked_order` when another delivery of that order is not over yet, and
+`bill_not_open` when the bill is paid, closed, voided or abandoned. An order whose
+earlier delivery is over, and that was not cancelled with it, can go out again. Guest checkout makes
+its bill, order and delivery together and does not use this route.
 
 **A bill that ends with a live delivery.** Voiding a bill calls off its deliveries
 that have not gone out, in the same transaction: the order is cancelled, the
@@ -394,6 +413,9 @@ switch. Payverge never holds a private key.
   35 minutes no quote can be paid any more and staff can go on. When only payments
   for shares, or only those for no share, were in the way, the pause is narrower and
   the wait can be longer: see the next two points.
+- **A transfer that could not be recorded** raises an alert. When the page reports
+  the same transfer again and it is recorded then, that alert ends. Anything else the
+  alert of the bill says stays.
 - **A share of a split bill.** The quote stores the share it pays
   (`crypto_payment_quotes.split_share_id`; empty for one that pays what nobody
   reserved). Opening the wallet keeps the share held for as long as a transfer
