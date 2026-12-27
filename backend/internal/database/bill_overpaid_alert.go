@@ -10,8 +10,9 @@ import (
 )
 
 const (
-	overpaidBillAlertTitle = "Bill is paid above its total"
-	overpaidBillAlertLead  = "The new total of bill"
+	overpaidBillAlertTitle  = "Bill is paid above its total"
+	overpaidBillAlertLead   = "The new total of bill"
+	overpaidBillAlertReason = "bill_overpaid"
 )
 
 // RefundAskedIn tells whether the text of a bill's refund alert asks for a refund
@@ -20,9 +21,9 @@ const (
 func RefundAskedIn(body string) (title, reason string, cents int64, asked bool) {
 	switch {
 	case strings.Contains(body, cancelledOrderRefundAlertLead):
-		title, reason = cancelledOrderRefundAlertTitle, "cancelled_order_refund"
+		title, reason = cancelledOrderRefundAlertTitle, cancelledOrderRefundAlertReason
 	case strings.Contains(body, overpaidBillAlertLead):
-		title, reason = overpaidBillAlertTitle, "bill_overpaid"
+		title, reason = overpaidBillAlertTitle, overpaidBillAlertReason
 	default:
 		return "", "", 0, false
 	}
@@ -30,6 +31,49 @@ func RefundAskedIn(body string) (title, reason string, cents int64, asked bool) 
 	amount, _, _ = strings.Cut(amount, "¢")
 	cents, err := strconv.ParseInt(amount, 10, 64)
 	return title, reason, cents, err == nil
+}
+
+// IsRefundRequest tells whether an alert with this reason only asks for a refund
+// that settling the bill found.
+func IsRefundRequest(reason any) bool {
+	return reason == cancelledOrderRefundAlertReason || reason == overpaidBillAlertReason
+}
+
+// CutRefundRequest splits the text of an alert into what it is about and the
+// refund that settling the bill added at its end.
+func CutRefundRequest(body string) (text, request string) {
+	at := len(body)
+	for _, lead := range []string{cancelledOrderRefundAlertLead, overpaidBillAlertLead} {
+		if i := strings.Index(body, lead); i >= 0 {
+			at = min(at, i)
+		}
+	}
+	return strings.TrimSpace(body[:at]), body[at:]
+}
+
+// RefundRequestNowTx returns the text that asks for what has to go back to the
+// guests of a bill now, or "" when nothing has to or when the alert, its earlier
+// events included, never asked for a refund. The caller holds the bill's row lock.
+func RefundRequestNowTx(tx *gorm.DB, bill *Bill, alert *OperationalAlert) (string, error) {
+	said := alert.Body + string(alert.Metadata)
+	cancelled := strings.Contains(said, cancelledOrderRefundAlertLead) || strings.Contains(said, cancelledOrderRefundAlertReason)
+	if !cancelled && !strings.Contains(said, overpaidBillAlertLead) && !strings.Contains(said, overpaidBillAlertReason) {
+		return "", nil
+	}
+	due, err := BillRefundDueCents(tx, bill)
+	if err != nil || due == 0 {
+		return "", err
+	}
+	owed := bill.PaidAmount - due
+	if !cancelled && owed == bill.TotalAmount {
+		return overpaidBillText(bill), nil
+	}
+	return cancelledOrderRefundText(bill, bill.PaidAmount, owed, owed != bill.TotalAmount), nil
+}
+
+func overpaidBillText(bill *Bill) string {
+	return fmt.Sprintf(overpaidBillAlertLead+" %s is %d¢, but %d¢ is collected. Refund the guest %d¢.",
+		bill.Label(), bill.TotalAmount, bill.PaidAmount, bill.PaidAmount-bill.TotalAmount)
 }
 
 // alertOverpaidBillTx asks staff to refund a bill that repricing left below what
@@ -40,10 +84,9 @@ func alertOverpaidBillTx(tx *gorm.DB, bill *Bill) error {
 	if overpaid <= billPaymentAmountTolerance {
 		return nil
 	}
-	body := fmt.Sprintf(overpaidBillAlertLead+" %s is %d¢, but %d¢ is collected. Refund the guest %d¢.",
-		bill.Label(), bill.TotalAmount, bill.PaidAmount, overpaid)
+	body := overpaidBillText(bill)
 	metadata := map[string]interface{}{
-		"reason": "bill_overpaid", "overpaid_cents": overpaid, "bill_id": bill.ID, "bill_number": bill.BillNumber,
+		"reason": overpaidBillAlertReason, "overpaid_cents": overpaid, "bill_id": bill.ID, "bill_number": bill.BillNumber,
 		"display_number": bill.DisplayNumber,
 	}
 	var active []OperationalAlert

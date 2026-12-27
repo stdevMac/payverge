@@ -2,6 +2,7 @@ package operational_alerts
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -16,12 +17,14 @@ func TestResolveCryptoSettlementReviewLeavesTheRest(t *testing.T) {
 	ctx := context.Background()
 	settled, later := "0x"+strings.Repeat("11", 32), "0x"+strings.Repeat("22", 32)
 	db, business, _ := setupServiceTestDB(t)
+	require.NoError(t, db.AutoMigrate(&database.Bill{}, &database.Order{}, &database.DeliveryOrder{}))
 	svc := NewService(db)
 	next := uint(200)
 	run := func(name string, do func(t *testing.T, bill database.Bill, alert func() (database.OperationalAlert, map[string]any))) {
 		next++
-		bill := database.Bill{ID: next, BusinessID: business.ID, BillNumber: "B", TotalAmount: 5000}
+		bill := database.Bill{ID: next, BusinessID: business.ID, BillNumber: name, TotalAmount: 1000, PaidAmount: 3000, TableID: next, Status: database.BillStatusPartial, Items: "[]"}
 		t.Run(name, func(t *testing.T) {
+			require.NoError(t, db.Create(&bill).Error)
 			do(t, bill, func() (database.OperationalAlert, map[string]any) { return requireSingleBillReviewAlert(t, db, bill) })
 		})
 	}
@@ -66,7 +69,7 @@ func TestResolveCryptoSettlementReviewLeavesTheRest(t *testing.T) {
 	run("beside a refund for a cancelled order", func(t *testing.T, bill database.Bill, alert func() (database.OperationalAlert, map[string]any)) {
 		require.NoError(t, svc.CreateCryptoSettlementReviewAlert(ctx, bill, settled, nil))
 		got, _ := alert()
-		refund := "Cancelled order items are still on bill B. 1000¢ is owed without them, but 3000¢ is collected. Refund the guest 2000¢."
+		refund := refundRequest(bill, 2000)
 		require.NoError(t, db.Model(&got).Update("body", got.Body+" "+refund).Error)
 		require.NoError(t, svc.ResolveCryptoSettlementReview(ctx, bill, settled))
 		got, meta := alert()
@@ -77,4 +80,35 @@ func TestResolveCryptoSettlementReviewLeavesTheRest(t *testing.T) {
 		require.EqualValues(t, 2000, meta["overpaid_cents"])
 		require.NotContains(t, string(got.Metadata), settled)
 	})
+	// A refund request was the headline until an urgent transfer took the row over.
+	for name, left := range map[string]int64{"refund used up before the retry": 0, "refund partly used up before the retry": 500} {
+		run(name, func(t *testing.T, bill database.Bill, alert func() (database.OperationalAlert, map[string]any)) {
+			require.NoError(t, db.Create(&database.OperationalAlert{BusinessID: business.ID, AlertType: database.OperationalAlertTypePaymentRefundReview,
+				ResourceType: database.OperationalAlertResourceTypeBill, ResourceID: int64(bill.ID), Status: database.OperationalAlertStatusOpen,
+				Priority: database.OperationalAlertPriorityHigh, Title: "Cancelled order left the bill overpaid", Body: refundRequest(bill, 2000),
+				Metadata: database.JSONRawMessage(`{"reason":"cancelled_order_refund","overpaid_cents":2000}`)}).Error)
+			require.NoError(t, svc.CreateCryptoSettlementReviewAlert(ctx, bill, settled, nil))
+			got, _ := alert()
+			require.Equal(t, "Verified crypto payment failed to settle", got.Title)
+			// An order that waited is accepted, and the transfer is recorded.
+			require.NoError(t, db.Model(&bill).Update("total_amount", bill.PaidAmount-left).Error)
+			require.NoError(t, svc.ResolveCryptoSettlementReview(ctx, bill, settled))
+			got, meta := alert()
+			if left == 0 {
+				require.Equal(t, database.OperationalAlertStatusResolved, got.Status)
+				return
+			}
+			require.Equal(t, database.OperationalAlertStatusOpen, got.Status)
+			require.Equal(t, "Cancelled order left the bill overpaid", got.Title)
+			require.Equal(t, refundRequest(bill, left), got.Body)
+			require.EqualValues(t, left, meta["overpaid_cents"])
+			require.Empty(t, followUpTxHashes(t, meta))
+		})
+	}
+}
+
+// refundRequest is what settling the bill writes when due is collected too much.
+func refundRequest(bill database.Bill, due int64) string {
+	return fmt.Sprintf("Cancelled order items were taken off bill %s. %d¢ is owed without them, but %d¢ is collected. Refund the guest %d¢.",
+		bill.Label(), bill.PaidAmount-due, bill.PaidAmount, due)
 }

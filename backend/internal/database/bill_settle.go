@@ -496,6 +496,19 @@ const cancelledOrderRefundAlertTitle = "Cancelled order left the bill overpaid"
 // orders, so that a later one replaces it inside an alert about something else.
 const cancelledOrderRefundAlertLead = "Cancelled order items"
 
+const cancelledOrderRefundAlertReason = "cancelled_order_refund"
+
+func cancelledOrderRefundText(bill *Bill, paid, owed int64, asPaid bool) string {
+	where := "were taken off"
+	if asPaid {
+		where = "are still on"
+	}
+	return fmt.Sprintf(
+		cancelledOrderRefundAlertLead+" %s bill %s. %d¢ is owed without them, but %d¢ is collected. Refund the guest %d¢.",
+		where, bill.Label(), owed, paid, paid-owed,
+	)
+}
+
 // syncCancelledOrderRefundAlertTx makes the bill's refund alert ask for what is
 // collected above owed, or for nothing. asPaid tells that the cancelled lines
 // are still on the bill.
@@ -540,17 +553,10 @@ func syncCancelledOrderRefundAlertTx(tx *gorm.DB, bill *Bill, paid, owed int64, 
 		return nil
 	}
 
-	where := "were taken off"
-	if asPaid {
-		where = "are still on"
-	}
-	body := fmt.Sprintf(
-		cancelledOrderRefundAlertLead+" %s bill %s. %d¢ is owed without them, but %d¢ is collected. Refund the guest %d¢.",
-		where, bill.Label(), owed, paid, overpaid,
-	)
+	body := cancelledOrderRefundText(bill, paid, owed, asPaid)
 	// The dashboard writes its own text from reason, amount and bill.
 	metadata := map[string]interface{}{
-		"reason": "cancelled_order_refund", "overpaid_cents": overpaid,
+		"reason": cancelledOrderRefundAlertReason, "overpaid_cents": overpaid,
 		"bill_id": bill.ID, "bill_number": bill.BillNumber, "display_number": bill.DisplayNumber,
 	}
 	if len(active) > 0 {

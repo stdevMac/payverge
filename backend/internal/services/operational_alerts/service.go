@@ -990,22 +990,36 @@ const (
 // ResolveCryptoSettlementReview ends what CreateCryptoSettlementReviewAlert said
 // about a transfer that is recorded as a payment after all. The row of the bill
 // is shared, so it is resolved only when it says nothing else; otherwise the next
-// event, or the refund it also asks for, becomes its headline.
+// event, or the refund it also asks for, becomes its headline. A refund is asked
+// for as the bill is now, whatever an earlier event said.
 func (s *Service) ResolveCryptoSettlementReview(ctx context.Context, bill database.Bill, txHash string) error {
 	ctx, cancel := database.Detached(ctx, database.DetachedStepLimit)
 	defer cancel()
 	key := cryptoReviewMergeKey(CryptoReviewReasonSettlementFailed, txHash)
 	var changed *database.OperationalAlert
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		ofBill := tx.Where("business_id = ? AND alert_type = ? AND resource_type = ? AND resource_id = ? AND status IN ?",
+			bill.BusinessID, database.OperationalAlertTypePaymentRefundReview, database.OperationalAlertResourceTypeBill, bill.ID,
+			[]database.OperationalAlertStatus{database.OperationalAlertStatusOpen, database.OperationalAlertStatusClaimed}).
+			Limit(1).Session(&gorm.Session{})
 		var active []database.OperationalAlert
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-			Where("business_id = ? AND alert_type = ? AND resource_type = ? AND resource_id = ? AND status IN ?",
-				bill.BusinessID, database.OperationalAlertTypePaymentRefundReview, database.OperationalAlertResourceTypeBill, bill.ID,
-				[]database.OperationalAlertStatus{database.OperationalAlertStatusOpen, database.OperationalAlertStatusClaimed}).
-			Limit(1).Find(&active).Error; err != nil || len(active) == 0 {
+		if err := ofBill.Find(&active).Error; err != nil || len(active) == 0 {
 			return err
 		}
-		updates, found := withoutSettledTransfer(active[0], bill, key)
+		// Settling a bill locks it before its alert.
+		var now database.Bill
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&now, bill.ID).Error; err != nil {
+			return err
+		}
+		active = nil
+		if err := ofBill.Clauses(clause.Locking{Strength: "UPDATE"}).Find(&active).Error; err != nil || len(active) == 0 {
+			return err
+		}
+		refund, err := database.RefundRequestNowTx(tx, &now, &active[0])
+		if err != nil {
+			return err
+		}
+		updates, found := withoutSettledTransfer(active[0], now, key, refund)
 		if !found {
 			return nil
 		}
@@ -1030,26 +1044,44 @@ func (s *Service) ResolveCryptoSettlementReview(ctx context.Context, bill databa
 	return err
 }
 
-// withoutSettledTransfer takes the event with this merge key off an alert. It
-// returns what is left to write, nil when nothing is, and whether the alert had
-// the event.
-func withoutSettledTransfer(alert database.OperationalAlert, bill database.Bill, key string) (updates map[string]any, found bool) {
+// withoutSettledTransfer takes the event with this merge key off an alert, and
+// every refund request but refund, the one that is right now, if any. It returns
+// what is left to write, nil when nothing is, and whether the alert had the event.
+func withoutSettledTransfer(alert database.OperationalAlert, bill database.Bill, key, refund string) (updates map[string]any, found bool) {
 	meta := decodeAlertMetadata(alert.Metadata)
 	events := takeFollowUpEvents(meta)
-	others := slices.DeleteFunc(slices.Clone(events), func(event any) bool {
+	isHeadline := meta[mergeKeyMetadataKey] == key
+	var others []any
+	for _, event := range events {
 		m, _ := event.(map[string]any)
-		return m[mergeKeyMetadataKey] == key
-	})
-	title, body, priority := alert.Title, alert.Body, alert.Priority
-	if meta[mergeKeyMetadataKey] == key {
+		if m[mergeKeyMetadataKey] == key {
+			found = true
+			continue
+		}
+		if database.IsRefundRequest(m["reason"]) {
+			continue
+		}
+		if body, ok := m["body"].(string); ok {
+			m["body"], _ = database.CutRefundRequest(body)
+		}
+		others = append(others, event)
+	}
+	if !isHeadline && !found {
+		return nil, false
+	}
+	title, priority := alert.Title, alert.Priority
+	body, _ := database.CutRefundRequest(alert.Body)
+	if isHeadline {
 		before, rest, _ := strings.Cut(body, cryptoSettlementFailedStart)
 		_, after, _ := strings.Cut(rest, cryptoSettlementFailedEnd)
 		body = strings.TrimSpace(strings.TrimSpace(before) + " " + strings.TrimSpace(after))
 		for _, field := range []string{mergeKeyMetadataKey, "transaction_hash", "quote_id", "cause"} {
 			delete(meta, field)
 		}
-		switch refundTitle, reason, cents, isRefund := database.RefundAskedIn(body); {
-		case title != cryptoSettlementFailedTitle: // it has a headline of its own
+	}
+	// Without a headline of its own, the refund or the next event becomes it.
+	if isHeadline && title == cryptoSettlementFailedTitle || body == "" {
+		switch refundTitle, reason, cents, isRefund := database.RefundAskedIn(refund); {
 		case isRefund:
 			title, priority = refundTitle, database.OperationalAlertPriorityHigh
 			meta["reason"], meta["overpaid_cents"] = reason, cents
@@ -1070,9 +1102,8 @@ func withoutSettledTransfer(alert database.OperationalAlert, bill database.Bill,
 			}
 			meta = next
 		}
-	} else if len(others) == len(events) {
-		return nil, false
 	}
+	body = strings.TrimSpace(body + " " + refund)
 	if len(others) > 0 {
 		meta[followUpEventsMetadataKey] = others
 	}
