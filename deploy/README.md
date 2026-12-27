@@ -140,7 +140,7 @@ whose `COMPOSE_FILE` lists `docker-compose.build.yml`, pins
 the version already in `.env`, except a leftover `local` when nothing is
 being built, which is resolved to a release. With `--dir` it copies the
 deploy files somewhere else first. To upgrade a release install, run its own
-copy: `bash /opt/payverge/install.sh --version 1.4.0`. <!-- x-release-please-version -->
+copy: `bash /opt/payverge/install.sh --version 1.5.0`. <!-- x-release-please-version -->
 
 ### By hand
 
@@ -297,7 +297,7 @@ To upgrade:
 
 <!-- x-release-please-start-version -->
 ```sh
-bash install.sh --version 1.4.0
+bash install.sh --version 1.5.0
 ```
 <!-- x-release-please-end -->
 
@@ -323,7 +323,7 @@ and pull and start:
 <!-- x-release-please-start-version -->
 ```sh
 docker compose run --rm backup once
-# set PAYVERGE_VERSION=1.4.0 in .env
+# set PAYVERGE_VERSION=1.5.0 in .env
 docker compose pull
 docker compose up -d
 docker compose up -d --force-recreate --no-deps caddy   # load a changed Caddyfile
@@ -369,7 +369,7 @@ and verify each image before starting it:
 <!-- x-release-please-start-version -->
 ```sh
 for image in backend frontend; do
-  cosign verify "ghcr.io/stdevmac/payverge-$image:1.4.0" \
+  cosign verify "ghcr.io/stdevmac/payverge-$image:1.5.0" \
     --certificate-oidc-issuer https://token.actions.githubusercontent.com \
     --certificate-identity https://github.com/stdevMac/payverge/.github/workflows/release.yml@refs/heads/main
 done
@@ -384,9 +384,9 @@ digest in `docker-compose.override.yml`:
 ```yaml
 services:
   backend:
-    image: ghcr.io/stdevmac/payverge-backend:1.4.0@sha256:<digest from cosign>
+    image: ghcr.io/stdevmac/payverge-backend:1.5.0@sha256:<digest from cosign>
   frontend:
-    image: ghcr.io/stdevmac/payverge-frontend:1.4.0@sha256:<digest from cosign>
+    image: ghcr.io/stdevmac/payverge-frontend:1.5.0@sha256:<digest from cosign>
 ```
 <!-- x-release-please-end -->
 
