@@ -118,7 +118,8 @@ type UpsertAlertInput struct {
 	// producers share one dedup key: the bill-scoped payment_refund_review row
 	// carries crypto settlement failures, tx-hash conflicts and wrong-amount
 	// transfers. When an active row exists for the key:
-	//   - the same MergeKey refreshes the row, as an upsert without it does;
+	//   - the same MergeKey refreshes the row, as an upsert without it does,
+	//     but keeps the refund request that settling the bill added to it;
 	//   - an event that outranks the row becomes the headline, and the row's
 	//     previous headline is kept in metadata.followup_events;
 	//   - any other event leaves the row's priority, title, body and metadata
@@ -1653,6 +1654,10 @@ func mergeAlertEvent(existing database.OperationalAlert, in UpsertAlertInput, pr
 		// The same event again: refresh the row, keep the trail.
 		if existingRank > newRank {
 			headPriority = existing.Priority
+		}
+		// Settling the bill keeps the refund it added right, so that stays too.
+		if _, refund := database.CutRefundRequest(existing.Body); refund != "" {
+			headBody += " " + refund
 		}
 	case newRank > existingRank:
 		// This event outranks the row: it becomes the headline and the row's

@@ -105,6 +105,17 @@ func TestResolveCryptoSettlementReviewLeavesTheRest(t *testing.T) {
 			require.Empty(t, followUpTxHashes(t, meta))
 		})
 	}
+	run("the same transfer is refused again", func(t *testing.T, bill database.Bill, alert func() (database.OperationalAlert, map[string]any)) {
+		require.NoError(t, svc.CreateCryptoSettlementReviewAlert(ctx, bill, settled, nil))
+		first, _ := alert()
+		body := first.Body + " " + refundRequest(bill, 2000)
+		require.NoError(t, db.Model(&first).Update("body", body).Error)
+		for range 2 {
+			require.NoError(t, svc.CreateCryptoSettlementReviewAlert(ctx, bill, settled, nil))
+			got, _ := alert()
+			require.Equal(t, body, got.Body)
+		}
+	})
 }
 
 // refundRequest is what settling the bill writes when due is collected too much.
