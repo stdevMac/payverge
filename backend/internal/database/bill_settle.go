@@ -211,8 +211,20 @@ func settledBillStatus(bill *Bill, newPaid int64, change billChange) BillStatus 
 // orders and for the alert that asks for their refund.
 func settleCancelledOrdersTx(tx *gorm.DB, bill *Bill, newPaid int64, change billChange, updates map[string]interface{}) error {
 	cancelled, delivery, err := cancelledOrdersOfBillTx(tx, bill, newPaid, change)
-	if err != nil || len(cancelled) == 0 {
+	if err != nil {
 		return err
+	}
+	if len(cancelled) == 0 {
+		if bill.PaidAmount <= 0 || newPaid > 0 {
+			return nil
+		}
+		// Focused SQLite tests own only some tables.
+		if tx.Name() != "postgres" && (!tx.Migrator().HasTable(&OperationalAlert{}) || !tx.Migrator().HasTable(&DeliveryOrder{})) {
+			return nil
+		}
+		// Everything went back, also what was asked for a delivery whose dishes
+		// were never on the bill.
+		return syncCancelledOrderRefundAlertTx(tx, bill, newPaid, bill.TotalAmount, false)
 	}
 	owed, changed, err := billWithoutOrdersTx(tx, bill, cancelled, delivery)
 	if err != nil {
@@ -249,7 +261,7 @@ func settleCancelledOrdersTx(tx *gorm.DB, bill *Bill, newPaid int64, change bill
 
 // cancelledOrdersOfBillTx returns the ids of a bill's cancelled orders. A refund
 // on a bill that has no lines of orders and never held more than its total
-// costs no query, because then nothing depends on them.
+// costs no query here, because then nothing depends on them.
 //
 // Up to 1.3.1 guest checkout for delivery did not link its lines to its order.
 // When such a delivery was cancelled or failed and its lines are still there, the
@@ -466,12 +478,13 @@ const cancelledOrderRefundAlertLead = "Cancelled order items"
 // The database package can't import the alerts service (import cycle), so it
 // writes the row directly. A bill has at most one active refund alert (unique
 // index). One raised for something else, or for the bill's delivery, keeps its
-// text and gets this one added.
+// text and gets this one added. That of a delivery sent from a table names no
+// amount, and ends once nothing is collected.
 func syncCancelledOrderRefundAlertTx(tx *gorm.DB, bill *Bill, paid, owed int64, asPaid bool) error {
 	query := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
 		Where("business_id = ? AND alert_type = ? AND status IN ?", bill.BusinessID, OperationalAlertTypePaymentRefundReview,
 			[]OperationalAlertStatus{OperationalAlertStatusOpen, OperationalAlertStatusClaimed})
-	if billCanBeOfDelivery(bill) {
+	if billCanBeOfDelivery(bill) || paid <= 0 {
 		query = query.Where("(resource_type = ? AND resource_id = ?) OR (resource_type = ? AND resource_id IN (?))",
 			OperationalAlertResourceTypeBill, int64(bill.ID), OperationalAlertResourceTypeDelivery,
 			tx.Model(&DeliveryOrder{}).Select("id").Where("bill_id = ?", bill.ID))

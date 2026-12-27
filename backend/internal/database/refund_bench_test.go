@@ -34,3 +34,19 @@ func BenchmarkProviderRefund(b *testing.B) {
 		}
 	}
 }
+
+// BenchmarkSettleRefundInFull settles a paid bill of a table, with nothing
+// cancelled, once all its money went back. It ends the refund alert, if any.
+func BenchmarkSettleRefundInFull(b *testing.B) {
+	setupOrderTestDB(b)
+	db.Logger = logger.Discard
+	require.NoError(b, db.AutoMigrate(&OperationalAlert{}, &DeliveryOrder{}))
+	bill := Bill{ID: 1, BusinessID: 1, TableID: 1, Status: BillStatusPaid, TotalAmount: 1000, PaidAmount: 1000, Items: "[]"}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		if _, _, err := settleBillTx(db, &bill, 0, changeRefund); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
