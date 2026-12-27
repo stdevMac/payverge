@@ -8,6 +8,128 @@ follows [Semantic Versioning](https://semver.org/).
 
 ## [1.4.0](https://github.com/stdevMac/payverge/compare/v1.3.1...v1.4.0) (2026-12-27)
 
+**Please upgrade: this release closes security problems that all earlier versions have.**
+It also fixes more than a hundred other problems in payments, refunds, the kitchen,
+reports, staff and the guest pages.
+
+- **Guests** see the same short bill number as the staff, pages that fit a small phone
+  better, and a clear message when an order may already have arrived.
+- **Staff** no longer get a new bill whose dishes never reached the kitchen, and see what
+  a refund did to a bill.
+- **Owners** get provider refunds and disputes on the day they are recorded, and a PIN
+  check that also stops managers who have no PIN.
+
+### Security
+
+- **Guest data.** Staff of one venue could see the name, phone and email of a guest of
+  another venue on the same server. Deliveries no longer contain the guest account.
+- **PIN checks had gaps.** A manager without a PIN was never asked for one, and some ways
+  to take money off a bill did not ask for it. Now they do.
+- **Only the owner can change payment accounts.** Before, a manager could connect another
+  Stripe, PayPal or Mercado Pago account.
+- Managers can no longer edit or approve their own hours, or approve their own time off or
+  shift swaps. With only one manager, the owner does it.
+
+### Upgrade notes
+
+The new version changes the database (migration `000003`) when it first starts. It
+runs by itself, but **you cannot simply switch back**: 1.3.1 refuses to start
+afterwards. Going back means restoring the backup taken before the upgrade, and losing
+what was recorded since. The installer takes that backup for you; see
+[upgrades.md](self-hosting/upgrades.md#rolling-back). There are no new required settings.
+
+**Before you upgrade**
+
+- **Give every manager a PIN**, and anyone else who may refund: in Team, press the PIN
+  button next to the name. 1.3.1 does not show who has none; the new version marks them
+  "No PIN". Without a PIN they are stopped at the first void or refund. They can then
+  choose one with a code sent by email; if your server sends no email, the owner sets it.
+- **Check free disk space.** The bills table is written again once while the app is down.
+  It needs about as much space as that table and its indexes. 300,000 bills took about
+  half a minute.
+- **Upgrading by hand?** Take a backup first; only the installer does it for you.
+  Replace all the deploy files too.
+
+**Right after you upgrade**
+
+- **Reload open dashboard, kitchen and staff tabs.** An old tab cannot ask for the PIN
+  everywhere it is now needed.
+- **Check the allergens of dishes you imported before.** "Nuts" became only tree nuts, and
+  "shellfish" only crustaceans. New imports also add peanut and molluscs.
+- **Choose the print language** on the Printers page if tickets print in the wrong one.
+
+**What works differently**
+
+- **Bill numbers count from 1 in each venue**, also for older bills. Printed receipts keep
+  their old number, and searches expect the new one. Order numbers start again at 1.
+- **Provider refunds and disputes count on the day they are recorded**, not on the day of
+  the sale. Older ones do not move. Past tip figures can change, because refunded tips no
+  longer count.
+- **A refund takes back the loyalty points** earned with that bill, if the guest still has
+  them. A full refund returns the points they used. Older refunds are not corrected.
+- **Raising the quantity of a dish the kitchen accepted is refused.** Add a new order.
+- **A new tax or service rate applies to bills opened afterwards.** Open bills keep theirs.
+- **USDC:** a bill keeps room for a payment whose wallet a guest has opened, for up to 35
+  minutes. Meanwhile the bill cannot be voided or merged. Cash, card, removed dishes,
+  cancelled orders and loyalty points have to wait too, if they need that money. After
+  staff had to wait, new USDC payments on that bill or share pause for 45 minutes. If
+  guests open USDC for another share in the meantime, staff can wait a second time, about
+  70 minutes in all.
+- **Guests can no longer pay the same money twice in USDC.** The wallet stays closed when
+  others at the table are already paying what is left, and the page says so. A guest
+  cannot give back a share while its USDC payment may be on its way.
+- **A card payment for the whole bill is refused while another guest holds a share**, as
+  USDC payments and requests to pay at the counter already are.
+- Cancelling an accepted order or delivery asks managers for their PIN.
+- **Voiding a bill also cancels its delivery**, if the driver has not left yet. While the
+  driver is on the way the void is refused: first mark the delivery delivered, failed or
+  cancelled.
+- When a delivery is cancelled and its bill has other orders or dishes that were not
+  cancelled, the bill stays open for them, and the dishes and charges of the delivery
+  come off it. An order that still waits can be accepted, also when part of the bill was
+  paid.
+- Waiters need a manager to sell a dish below its menu price.
+- Food cost shows no figure when no dish sold has a cost.
+- Taking a shift that overlaps another one shows a warning first.
+- The payment CSV has two new columns, "Refunded Amount" and "Timezone". The reports CSV
+  has one, "Bill On Screen".
+
+**If you use the API:** cancels can now answer 403 and take the PIN in `X-Manager-Pin`. New
+403 codes: `pin_not_set`, `pin_proof_required`, `pin_proof_invalid`, `owner_required` and
+`own_request`. Guest orders can answer 503 `order_unconfirmed`: repeat the request with the
+same id. Replacing the lines of a bill can answer 409; send its `updated_at`. Bill edits,
+cancels, loyalty and card charges can answer 409 `online_checkout_in_progress`: a guest is
+paying with USDC. Other new 409 codes: `delivery_moved` when a delivery is cancelled while
+tables are merged (try again), and `bill_void_delivery_out` when a bill is voided while its
+delivery is on the way. A delivery made from an order whose dishes are not on the bill yet
+now charges them when it is accepted. If that bill is already paid or closed, accepting
+answers 409 `order_bill_not_open`. Making the delivery now answers 409
+`order_already_cancelled` when the order was cancelled, `delivery_linked_order` when the
+order already has a delivery, and `bill_not_open` when the bill is paid or closed.
+
+### Known limits
+
+- A refund returns a whole payment; part of a payment cannot be refunded yet.
+- Dishes cannot be removed from a bill that already has a payment. Refund it first.
+- Options cannot be grouped as "choose exactly one" yet.
+- Each counter can have one open bill at a time.
+- Card, PayPal, Mercado Pago and wallet payments were tested against simulated providers.
+  Try each one you use with a small payment.
+
+### Highlights
+
+- Online payments no longer appear twice in the payment list and its export.
+- Staff can take one guest's share in cash while others pay theirs in USDC.
+- Lowering a dish's quantity on a bill also lowers it in the kitchen.
+- Venues open around the clock can take bookings past midnight.
+- Printed receipts show refunds, and one line for each payment method.
+- Two windows no longer undo each other's changes to delivery zones, opening hours,
+  photos or address.
+- A rare server error (504) on the first action after a quiet minute is gone.
+- The daily briefing can be switched off for one venue.
+- Many dashboard screens that were cut off on a phone now fit.
+- The upgrade was tested from 1.2.0 and 1.3.1.
+
 
 ### Features
 
