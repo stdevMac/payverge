@@ -305,7 +305,7 @@ func UndoRedemption(db *gorm.DB, customerID uint, billID uint, businessID uint) 
 		// recorded at redeem time on the bill. The row lock keeps a concurrent
 		// payment, void or order from being overwritten (see RedeemPoints).
 		var bill database.Bill
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id", "status", "loyalty_discount_cents", "subtotal", "tax_amount", "service_fee_amount", "total_amount", "loyalty_redeemed_by_customer_id", "loyalty_points_redeemed").
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id", "business_id", "table_id", "counter_id", "bill_number", "display_number", "status", "loyalty_discount_cents", "subtotal", "tax_amount", "service_fee_amount", "total_amount", "paid_amount", "loyalty_redeemed_by_customer_id", "loyalty_points_redeemed").
 			Where("id = ? AND business_id = ? AND status IN ('open', 'partial')", billID, businessID).
 			First(&bill).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -359,6 +359,11 @@ func UndoRedemption(db *gorm.DB, customerID uint, billID uint, businessID uint) 
 		if clear.RowsAffected == 0 {
 			// A concurrent undo already cleared the discount; nothing to reverse.
 			return ErrNoDiscountToUndo
+		}
+		totalBefore := bill.TotalAmount
+		bill.TotalAmount = grossTotal
+		if err := database.UpdateRefundAlertOfDearerBillTx(tx, &bill, totalBefore); err != nil {
+			return err
 		}
 
 		// Re-add points to the customer-business record.
