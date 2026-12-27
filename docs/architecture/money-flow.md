@@ -163,12 +163,15 @@ nothing was changed, and staff can try again.
   table. Staff see a refund alert only when more was paid than the rest costs.
   When the order that waits for approval is not charged yet, the bill can hold more
   than its total, even a total of 0. It then stays partly paid, because a paid bill
-  takes no more dishes. Accepting the order uses up that money, and the alert asks
+  takes no more dishes. Whatever is cancelled on it meanwhile comes off it; on a
+  bill that is paid, cancelled dishes stay as the guest paid them until money goes
+  back. Accepting the order uses up that money, and the alert asks
   for what is left of it, if anything. Rejecting the order ends the bill: paid, with
   the alert, or voided when nothing was paid. A table without a payment stays open
   for its guests.
 - It was paid and nothing else is on it: it stays as it is, and staff see an alert
-  to check the refund.
+  to check the refund. A payment does not end that alert, and staff see one, also
+  when a payment lands beside the cancel. It ends when all the money went back.
 
 A dish added by hand always stays. Up to 1.3.1 guest checkout did not link the
 lines of a delivery to its order, so calling it off links them first.

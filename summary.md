@@ -1,5 +1,24 @@
 > Short commit SHAs in this log refer to pre-release private history. They do not resolve in the public repository.
 
+# Cancelled dishes leave a bill that waits, and a full refund ends its alert (2026-12-26)
+
+Cancelling an order on a live bill that holds its whole total and more looks once for an order that waits. Any other
+cancel costs the same. When all money of a bill without cancelled orders goes back, one lookup finds the refund alert to
+end: 0.04 ms, once per bill. A partial refund costs no query for it.
+
+macOS arm64, GOMAXPROCS=4, in-memory SQLite, before and after in turns, `-benchtime=300x`, four runs each.
+
+| Benchmark | before | after |
+|---|---|---|
+| `UpdateOrderStatusApproveCancel` | 0.69–0.71 ms, 476 KB, 4,123–4,124 allocs | 0.69–0.73 ms, 476 KB, 4,122–4,125 allocs |
+| `ProviderRefund` (partial) | 0.17–0.18 ms, 130 KB, 1,155–1,156 allocs | 0.17–0.21 ms, 130 KB, 1,155–1,156 allocs |
+| `SettleRefundInFull` | 33 ns, 72 B, 2 allocs | 0.040–0.041 ms, 65 KB, 233 allocs |
+
+```bash
+cd backend
+go test ./internal/database -run '^$' -bench 'UpdateOrderStatusApproveCancel|ProviderRefund|SettleRefundInFull' -benchmem -count=2 -benchtime=300x
+```
+
 # A part-paid bill stays open for the order that waits on it (2026-12-26)
 
 A bill whose total falls to what is collected now looks once for an order that waits for approval, before it is paid.
