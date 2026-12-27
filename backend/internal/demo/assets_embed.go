@@ -21,8 +21,13 @@ import (
 var seedAssets embed.FS
 
 // seedAssetPrefix is the store key prefix the seeded URLs live under:
-// s3.PublicURL("demo-arg/assets/<carta|promos|venues>/<file>.jpg").
-const seedAssetPrefix = "demo-arg/assets"
+// s3.PublicURL("demo-arg/photos/<carta|promos|venues>/<file>.jpg").
+//
+// EnsureSeedAssets never replaces an object that is already in the store, so
+// changing an embedded image needs a new prefix (or file name), or running
+// instances keep serving the old one. "demo-arg/assets" held the drawn images
+// shipped up to 1.4.0.
+const seedAssetPrefix = "demo-arg/photos"
 
 // seedAssetKeys lists the bucket keys for every embedded seed asset.
 func seedAssetKeys() ([]string, error) {

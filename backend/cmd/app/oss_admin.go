@@ -201,7 +201,7 @@ func runDemoStartupEnsure(ctx context.Context, db *gorm.DB, svc demoStartupEnsur
 		return
 	}
 	// Self-heal the demo photography first: seeded menus reference
-	// demo-arg/assets/... keys that ship embedded in the binary. Non-fatal —
+	// demo-arg/photos/... keys that ship embedded in the binary. Non-fatal —
 	// a broken bucket must not block demo seeding or startup.
 	if ensureAssets != nil {
 		if uploaded, err := ensureAssets(); err != nil {

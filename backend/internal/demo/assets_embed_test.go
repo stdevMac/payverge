@@ -10,7 +10,7 @@ import (
 
 // TestSeedAssetsCoverEverySeededImageURL asserts the embedded asset tree is in
 // lockstep with the URLs the seed writes into menus and business profiles. A
-// menu item pointing at a demo-arg/assets key with no embedded file behind it would
+// menu item pointing at a demo-arg/photos key with no embedded file behind it would
 // 404 on a fresh bucket — exactly the failure mode EnsureSeedAssets exists to
 // prevent.
 func TestSeedAssetsCoverEverySeededImageURL(t *testing.T) {
@@ -63,14 +63,14 @@ func TestSeedAssetsCoverEverySeededImageURL(t *testing.T) {
 }
 
 // TestDemoAssetURLsFollowTheStorageDriver pins the URL contract: on local
-// storage (no CDN) seeded images are same-origin relative /media URLs, behind a CDN they are "<cdn>/demo-arg/assets/...". Neither may
+// storage (no CDN) seeded images are same-origin relative /media URLs, behind a CDN they are "<cdn>/demo-arg/photos/...". Neither may
 // point at a hard-coded third-party host.
 func TestDemoAssetURLsFollowTheStorageDriver(t *testing.T) {
 	restore := s3.SetPublicURL("https://pos.example.test")
 	defer restore()
 
 	got := menuImage("demo-provoleta")
-	want := "/media/demo-arg/assets/carta/provoleta.jpg"
+	want := "/media/demo-arg/photos/carta/provoleta.jpg"
 	if got != want {
 		t.Fatalf("menuImage on local storage = %q, want %q", got, want)
 	}
