@@ -6,6 +6,13 @@ and versioning rules are described in
 [docs/governance/RELEASING.md](governance/RELEASING.md), and the project
 follows [Semantic Versioning](https://semver.org/).
 
+## [1.4.0](https://github.com/stdevMac/payverge/compare/v1.3.1...v1.4.0) (2026-12-27)
+
+
+### Features
+
+* fix the known bugs across payments, deliveries, kitchen, staff and self-hosting for 1.4.0 ([#134](https://github.com/stdevMac/payverge/issues/134)) ([d3d5ef1](https://github.com/stdevMac/payverge/commit/d3d5ef1cce5ac19aed112cc480515c59b4c5a5fc))
+
 ## [1.3.1](https://github.com/stdevMac/payverge/compare/v1.3.0...v1.3.1) (2026-12-25)
 
 This release fixes printing bills and receipts.
