@@ -21,9 +21,9 @@ Nothing is mocked. The only addition is a label on the staff AI screens saying n
 
 - **Demo data is fictional.** The venues, owners, guests, addresses and phone
   numbers are invented for the demo seed (`backend/internal/demo/`). The dish
-  and venue pictures are illustrations drawn in code by
-  [`tools/demo-art/`](../../../tools/demo-art/). They are not photographs.
-  [docs/licensing/CREDITS.md](../../licensing/CREDITS.md) records their provenance.
+  and venue pictures are openly licensed photographs, credited in
+  [docs/licensing/CREDITS.md](../../licensing/CREDITS.md). Screenshots taken
+  before 2026-12-27 still show the drawn pictures they replaced.
 - **The AI screens show the no-model state.** A demo install has no model key.
   The AI waiter greeting and reply are the built-in scripted copy, and the
   director console shows its deterministic "not enough data" answer. The guest

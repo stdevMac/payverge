@@ -24,7 +24,7 @@ const (
 	// DefaultSeedVersion is stamped on every seeded demo business. Bump it
 	// whenever the generated data changes: a mismatch forces existing demo
 	// businesses to wipe and reseed onto the new data.
-	DefaultSeedVersion = "admin-demo-v12"
+	DefaultSeedVersion = "admin-demo-v13"
 	defaultTimezone    = "America/Argentina/Buenos_Aires"
 	defaultBaseline    = 30
 	defaultEmailDomain = "payverge.local"
@@ -44,8 +44,8 @@ const (
 // demoAssetURL returns the public URL of an embedded demo asset (rel is
 // relative to seedAssetPrefix, e.g. "carta/provoleta.jpg"). It is resolved at
 // seed time through s3.PublicURL, so the same seed yields
-// "/media/demo-arg/assets/..." on local storage and
-// "<S3_PUBLIC_BASE_URL>/demo-arg/assets/..." behind a CDN — never a
+// "/media/demo-arg/photos/..." on local storage and
+// "<S3_PUBLIC_BASE_URL>/demo-arg/photos/..." behind a CDN — never a
 // third-party host.
 func demoAssetURL(rel string) string {
 	return s3.PublicURL(seedAssetPrefix + "/" + strings.TrimLeft(rel, "/"))

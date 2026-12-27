@@ -38,6 +38,30 @@ const mockedCoverage = coverageApi as unknown as {
 const FUTURE_START = "2030-01-15T17:00:00Z";
 const FUTURE_END = "2030-01-15T23:00:00Z";
 
+// Sets the date and leaves the timers real.
+function setClock(now: string) {
+  jest.useFakeTimers({
+    now: new Date(now),
+    doNotFake: [
+      "nextTick",
+      "queueMicrotask",
+      "setImmediate",
+      "clearImmediate",
+      "setInterval",
+      "clearInterval",
+      "setTimeout",
+      "clearTimeout",
+    ],
+  });
+}
+
+// A Wednesday. On the first day of a week the view also reads the week before,
+// and mocks that answer every week alike would show each shift twice.
+beforeEach(() => setClock("2025-06-04T12:00:00Z"));
+afterEach(() => {
+  jest.useRealTimers();
+});
+
 function futureShift(overrides: Record<string, unknown> = {}) {
   return {
     id: 21,
@@ -299,19 +323,7 @@ describe("MyScheduleView", () => {
 
   it("shows the shift of the evening before after midnight on the first day of the week", async () => {
     // Monday 2 June 2025, 00:30. The shift began on Sunday at 22:00.
-    jest.useFakeTimers({
-      now: new Date("2025-06-02T00:30:00Z"),
-      doNotFake: [
-        "nextTick",
-        "queueMicrotask",
-        "setImmediate",
-        "clearImmediate",
-        "setInterval",
-        "clearInterval",
-        "setTimeout",
-        "clearTimeout",
-      ],
-    });
+    setClock("2025-06-02T00:30:00Z");
     try {
       mockedSettings.get.mockResolvedValue({ week_start_day: 1, timezone: "UTC" });
       const night = futureShift({

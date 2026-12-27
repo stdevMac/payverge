@@ -53,13 +53,41 @@ The other files in `images/plugins/` are project-made illustrations for
 Payverge's own plugins: `cross-chain*`, `cross_chain_payment-logo`,
 `daily*`, `weekly*`.
 
+## Demo restaurant photos: licensed
+
+The demo restaurants use real photographs from Wikimedia Commons and Flickr,
+under `backend/internal/demo/assets/`. Payverge cropped, resized and
+recompressed all of them, adjusted the brightness of some, and added the offer
+text to the promo tile. They keep the licence listed here and are not
+relicensed under Apache-2.0. The two CC BY-SA photos stay under CC BY-SA 4.0,
+including Payverge's edited copies. The photographers and the places shown do
+not endorse Payverge. Sources and licences were checked on 2026-12-27.
+
+| Files | Photo | Author | Licence |
+| --- | --- | --- | --- |
+| `carta/provoleta.jpg` | [la fusta provoleta](https://www.flickr.com/photos/49215102@N00/5077169002) | goodiesfirst | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) |
+| `carta/empanadas.jpg` | [Empanadas Criollas de Carne](https://www.flickr.com/photos/22662305@N04/3476357687) | jlastras | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) |
+| `carta/mollejas.jpg` | [Mollejas a la parilla en La Línea de la Concepción, Andalucía, España](https://commons.wikimedia.org/wiki/File:Mollejas_a_la_parilla_en_La_L%C3%ADnea_de_la_Concepci%C3%B3n,_Andaluc%C3%ADa,_Espa%C3%B1a.jpg) | Cabeza2000 | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
+| `carta/choripan.jpg` | [Choripan](https://www.flickr.com/photos/83821062@N03/7675616178) | somarmairim | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) |
+| `carta/bife-de-chorizo.jpg` | [Bife de chorizo (3)](https://commons.wikimedia.org/wiki/File:Bife_de_chorizo_(3).jpg) | Marcelo Teson from Los Angeles, CA, USA | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) |
+| `carta/ojo-de-bife.jpg` | [Grilling steaks food dinner](https://commons.wikimedia.org/wiki/File:Grilling_steaks_food_dinner.jpg) | Jon Sullivan | Public domain |
+| `carta/asado-de-tira.jpg` | [Two pieces of grilled short ribs served on a plate, 2007](https://commons.wikimedia.org/wiki/File:Two_pieces_of_grilled_short_ribs_served_on_a_plate,_2007.jpg) | Marcelo Teson from Los Angeles, CA, USA | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) |
+| `carta/entrana.jpg` | [DoubleCutSkirtSteak (8325602302)](https://commons.wikimedia.org/wiki/File:DoubleCutSkirtSteak_(8325602302).jpg) | H. Alexander Talbot | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) |
+| `carta/matambrito.jpg` | [Matambre](https://www.flickr.com/photos/40164909@N00/4990261122) | sbassi | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) |
+| `carta/parrillada.jpg` | [Parrillada](https://www.flickr.com/photos/31018257@N00/3899322039) | Diego3336 | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) |
+| `carta/milanesa-napolitana.jpg`, `promos/offer-almuerzo-15.jpg` | [IMG_6516](https://www.flickr.com/photos/51848768@N02/6333105736) | Los viajes del Cangrejo | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) |
+| `carta/sorrentinos.jpg` | [BottoniPasta](https://commons.wikimedia.org/wiki/File:BottoniPasta.jpg) | AnticoMu90 | [CC0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| `carta/flan-casero.jpg` | [Crème Caramel (Caramel Custard)](https://commons.wikimedia.org/wiki/File:Cr%C3%A8me_Caramel_(Caramel_Custard).jpg) | Donvikro | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
+| `carta/malbec.jpg` | [Outdoor wine dinner (Unsplash)](https://commons.wikimedia.org/wiki/File:Outdoor_wine_dinner_(Unsplash).jpg) | Serge Esteve sce767 | [CC0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| `venues/parrilla-quebracho-azul-hero.jpg` | [Parrillada](https://www.flickr.com/photos/38469672@N00/3439228651) | Wagner T. Cassimiro 'Aranha' | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) |
+| `venues/bodegon-mesa-larga-hero.jpg` | [Restaurante Zum Edelweiss, Libertad 431](https://commons.wikimedia.org/wiki/File:Restaurante_Zum_Edelweiss,_Libertad_431.jpg) | Roberto Fiadone | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+
 ## Project-made images
 
 | Files | Source |
 | --- | --- |
 | `frontend/public/marketing-examples/*.jpg` (2) | Generated with Google Gemini (the files carry C2PA `trainedAlgorithmicMedia` metadata). |
 | `frontend/public/onboarding/analytics.webp` (1) | Screenshot of the Payverge UI. |
-| `backend/internal/demo/assets/{carta,promos,venues}/*.jpg` (17) | Illustrations drawn from SVG primitives by `tools/demo-art/art.mjs` and rendered with `tools/demo-art/render.mjs`. No photographs or generated images. They replaced the earlier demo photos, whose source was never recorded. |
 | `frontend/public/images/allergens/*.svg` (14 EU allergen icons) | Hand-written SVG in this repository (a coloured disc with a simple white glyph), Apache-2.0. They replaced earlier icons exported from Adobe Illustrator whose source was never recorded. `scripts/licenses/allergen-icons.test.mjs` keeps them free of editor exports and embedded rasters. |
 | `docs/assets/screenshots/*`, `site/assets/screenshots/*` | Screenshots of a local `--demo` install, captured by `tools/screenshots/capture.mjs`. |
 | `frontend/tests/**-snapshots/*.png`, `backend/internal/**/testdata/*` | Generated by the test suites, or synthetic. |
