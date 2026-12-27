@@ -27,7 +27,7 @@ is `PAYVERGE_VERSION` in `.env`. The command reference is in
 <!-- x-release-please-start-version -->
 ```sh
 cd /opt/payverge                 # the install directory
-bash install.sh --version 1.4.0
+bash install.sh --version 1.5.0
 ```
 <!-- x-release-please-end -->
 
