@@ -5453,10 +5453,8 @@ func CancelPendingGuestOrder(order *Order, reason string, now time.Time) (bool, 
 			if err := SettleBillAfterCancelTx(tx, order.BillID); err != nil {
 				return err
 			}
-			for i := range calledOff {
-				if err := askTableDeliveryRefundTx(tx, &calledOff[i], &bill); err != nil {
-					return err
-				}
+			if err := askDeliveriesRefundTx(tx, calledOff, &bill); err != nil {
+				return err
 			}
 			if err := keepRoomForUSDCSinceTx(tx, &billBefore, now); err != nil {
 				return err

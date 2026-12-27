@@ -345,6 +345,7 @@ func (s *DeliveryService) cancelDeliveryLinked(deliveryID uint, reason, actor, k
 			}
 		}
 		haveOrder := delivery.OrderID != nil
+		var cancelsOrder bool
 		if haveOrder {
 			var order database.Order
 			err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
@@ -359,6 +360,7 @@ func (s *DeliveryService) cancelDeliveryLinked(deliveryID uint, reason, actor, k
 					return err
 				}
 			}
+			cancelsOrder = haveOrder && order.Status != database.OrderStatusOrderDelivered
 		}
 
 		// Expiry-specific guard: re-verify under the bill lock that the bill is
@@ -429,7 +431,9 @@ func (s *DeliveryService) cancelDeliveryLinked(deliveryID uint, reason, actor, k
 		// alert instead of raising a second one.
 		paysTheRest := goesOn && bill.Status == database.BillStatusPartial
 		if haveBill && DeliveryHeldCents(&bill) > 0 && !paysTheRest {
-			if !covered {
+			// An alert for cancelled orders asks for this delivery too, unless its
+			// order is not cancelled with it: then nothing says how much.
+			if !covered && !cancelsOrder {
 				raiseDeliveryRefundReviewAlert(tx, &delivery, &bill, kind)
 			} else if err := askDeliveryRefundTx(tx, &delivery, &bill, kind); err != nil {
 				return err
@@ -484,8 +488,12 @@ func closeBillOfCalledOffDeliveryTx(tx *gorm.DB, delivery *database.DeliveryOrde
 	if err := database.SettleBillAfterCancelTx(tx, bill.ID); err != nil {
 		return err
 	}
-	if database.TableCheckOverpaid(bill, delivery) {
+	if bill.AtTableOrCounter() && database.CalledOffDeliveryIsPaid(bill, delivery) {
 		if err := askDeliveryRefundTx(tx, delivery, bill, kind); err != nil {
+			return err
+		}
+		// Adds the amount to that alert.
+		if err := database.SettleBillAfterCancelTx(tx, bill.ID); err != nil {
 			return err
 		}
 	}

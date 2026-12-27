@@ -94,6 +94,16 @@ func billHasLiveDeliveryTx(tx *gorm.DB, billID uint) (bool, error) {
 	return count > 0, nil
 }
 
+// OrderHasLiveDeliveryTx reports whether a delivery of the order is not over. The
+// caller holds the row lock of the order's bill.
+func OrderHasLiveDeliveryTx(tx *gorm.DB, billID, orderID uint) (bool, error) {
+	var count int64
+	if err := liveDeliveries(tx, billID).Where("order_id = ?", orderID).Count(&count).Error; err != nil {
+		return false, fmt.Errorf("look for a delivery of order %d: %w", orderID, err)
+	}
+	return count > 0, nil
+}
+
 // lockLiveDeliveriesTx locks the deliveries of a bill that are not over. The
 // caller holds the row lock of the bill and has not locked an order yet.
 func lockLiveDeliveriesTx(tx *gorm.DB, billID uint) ([]DeliveryOrder, error) {
@@ -185,11 +195,11 @@ func TakeDeliveryOffBillTx(tx *gorm.DB, billID uint, delivery *DeliveryOrder, ac
 	return settleLockedBillTx(tx, &bill, changeDeliveryCalledOff)
 }
 
-// TableCheckOverpaid tells that the check of a table or counter holds money for
-// a delivery that was called off: more than its new total, or, when it was
+// CalledOffDeliveryIsPaid tells that a bill, less the charges of a delivery that
+// was called off, holds money for it: more than its new total, or, when it was
 // already settled, the fee and driver tip that stay on it.
-func TableCheckOverpaid(bill *Bill, delivery *DeliveryOrder) bool {
-	if !bill.AtTableOrCounter() || bill.PaidAmount <= 0 {
+func CalledOffDeliveryIsPaid(bill *Bill, delivery *DeliveryOrder) bool {
+	if bill.PaidAmount <= 0 {
 		return false
 	}
 	settled := bill.Status != BillStatusOpen && bill.Status != BillStatusPartial
@@ -213,21 +223,28 @@ func DeliveryRefundAlert(delivery *DeliveryOrder, bill *Bill, kind string) (titl
 		}
 }
 
-// askTableDeliveryRefundTx raises the alert of a delivery that went with the
-// order a guest cancelled, when the check holds money for it, unless the alert of
-// the cancelled order asks for that already. bill is the check as it was locked,
-// less the delivery's charges.
-func askTableDeliveryRefundTx(tx *gorm.DB, delivery *DeliveryOrder, bill *Bill) error {
-	if !TableCheckOverpaid(bill, delivery) {
-		return nil
+// askDeliveriesRefundTx raises one alert for the deliveries that went with the
+// order a guest cancelled, when the bill holds money for them. bill is the bill as
+// it was locked, less their charges. The caller has settled it, which raises an
+// alert of its own when dishes have to go back too.
+func askDeliveriesRefundTx(tx *gorm.DB, deliveries []DeliveryOrder, bill *Bill) error {
+	for i := range deliveries {
+		if !CalledOffDeliveryIsPaid(bill, &deliveries[i]) {
+			continue
+		}
+		asked, err := CancelledOrderRefundAsked(tx, bill)
+		if err != nil {
+			return fmt.Errorf("look for the refund alert of a delivery: %w", err)
+		}
+		if asked {
+			return nil
+		}
+		title, body, metadata := DeliveryRefundAlert(&deliveries[i], bill, string(deliveries[i].Status))
+		if err := createAlertForRefundTx(tx, bill.BusinessID, OperationalAlertResourceTypeDelivery, deliveries[i].ID, title, body, metadata); err != nil {
+			return err
+		}
+		// Adds the amount, which is for all of them.
+		return SettleBillAfterCancelTx(tx, bill.ID)
 	}
-	asked, err := CancelledOrderRefundAsked(tx, bill)
-	if err != nil {
-		return fmt.Errorf("look for the refund alert of a delivery: %w", err)
-	}
-	if asked {
-		return nil
-	}
-	title, body, metadata := DeliveryRefundAlert(delivery, bill, string(delivery.Status))
-	return createAlertForRefundTx(tx, bill.BusinessID, OperationalAlertResourceTypeDelivery, delivery.ID, title, body, metadata)
+	return nil
 }
